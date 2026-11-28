@@ -25,6 +25,8 @@ from .hourly import API, CITIES
 from .hourly_hybrid import fit_hybrid, predict_hybrid
 from .hourly_v14 import fit_v14, predict_v14
 from .hourly_model_comparison import _aggregate, _base_prediction, _empty_metrics, _iso, _pair
+from .predictor import normal_cdf
+from .hourly_market_calibration import evaluate_chronological_market_calibration
 from .hourly_nowcast import LEAD_MINUTES, _cases_from_points, choose_index_nowcast
 
 MAX_DAYS = 90
@@ -466,6 +468,7 @@ def compare_archived_models(cases: list[dict], *,
     all_current = []
     all_candidate = []
     first_errors = []
+    market_probability_folds = []
     for segment in sequences:
         for start in range(MIN_TRAIN_HOURS, len(segment)-FOLD_HOURS+1, FOLD_HOURS):
             holdout = segment[start:start+FOLD_HOURS]
@@ -487,6 +490,7 @@ def compare_archived_models(cases: list[dict], *,
                           if challenger=="v14" else fit_hybrid(older))
                 current = []
                 candidate = []
+                market_fold = []
                 for row in holdout:
                     if row.get("diurnal_delta_f") is None:
                         raise ValueError("HISTORICAL_DIURNAL_FEATURE_MISSING")
@@ -498,10 +502,25 @@ def compare_archived_models(cases: list[dict], *,
                         new_mean, new_sigma = predict_hybrid(row, params)
                     current.append(_pair(row, base_mean, base_sigma))
                     candidate.append(_pair(row, new_mean, new_sigma))
+                    if (type(row.get("market_outcome_yes")) is bool and
+                            type(row.get("market_threshold_f")) in (int,float) and
+                            isinstance(row.get("market_settlement_ts"),str)):
+                        probability = max(1e-8,min(1.-1e-8,
+                            1.-normal_cdf(float(row["market_threshold_f"]),
+                                          new_mean,new_sigma)))
+                        market_fold.append({
+                            "target_utc":row["target_utc"],
+                            "forecast_asof":row["forecast_asof"],
+                            "settlement_ts":row["market_settlement_ts"],
+                            "probability_yes":probability,
+                            "actual_yes":row["market_outcome_yes"],
+                        })
             except (KeyError, ValueError, TypeError, OverflowError,
                     ZeroDivisionError, IndexError) as exc:
                 first_errors.append(f"{type(exc).__name__}: {exc}"[:100])
                 continue
+            if market_fold:
+                market_probability_folds.append(market_fold)
             current_scores = _aggregate(current)
             candidate_scores = _aggregate(candidate)
             report["folds"].append({
@@ -517,6 +536,9 @@ def compare_archived_models(cases: list[dict], *,
             })
             all_current.extend(current)
             all_candidate.extend(candidate)
+    if market_probability_folds:
+        report["historical_market_probability_calibration"] = (
+            evaluate_chronological_market_calibration(market_probability_folds))
     report["matched_hours"] = len(all_current)
     report["incumbent"] = _aggregate(all_current)
     report["candidate"] = _aggregate(all_candidate)
