@@ -212,6 +212,7 @@ def match_historical_markets(
             "market_evidence_kind":MARKET_EVIDENCE,
             "market_ticker":chosen["ticker"],
             "market_event_ticker":chosen["event_ticker"],
+            "market_settlement_ts":raw["settlement_ts"],
         })
         enriched.append(row)
         scored+=1
