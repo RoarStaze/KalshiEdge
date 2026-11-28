@@ -189,7 +189,7 @@ def test_replay_reports_explicit_insufficient_market_coverage_not_invented_metri
     group=result["groups"][0]
     assert result["mode"]=="WEATHEREDGE_ARCHIVED_SETTLED_MARKET_REPLAY_V1"
     assert result["evidence_tier"]=="RETROSPECTIVE_ASSUMED_PUBLICATION_NOT_LIVE"
-    assert group["matched_hours"]>0
+    assert group["matched_hours"]>0, group
     assert group["market_scored_hours"]<=1
     assert group["eligible_for_live_promotion"] is False
     assert result["real_orders_enabled"] is False
