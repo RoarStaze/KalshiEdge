@@ -114,12 +114,14 @@ def discover_settled_markets(
 
     if start<cutoff:
         page_all("historical",f"{API}/historical/markets",{
-            "series_ticker":CITIES[city].series,"limit":1000,
-            "mve_filter":"exclude"})
+            # Historical endpoint documents mutually exclusive filters.
+            # Series alone identifies eligible source rows; market parsing
+            # still rejects combinations and wrong event/contract types.
+            "series_ticker":CITIES[city].series,"limit":1000})
     if end>cutoff:
         page_all("live",f"{API}/markets",{
             "series_ticker":CITIES[city].series,"status":"settled",
-            "mve_filter":"exclude","limit":1000,
+            "limit":1000,
             "min_settled_ts":int(max(start,cutoff).timestamp()),
             "max_settled_ts":int((end+timedelta(days=7)).timestamp())})
     relevant=[]
