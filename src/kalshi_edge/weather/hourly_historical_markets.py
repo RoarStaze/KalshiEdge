@@ -24,7 +24,7 @@ from .hourly_historical_backtest import (
 )
 from .hourly_model_comparison import _iso
 
-MAX_MARKET_PAGES = 120
+MAX_MARKET_PAGES = 300
 MAX_SOURCE_MARKETS = 100000
 MIN_PUBLISHED_LAG_SECONDS = 0
 EVIDENCE_TIER = "RETROSPECTIVE_ASSUMED_PUBLICATION_NOT_LIVE"
@@ -117,11 +117,11 @@ def discover_settled_markets(
             # Historical endpoint documents mutually exclusive filters.
             # Series alone identifies eligible source rows; market parsing
             # still rejects combinations and wrong event/contract types.
-            "series_ticker":CITIES[city].series,"limit":1000})
+            "series_ticker":CITIES[city].series,"limit":400})
     if end>cutoff:
         page_all("live",f"{API}/markets",{
             "series_ticker":CITIES[city].series,"status":"settled",
-            "limit":1000,
+            "limit":400,
             "min_settled_ts":int(max(start,cutoff).timestamp()),
             "max_settled_ts":int((end+timedelta(days=7)).timestamp())})
     relevant=[]
