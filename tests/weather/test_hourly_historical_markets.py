@@ -170,6 +170,10 @@ def test_replay_reports_explicit_insufficient_market_coverage_not_invented_metri
                 "market_settled_ts":(START+timedelta(days=10)).isoformat()})
         if request.url.path.endswith("/historical/markets"):
             return httpx.Response(200,json={"markets":[market],"cursor":""})
+        if request.url.path.endswith("/markets"):
+            # The requested 12-day period crosses the official handoff.
+            # A valid fixture must supply the live settled page too.
+            return httpx.Response(200,json={"markets":[],"cursor":""})
         if request.url.path.endswith("/calibrations"):
             return httpx.Response(200,json={"city":"chicago","units":"celsius",
                 "calibrations":[{"config_version":"fixture-v1",
