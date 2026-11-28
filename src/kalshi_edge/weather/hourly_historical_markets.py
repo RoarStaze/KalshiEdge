@@ -93,7 +93,7 @@ def discover_settled_markets(
                     raise ValueError("INVALID_SETTLED_MARKET")
                 ticker=row.get("ticker")
                 if not isinstance(ticker,str) or not re.fullmatch(
-                        r"[A-Z0-9.\\-]{4,160}",ticker):
+                        r"[A-Z0-9.-]{4,160}",ticker):
                     raise ValueError("INVALID_SETTLED_MARKET_TICKER")
                 # The requesting series must match the actual contract.
                 if row.get("series_ticker") not in (None,CITIES[city].series):
@@ -340,7 +340,7 @@ def main() -> int:
             request_interval_seconds=args.request_interval_seconds)
     args.output.parent.mkdir(parents=True,exist_ok=True)
     args.output.write_text(json.dumps(report,sort_keys=True,
-                                      indent=2,allow_nan=False)+"\\n",encoding="utf-8")
+                                      indent=2,allow_nan=False)+"\n",encoding="utf-8")
     print("WeatherEdge historical markets | "+report["status"])
     print("City          Lead  Index cases  Settled pairs  V13/old Brier  New Brier  New MAE")
     for group in report["groups"]:
