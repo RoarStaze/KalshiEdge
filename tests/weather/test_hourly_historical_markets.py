@@ -163,7 +163,10 @@ def test_model_fit_unchanged_when_market_results_are_swapped():
 
 
 def test_replay_reports_explicit_insufficient_market_coverage_not_invented_metrics():
-    market=contract(target=START+timedelta(days=8))
+    target=START+timedelta(days=8)
+    actual=next(p["temp_f"] for p in _fixture_points(days=12)
+                if p["event_ms"]==int(target.timestamp()*1000))
+    market=contract(target=target,yes=actual>=60.)
     def handle(request):
         if request.url.path.endswith("/historical/cutoff"):
             return httpx.Response(200,json={
@@ -194,6 +197,6 @@ def test_replay_reports_explicit_insufficient_market_coverage_not_invented_metri
     assert result["mode"]=="WEATHEREDGE_ARCHIVED_SETTLED_MARKET_REPLAY_V1"
     assert result["evidence_tier"]=="RETROSPECTIVE_ASSUMED_PUBLICATION_NOT_LIVE"
     assert group["matched_hours"]>0, group
-    assert group["market_scored_hours"]<=1
+    assert group["market_scored_hours"]==1, group
     assert group["eligible_for_live_promotion"] is False
     assert result["real_orders_enabled"] is False
