@@ -122,7 +122,7 @@ def test_fast_mode_cache_hit_never_calls_historical_network(tmp_path,monkeypatch
         raise AssertionError("NETWORK_OR_RECONSTRUCTION")
     monkeypatch.setattr(archive,"run_market_backtest",forbidden)
     result=archive.run(None,cities=("chicago",),start=start,end=T,leads=(30,),
-                       cache_dir=tmp_path,fast=True)
+                       cache_dir=tmp_path,offline=True)
     assert result["pair_cache"]=="HIT"
     assert result["matched_hours"]==0
 
@@ -169,3 +169,37 @@ def test_fast_baseline_resumes_completed_cities(tmp_path,monkeypatch):
     second=archive.run(None,**args)
     assert calls==["chicago","nyc","nyc"]
     assert "BASELINE:nyc:30" not in second["source_errors"]
+
+
+def test_v24_residual_selection_uses_training_and_validation_not_final():
+    pairs=[]
+    for i in range(180):
+        r=row(T+timedelta(hours=i))
+        r.update(current=50.,mean=50.,sigma=1.,p=.15865525393145707,
+                 strike=51.,actual=52.,outcome=1)
+        p=dict(mean_f=50.,sigma_f=1.,observed_weight=1.,
+               v21_delta_f=0.,v23_obs_delta_f=0.)
+        pairs.append((r,p))
+    a=score_group(pairs)
+    first=a["v24_residual"]
+    assert first["selected"]=="ROBUST_RIDGE"
+    assert first["selected_final"]["hours"]==a["v23_fast"]["selected_final"]["hours"]==36
+    assert first["selected_final"]["brier"]<a["v23_fast"]["selected_final"]["brier"]
+    changed=[(dict(r,actual=48.,outcome=0) if i>=144 else r,p)
+             for i,(r,p) in enumerate(pairs)]
+    second=score_group(changed)["v24_residual"]
+    assert first["fit"]==second["fit"]
+    assert first["selected"]==second["selected"]
+    assert first["validation_residual"]==second["validation_residual"]
+    assert first["selected_final"]["brier"]!=second["selected_final"]["brier"]
+    assert first["eligible_for_live_promotion"] is False
+
+
+def test_offline_requires_cache_and_cannot_reconstruct(tmp_path,monkeypatch):
+    import kalshi_edge.weather.hourly_v19_archive as archive
+    def forbidden(*args,**kwargs):
+        raise AssertionError("NETWORK_OR_RECONSTRUCTION")
+    monkeypatch.setattr(archive,"run_market_backtest",forbidden)
+    with pytest.raises(ValueError,match="OFFLINE_FEATURE_CACHE_MISS"):
+        archive.run(None,cities=("chicago",),start=T-timedelta(days=1),end=T,
+                    leads=(30,),cache_dir=tmp_path,offline=True)
