@@ -19,6 +19,7 @@ from .hourly_v19 import config_members, station_prediction, utc
 from .hourly_physics import API, parse_calibrations, select_calibration
 from .hourly_ensemble_challenger import scores
 from .hourly_v20_regime import fit_weights, weight_for
+from .hourly_v21_tendency import tendency, tendency_forecast, fit_tendency
 from .hourly import CITIES
 from .hourly_historical_backtest import LEAD_MINUTES
 from .hourly_historical_markets import run_market_backtest
@@ -181,6 +182,32 @@ def score_group(pairs):
             and v20["log_loss"]<blend["log_loss"] and v20["accuracy"]>=blend["accuracy"]
             else "NO_CLEAR_IMPROVEMENT",
     }
+    # Fit using only eligible training labels; select versus the earlier
+    # validation-selected V20 policy. Missing tendencies keep that policy.
+    w21=fit_tendency(train)
+    def v20_forecast(r,p):
+        return mixture(r,p,weight_for(r,p,regime) if accepted else selected)
+    def v21_forecast(r,p):
+        if p.get("v21_delta_f") is None:
+            return v20_forecast(r,p)
+        return tendency_forecast(r,p,w21)
+    v20_validation=rv if accepted else bv
+    v21_validation=scores([v21_forecast(r,p) for r,p in validation])
+    available=lambda data:sum(p.get("v21_delta_f") is not None for _,p in data)
+    use21=(w21>0 and available(validation)>=24 and
+        v21_validation["brier"]<v20_validation["brier"] and
+        v21_validation["log_loss"]<v20_validation["log_loss"] and
+        v21_validation["accuracy"]>=v20_validation["accuracy"])
+    raw21=scores([v21_forecast(r,p) for r,p in final])
+    chosen21=raw21 if use21 else v20
+    result["v21_tendency"]={
+        "status":"RESEARCH_SCORED","selected":"TENDENCY" if use21 else "V20",
+        "fitted_weight":w21,"train_available":available(train),
+        "validation_available":available(validation),"final_available":available(final),
+        "validation_v20":v20_validation,"validation_tendency":v21_validation,
+        "raw_final":raw21,"selected_final":chosen21,
+        "eligible_for_live_promotion":False,"real_orders_enabled":False,
+    }
     result.update(status="RESEARCH_SCORED",train_hours=len(train),validation_hours=len(validation),
         final_start=final[0][0]["target_utc"],fitted_weight=fitted,selected_weight=selected,
         incumbent=old,fixed_v19=fixed,selected_blend=blend,
@@ -278,6 +305,15 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
                 try:
                     e=make_evidence(row,timelines.get(city,[]),mos,obs)
                     p=station_prediction(e)
+                    # Same already-available LAMP run, exact historical index
+                    # observation time, never the target's observed temperature.
+                    anchor=utc(row["index_event_utc"])
+                    if anchor>utc(row["asof"]):
+                        raise ValueError("FUTURE_INDEX_EVENT")
+                    weights,_,_=config_members(e["config"])
+                    p["v21_delta_f"]=tendency(mos,weights,
+                        utc(e["fields"]["LAMP"]["run"]),
+                        utc(row["target_utc"]),anchor)
                     pairs.append((row,p))
                 except (ValueError,KeyError,TypeError,OverflowError) as exc:
                     reasons[str(exc)]+=1
@@ -341,6 +377,25 @@ def main():
               f"Brier {brier_old/total:.6f} -> {brier_new/total:.6f}")
     else:
         print("V20: INSUFFICIENT_EVIDENCE")
+    print("V21 anchored LAMP tendency research")
+    print("City          Lead Final Available  V20 Brier  V21 Brier  V20 Acc  V21 Acc  Selected")
+    n21=0; acc20=acc21=bs20=bs21=0.
+    for g in result["groups"]:
+        t=g.get("v21_tendency")
+        if not t:
+            continue
+        old=g["v20_regime"]["selected_final"]; new=t["selected_final"]
+        n=old["hours"];n21+=n
+        acc20+=n*old["accuracy"];acc21+=n*new["accuracy"]
+        bs20+=n*old["brier"];bs21+=n*new["brier"]
+        print(f'{g["city"]:<13} {g["lead_minutes"]:>3}m {n:>5} {t["final_available"]:>9}'
+              f' {old["brier"]:>10.4f} {new["brier"]:>10.4f}'
+              f' {old["accuracy"]:>8.4f} {new["accuracy"]:>8.4f}  {t["selected"]}')
+    if n21:
+        print(f"V21 paired final total: {n21}; accuracy {acc20/n21:.6f} -> {acc21/n21:.6f}; "
+              f"Brier {bs20/n21:.6f} -> {bs21/n21:.6f}")
+    else:
+        print("V21: INSUFFICIENT_EVIDENCE")
     print("Source errors:",json.dumps(result["source_errors"]))
     print("Matched market/horizon pairs:",result["matched_hours"])
     print("Historical assumed receipt delays; no live certification. JSON:",a.output)
