@@ -382,6 +382,11 @@ def score_group(pairs, *, pool=None, city=None, lead=None, boundaries=None, audi
                     "selected":"V24_V28_EQUAL_BLEND" if use30 else "V24",
                     "validation_v24":val_base24,"validation_blend":val30,
                     "eligible_for_live_promotion":False}
+                result["v40_validation_rows"]=[
+                    dict(city=city,lead_minutes=lead,target_utc=r["target_utc"],
+                         outcome=r["outcome"],probabilities={
+                            "V30":blend30(r,p)["p"] if use30 else base24(r,p)["p"]})
+                    for r,p in validation]
                 result["walkforward_rows"]=[
                     dict(city=city,lead_minutes=lead,target_utc=r["target_utc"],outcome=r["outcome"],
                          v30_probability=(blend30(r,p)["p"] if use30 else base24(r,p)["p"]),
@@ -494,7 +499,7 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
             row for g in report["groups"] for row in
             g.get("v28_direct",{}).get("paired_settlement_rows",[])])
         if walkforward_audit:
-            report["v29_walkforward"]=walkforward(payload["groups"],score_group,full_coverage=True)
+            report["v29_walkforward"]=walkforward(payload["groups"],score_group,full_coverage=True,analogue=True)
         report["pair_cache"]="HIT"
         report["matched_hours"]=sum(g["matched_hours"] for g in report["groups"])
         report["status"]=("RESEARCH_SCORED" if any(g["status"]=="RESEARCH_SCORED" for g in report["groups"])
@@ -952,6 +957,19 @@ def main():
                     print(f'{version:<8} {threshold:>7} {m["decisions"]:>10} {m["correct"]:>8} '
                           f'{m["incorrect"]:>10} {m["coverage"]:>10.4f} {fmt_conf(m["accuracy"])}')
 
+            analogue=wf["v40_analogue"]
+            print("V40 conditional historical analogue comparison")
+            print(f'V40 applied pairs: {analogue["applied_pairs"]}; selected fold/groups: {analogue["selected_groups"]}')
+            print("Model    Accuracy  Brier     Balanced Acc  Balanced Brier  LogLoss")
+            for version in ("V24","V30","V40"):
+                m=analogue["metrics"]["models"].get(version)
+                if m:
+                    print(f'{version:<8} {m["accuracy"]:>8.4f}  {m["brier"]:>8.4f}  '
+                          f'{m["balanced_accuracy"]:>12.4f} {m["balanced_brier"]:>14.4f} {m["log_loss"]:>8.4f}')
+            for version,thresholds in analogue["single_decision"]["models"].items():
+                m=thresholds["0.90"]
+                print(f'V40 90% single-decision {version}: {m["correct"]}/{m["decisions"]} correct; '
+                      f'accuracy {fmt_conf(m["accuracy"])}; coverage {m["coverage"]:.4f}')
         print("Feature cache:",result["pair_cache"])
         if result["status"]=="FAST_REPLAY_INCOMPLETE":
             print("Incomplete source coverage; do not compare partial totals with V21.")
