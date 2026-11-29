@@ -35,3 +35,34 @@ def test_fit_and_forecast_do_not_use_final_labels():
     assert f["p"]==forecast_nwp(dict(base,outcome=0),pred,base,fit)["p"]
     assert forecast_nwp(base,{"v22_deltas":{}},base,fit)==base
     assert fit_nwp(rows[:12])["weight"]==0.
+
+
+def test_sample_cache_resumes_and_detects_tampering(tmp_path,monkeypatch):
+    import json
+    import importlib.util
+    import kalshi_edge.weather.hourly_v22_nwp as module
+    monkeypatch.setattr(importlib.util,"find_spec",lambda name:object())
+    calls=[]
+    async def fetch(client,url):
+        calls.append(url)
+        return b"GRIBfixture"
+    def decode(data,coords,*,expected_run,expected_valid_at):
+        assert expected_run==T-timedelta(hours=3)
+        assert expected_valid_at==T
+        return {sid:280. for sid in coords}
+    monkeypatch.setattr(module,"fetch_grib_temperature",fetch)
+    monkeypatch.setattr(module,"decode_station_temperatures",decode)
+    coords={sid:(40.,-90.) for sid in W}
+    run=T-timedelta(hours=3)
+    a=module.FieldArchive(None,tmp_path,coords)
+    assert a.read("HRRR",run,T)=={sid:280. for sid in W}
+    b=module.FieldArchive(None,tmp_path,coords)
+    assert b.read("HRRR",run,T)=={sid:280. for sid in W}
+    assert len(calls)==1 and b.stats["cache_hits"]==1
+    cache=next(tmp_path.glob("*.json"))
+    record=json.loads(cache.read_text())
+    record["kelvin"]["KAAA1M"]=285.
+    cache.write_text(json.dumps(record))
+    c=module.FieldArchive(None,tmp_path,coords)
+    assert c.read("HRRR",run,T) is None
+    assert c.stats["failed_fields"]==1
