@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import re
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timezone
@@ -23,12 +24,12 @@ AWC_METAR_URL = "https://aviationweather.gov/api/data/metar"
 MIN_POLL_SECONDS = 300  # Respect AWC published API usage limits.
 
 
-def parse_awc_metar(row: dict, received_at: datetime) -> dict:
+def parse_awc_metar(row: dict, received_at: datetime, *, allowed_stations=None) -> dict:
     """Decode Celsius and timestamp; reject unknown station/missing attributes."""
     if not isinstance(row, dict):
         raise TypeError("METAR response must be an object")
     station = row["icaoId"]
-    if not isinstance(station, str) or station not in STATIONS:
+    if not isinstance(station, str) or station not in (STATIONS if allowed_stations is None else allowed_stations):
         raise ValueError("unrecognized station")
     raw_time = row["obsTime"]
     if isinstance(raw_time, bool):
@@ -64,13 +65,17 @@ async def collect_metars_once(
     db_path: Path, *, client: httpx.AsyncClient | None = None,
     stations: tuple[str, ...] = tuple(STATIONS),
     clock: Callable[[], datetime] | None = None,
+    allow_constituents: bool = False,
 ) -> dict:
     """Fetch current observations once, then append at actual receipt time.
 
     Missing/unusable station observations are counted as rejected, not inferred.
     Idempotent by (station, source, event_time) within the local database.
     """
-    if not stations or any(station not in STATIONS for station in stations):
+    if (not stations or len(stations)>100 or any(
+            not isinstance(station,str) or (station not in STATIONS and
+            (not allow_constituents or re.fullmatch(r'K[A-Z0-9]{3}',station) is None))
+            for station in stations)):
         raise ValueError("only configured airport stations are supported")
     if len(set(stations)) != len(stations):
         raise ValueError("duplicate station")
@@ -96,7 +101,7 @@ async def collect_metars_once(
         rejected = 0
         for item in records[:1000]:
             try:
-                point = parse_awc_metar(item, receipt)
+                point = parse_awc_metar(item, receipt, allowed_stations=stations if allow_constituents else None)
                 if point["station"] not in stations:
                     rejected += 1
                     continue
@@ -142,6 +147,41 @@ async def collect_metars_once(
     finally:
         if own_client:
             await client.aclose()
+
+
+async def collect_constituent_metars_once(db_path: Path) -> dict:
+    """One AWC request for legacy airports and current official index members."""
+    from .hourly_physics import _canonical
+    from .hourly_v19 import config_members
+    import hashlib
+    now = datetime.now(timezone.utc)
+    stamp = int(now.timestamp()*1000)
+    stations = set(STATIONS)
+    path = Path(db_path)
+    if path.is_file():
+        try:
+            with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True,timeout=5)) as conn:
+                for city in ("nyc","chicago","miami","la-coastal"):
+                    row = conn.execute("""SELECT config_json,config_sha256
+                        FROM weather_hourly_physics_calibrations
+                        WHERE city=? AND effective_at_ms<=? AND published_at_ms<=?
+                        AND received_at<=? ORDER BY effective_at_ms DESC LIMIT 1""",
+                        (city,stamp,stamp,now.isoformat())).fetchone()
+                    if row is None:
+                        continue
+                    config=json.loads(row[0])
+                    digest=config.pop("config_sha256")
+                    if digest!=row[1] or hashlib.sha256(_canonical(config).encode()).hexdigest()!=digest or config["city"]!=city:
+                        continue
+                    members,_,_=config_members(config)
+                    stations.update(s[:-2] for s in members)
+        except (sqlite3.Error,ValueError,TypeError,KeyError,OverflowError):
+            # The first startup may precede the calibration collector.
+            # Keep legacy METAR capture running; retry on the next poll.
+            pass
+    result=await collect_metars_once(path,stations=tuple(sorted(stations)),allow_constituents=True)
+    result["requested_stations"]=sorted(stations)
+    return result
 
 
 async def watch_metars(
