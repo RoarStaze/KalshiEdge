@@ -101,3 +101,31 @@ The raw fields are not retained. Source errors and archive coverage are
 reported in the JSON. NOAA archive sources:
 https://registry.opendata.aws/noaa-hrrr-pds/
 https://registry.opendata.aws/noaa-nbm/
+
+
+## V23: fast cache-first research
+
+Use `--fast` **instead of** `--nwp` with the original 90-day dates and
+existing index-cache directory. Do not run the bulk GRIB downloader for
+routine model development. Existing V22 sample files remain untouched.
+
+V23 extracts a weighted recent observed ASOS temperature slope (requiring
+at least 60% constituent weight with recent valid paired observations),
+combines it with the V21 same-cycle LAMP tendency, and evaluates a compact
+training-only grid of mixing weights and uncertainty scales. Validation
+requires lower Brier and log loss without lower directional accuracy
+relative to V21. Missing inputs fall back to V21. Identical chronological
+partitions are maintained; final outcomes cannot select parameters.
+
+Fast mode disallows new station/GRIB downloads and index window downloads.
+The first run reconstructs pairs using the existing caches and refreshes
+settled-market metadata/calibration records with a 180-second request-start
+budget and per-request timeout bounded by 15 seconds (retry pacing and CPU
+reconstruction can add elapsed time). Cache misses or incomplete sources
+are reported rather than triggering bulk downloads. A successful reconstruction
+writes integrity-checked matched rows and provenance under
+`data/weather/v19_archive_cache/fast_pairs_v23`. Repeat runs for identical
+dates, cities and horizons load the saved rows directly and make no network
+requests. Delete the specific feature-cache file only when deliberately
+rebuilding the historical cohort. This is research on previously explored
+dates, not independent validation or a production model update.
