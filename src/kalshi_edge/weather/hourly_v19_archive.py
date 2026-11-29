@@ -18,6 +18,7 @@ import httpx
 from .hourly_v19 import config_members, station_prediction, utc
 from .hourly_physics import API, parse_calibrations, select_calibration
 from .hourly_ensemble_challenger import scores
+from .hourly_v20_regime import fit_weights, weight_for
 from .hourly import CITIES
 from .hourly_historical_backtest import LEAD_MINUTES
 from .hourly_historical_markets import run_market_backtest
@@ -158,6 +159,28 @@ def score_group(pairs):
     v0,v1=metric_set(validation,0.),metric_set(validation,fitted)
     selected=fitted if v1["brier"]<v0["brier"] and v1["log_loss"]<v0["log_loss"] else 0.
     old,fixed,blend=(metric_set(final,w) for w in (0.,1.,selected))
+    # V20 uses exactly the V19 partitions. Learn on training outcomes only.
+    # Select between the regime model and the existing V19 adaptive blend
+    # without inspecting any final-test outcomes.
+    regime=fit_weights(train,fitted)
+    def regime_scores(data):
+        return scores([mixture(r,p,weight_for(r,p,regime)) for r,p in data])
+    rv=regime_scores(validation)
+    bv=metric_set(validation,selected)
+    accepted=(rv["brier"]<bv["brier"] and rv["log_loss"]<bv["log_loss"]
+              and rv["accuracy"]>=bv["accuracy"])
+    raw_regime=regime_scores(final)
+    v20=raw_regime if accepted else blend
+    result["v20_regime"]={
+        "status":"RESEARCH_SCORED","fit":regime,
+        "validation_regime":rv,"validation_v19_blend":bv,
+        "selected":"REGIME" if accepted else "V19_BLEND",
+        "raw_regime_final":raw_regime,"selected_final":v20,
+        "eligible_for_live_promotion":False,"real_orders_enabled":False,
+        "verdict":"IMPROVED_V19_BLEND" if v20["brier"]<blend["brier"]
+            and v20["log_loss"]<blend["log_loss"] and v20["accuracy"]>=blend["accuracy"]
+            else "NO_CLEAR_IMPROVEMENT",
+    }
     result.update(status="RESEARCH_SCORED",train_hours=len(train),validation_hours=len(validation),
         final_start=final[0][0]["target_utc"],fitted_weight=fitted,selected_weight=selected,
         incumbent=old,fixed_v19=fixed,selected_blend=blend,
@@ -298,6 +321,26 @@ def main():
         print(f'{g["city"]:<13} {g["lead_minutes"]:>3}m {g["matched_hours"]:>6} {o.get("hours",0):>6}'
               f' {f(o.get("brier")):>10} {f(v.get("brier")):>10} {f(b.get("brier")):>12}'
               f' {f(o.get("accuracy")):>8} {f(v.get("accuracy")):>8} {f(b.get("accuracy")):>10}')
+    print("V20 historical regime research")
+    print("City          Lead Final  V19 Brier  V20 Brier  V19 Acc  V20 Acc  Selected")
+    total=0; correct_old=correct_new=0.; brier_old=brier_new=0.
+    for g in result["groups"]:
+        v=g.get("v20_regime")
+        if not v:
+            continue
+        old,new=g["selected_blend"],v["selected_final"]
+        n=old["hours"]
+        total+=n
+        correct_old+=old["accuracy"]*n; correct_new+=new["accuracy"]*n
+        brier_old+=old["brier"]*n; brier_new+=new["brier"]*n
+        print(f'{g["city"]:<13} {g["lead_minutes"]:>3}m {n:>5}'
+              f' {old["brier"]:>10.4f} {new["brier"]:>10.4f}'
+              f' {old["accuracy"]:>8.4f} {new["accuracy"]:>8.4f}  {v["selected"]}')
+    if total:
+        print(f"V20 paired final total: {total}; accuracy {correct_old/total:.6f} -> {correct_new/total:.6f}; "
+              f"Brier {brier_old/total:.6f} -> {brier_new/total:.6f}")
+    else:
+        print("V20: INSUFFICIENT_EVIDENCE")
     print("Source errors:",json.dumps(result["source_errors"]))
     print("Matched market/horizon pairs:",result["matched_hours"])
     print("Historical assumed receipt delays; no live certification. JSON:",a.output)
