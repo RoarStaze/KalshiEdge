@@ -316,3 +316,33 @@ def test_v28_direct_preserves_final_cohort_and_training_cutoff():
     assert audit["old"]["brier"]==pytest.approx(first["v27_nonlinear"]["selected_final"]["brier"])
     assert audit["new"]["brier"]==pytest.approx(a["selected_final"]["brier"])
     assert a["eligible_for_live_promotion"] is False
+
+
+def test_v29_walkforward_real_model_chain_uses_common_time_boundaries():
+    from kalshi_edge.weather.hourly_v29_walkforward import walkforward, VERSIONS
+    groups=[]
+    for city in ("chicago","miami"):
+        for lead in (5,30):
+            pairs=[]
+            for i in range(200):
+                target=T+timedelta(hours=i)
+                r=row(target)
+                lamp=float(i%9-4)/2
+                actual=50.+lamp
+                r.update(asof=(target-timedelta(minutes=lead)).isoformat(),
+                         current=50.,mean=50.,sigma=1.,p=.5,strike=50.,
+                         actual=actual,outcome=int(actual>=50.))
+                p=dict(mean_f=50.,sigma_f=1.,observed_weight=1.,
+                       v21_delta_f=lamp,v23_obs_delta_f=0.)
+                pairs.append((r,p))
+            groups.append(dict(meta=dict(city=city,lead_minutes=lead),pairs=pairs))
+    audit=walkforward(groups,score_group)
+    assert audit["planned_pairs"]==audit["scored_pairs"]==400
+    assert audit["metrics"]["unique_city_hours"]==200
+    assert set(audit["metrics"]["models"])==set(VERSIONS)
+    assert len(audit["folds"])==3
+    assert audit["eligible_for_live_promotion"] is False
+    for fold in audit["folds"]:
+        assert fold["metrics"]["pairs"]==fold["planned_pairs"]
+        assert fold["train_label_cutoff"]<=fold["validation_start"]
+        assert fold["validation_label_cutoff"]<=fold["test_start"]

@@ -258,3 +258,36 @@ city-hour-balanced comparisons reported. This is a probability-only
 research challenger, not a coherent fitted temperature distribution.
 The historical period has been repeatedly examined and is not a new
 independent holdout. No network requests or live predictor changes.
+
+
+## V29: synchronized offline walk-forward audit
+
+Add `--walkforward` to the existing `--offline` command. V29 does not
+introduce another predictive model: it reevaluates the cached V14
+reconstruction and the selected V19, V20, V21 and V23–V28 policies.
+The frozen cache is required, and no weather or market requests are made.
+
+Three disjoint test windows start at 50%, 65% and 80% of the sorted
+distinct UTC settlement timestamps and end at 65%, 80% and archive end.
+The corresponding validation starts are 30%, 45% and 60%. These fixed
+boundaries are shared across cities and horizons. Every training label
+must precede the earliest validation decision, and every validation
+label must be available by the earliest test decision. Donor rows for
+pooled models are from the same globally protected training period.
+Earlier test windows can become training evidence in later windows.
+
+The original minimum of 48 training and 24 validation rows remains;
+short test windows can be scored with one or more eligible rows because
+the pooled audit reports coverage and combines disjoint windows.
+Sparse groups are omitted from the matched comparison, with planned
+and scored counts per group and fold. The report computes ordinary
+pair-weighted and equally weighted city/hour Brier, accuracy and log
+loss on identical rows for each version. V22 is not included because
+the frozen cache does not include historical NWP fields.
+
+The original 60/20/20 benchmark remains unchanged. V14's probabilities
+are existing causal historical reconstructions, not freshly fitted in
+each V29 window; later challengers are refitted within each window.
+All dates have already been explored, and historical receipt delays
+remain assumptions. This audit improves retrospective robustness but
+is not a new independent lockbox or live certification.
