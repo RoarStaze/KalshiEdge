@@ -54,12 +54,13 @@ def predict_v14(row: dict, params: dict) -> tuple[float, float]:
     return mean, max(.05, sigma)
 
 
-def fit_v14(rows: list[dict]) -> dict:
+def fit_v14(rows: list[dict], *, use_diurnal: bool = True) -> dict:
     """Fit one extra bounded nonlinear coefficient on older rows only."""
     if not isinstance(rows, list) or len(rows) < MIN_TRAINING:
         raise ValueError("INSUFFICIENT_V14_TRAINING")
-    eligible = [row for row in rows if row.get("diurnal_delta_f") is not None]
-    params_v13 = fit_hybrid(eligible)
+    eligible = ([row for row in rows if row.get("diurnal_delta_f") is not None]
+                if use_diurnal else [dict(row,diurnal_delta_f=0.) for row in rows])
+    params_v13 = fit_hybrid(eligible, use_diurnal=use_diurnal)
     numerator = 0.
     denominator = 40.
     for row in eligible:
