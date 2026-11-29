@@ -943,6 +943,15 @@ def main():
                           f'{fmt_conf(m["accuracy"])} {fmt_conf(m["mean_confidence"])} '
                           f'{m["qualified_city_hours"]:>11} {fmt_conf(m["balanced_accuracy"])}')
                 print(f'{version} confidence ECE: {model["ece"]:.6f}')
+            decisions=wf["single_decision_audit"]
+            print("V32 earliest qualifying forecast per city-hour (descriptive)")
+            print(f'Available city-hours: {decisions["available_city_hours"]}')
+            print("Model    MinConf  Decisions  Correct  Incorrect   Coverage   Accuracy")
+            for version,thresholds in decisions["models"].items():
+                for threshold,m in thresholds.items():
+                    print(f'{version:<8} {threshold:>7} {m["decisions"]:>10} {m["correct"]:>8} '
+                          f'{m["incorrect"]:>10} {m["coverage"]:>10.4f} {fmt_conf(m["accuracy"])}')
+
         print("Feature cache:",result["pair_cache"])
         if result["status"]=="FAST_REPLAY_INCOMPLETE":
             print("Incomplete source coverage; do not compare partial totals with V21.")
