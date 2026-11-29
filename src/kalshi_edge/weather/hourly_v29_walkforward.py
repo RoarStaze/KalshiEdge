@@ -45,7 +45,8 @@ def summarize(rows, versions=VERSIONS):
     return dict(status='RESEARCH_SCORED',pairs=len(rows),unique_city_hours=len(events),models=models)
 
 
-def walkforward(groups, scorer, *, full_coverage=False):
+def walkforward(groups, scorer, *, full_coverage=False, analogue=False):
+    if analogue and not full_coverage:raise ValueError('ANALOGUE_REQUIRES_FULL_COVERAGE')
     tagged=[];seen=set()
     for g in groups:
         city,lead=g['meta']['city'],g['meta']['lead_minutes']
@@ -55,7 +56,7 @@ def walkforward(groups, scorer, *, full_coverage=False):
                 raise ValueError('DUPLICATE_OR_INVALID_WALKFORWARD_PAIR')
             seen.add(key);tagged.append((city,lead,r,p))
     times=sorted({stamp(r['target_utc']) for _,_,r,_ in tagged})
-    folds=[];all_rows=[];planned=0;complete=[]
+    folds=[];all_rows=[];planned=0;complete=[];analogue_rows=[]
     if len(times)>=20:
         for v,s,e in WINDOWS:
             vs,ts=times[int(v*len(times))],times[int(s*len(times))]
@@ -63,7 +64,7 @@ def walkforward(groups, scorer, *, full_coverage=False):
             before_end=lambda r:stop is None or stamp(r['target_utc'])<stop
             val=[r for _,_,r,_ in tagged if vs<=stamp(r['target_utc'])<ts]
             test=[r for _,_,r,_ in tagged if ts<=stamp(r['target_utc']) and before_end(r)]
-            planned+=len(test);rows=[];coverage=[]
+            planned+=len(test);rows=[];coverage=[];analogue_validation=[]
             tc=min(stamp(r['asof']) for r in val);sc=min(stamp(r['asof']) for r in test)
             pool=[(c,l,r,p) for c,l,r,p in tagged if stamp(r['target_utc'])<vs and stamp(r['checked_at'])<=tc]
             for g in groups:
@@ -77,6 +78,7 @@ def walkforward(groups, scorer, *, full_coverage=False):
                 if scored and (len(scored)!=len(expected) or any(r['city']!=city or r['lead_minutes']!=lead or expected.get(stamp(r['target_utc']))!=r['outcome'] for r in scored)):
                     raise ValueError('WALKFORWARD_COHORT_MISMATCH')
                 rows.extend(scored)
+                if analogue:analogue_validation.extend(result.get('v40_validation_rows',[]))
                 coverage.append(dict(city=city,lead_minutes=lead,planned=len(expected),scored=len(scored),status=result.get('status','INSUFFICIENT_EVIDENCE')))
             folds.append(dict(validation_start=vs.isoformat(),test_start=ts.isoformat(),test_end_exclusive=stop.isoformat() if stop else None,train_label_cutoff=tc.isoformat(),validation_label_cutoff=sc.isoformat(),planned_pairs=len(test),metrics=summarize(rows),coverage=coverage))
             all_rows.extend(rows)
@@ -87,6 +89,11 @@ def walkforward(groups, scorer, *, full_coverage=False):
                     raise ValueError('INCOMPLETE_COVERAGE')
                 folds[-1]['coverage_complete']=dict(audit,metrics=summarize(filled,(*VERSIONS,'V30')))
                 complete.extend(filled)
+                if analogue:
+                    from .hourly_v40_analogue import evaluate_fold
+                    candidate,details=evaluate_fold(groups,pool,tc,sc,analogue_validation,filled)
+                    folds[-1]['v40_analogue']=dict(details,metrics=summarize(candidate,(*VERSIONS,'V30','V40')))
+                    analogue_rows.extend(candidate)
     report=dict(mode='EXPLORATORY_CACHED_WALKFORWARD',eligible_for_live_promotion=False,real_orders_enabled=False,planned_pairs=planned,scored_pairs=len(all_rows),folds=folds,metrics=summarize(all_rows))
     if full_coverage:
         report['coverage_complete']=dict(planned_pairs=planned,scored_pairs=len(complete),
@@ -98,4 +105,16 @@ def walkforward(groups, scorer, *, full_coverage=False):
         report['single_decision_audit']=decision_audit([
             dict(r,asof=decision_times[(r['city'],r['lead_minutes'],stamp(r['target_utc']))])
             for r in complete])
+    if analogue:
+        from .hourly_v32_decision import decision_audit
+        decision_times={(city,lead,stamp(r['target_utc'])):r['asof'] for city,lead,r,p in tagged}
+        if len(analogue_rows)!=planned:raise ValueError('ANALOGUE_INCOMPLETE_COHORT')
+        report['v40_analogue']=dict(
+            metrics=summarize(analogue_rows,(*VERSIONS,'V30','V40')),
+            selected_groups=sum(f['v40_analogue']['selected_groups'] for f in folds),
+            applied_pairs=sum(f['v40_analogue']['applied_pairs'] for f in folds),
+            single_decision=decision_audit([
+                dict(r,asof=decision_times[(r['city'],r['lead_minutes'],stamp(r['target_utc']))])
+                for r in analogue_rows],models=('V24','V30','V40')),
+            eligible_for_live_promotion=False,real_orders_enabled=False)
     return report
