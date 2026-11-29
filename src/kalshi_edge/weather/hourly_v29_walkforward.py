@@ -91,4 +91,6 @@ def walkforward(groups, scorer, *, full_coverage=False):
     if full_coverage:
         report['coverage_complete']=dict(planned_pairs=planned,scored_pairs=len(complete),
             fallback_pairs=len(complete)-len(all_rows),metrics=summarize(complete,(*VERSIONS,'V30')))
+        from .hourly_v31_confidence import confidence_audit
+        report['confidence_audit']=confidence_audit(complete)
     return report
