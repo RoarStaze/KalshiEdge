@@ -358,3 +358,35 @@ live certification are implied. The thresholds are fixed, the
 historical period has already been examined, and production and real
 order behavior are unchanged. No downloads or further fitting are
 required beyond the existing offline walk-forward model replay.
+
+
+## V33: frozen V30 research inference artifact
+
+Run the dedicated offline module:
+
+```powershell
+& .\.venv\Scripts\python.exe -m kalshi_edge.weather.hourly_v33_shadow_policy `
+  --days 90 --end-utc 2026-11-28T02:00:00Z `
+  --output "data/weather/v33-shadow-policy.json"
+```
+
+This uses the exact existing V23 cache identity (default cities and
+horizons) and the final globally synchronized V29/V30 fold. It freezes
+the training-only fitted parameters, validation-selected chain and
+sparse-group fallback policies for the groups represented in that test
+window. Before writing the JSON, standalone inference must reproduce all
+final-fold V30 probabilities to within 1e-12. Inference rejects decisions
+before the simulated selection cutoff and reads only forecast-time
+inputs. The artifact is written atomically and includes a SHA-256
+integrity checksum and the source cache digest. This is not a signed
+artifact or independent validation; test labels are not serialized.
+
+The exporter does not refit on the final test labels, download data, or
+require another live collection period. The historical input schema
+must still be matched by a prospective adapter. In particular, historical
+station forecasts use LAMP only, whereas the existing V19 live path may
+combine multiple NWP models. The live V14 baseline feature contract and
+same-cycle LAMP anchor reconstruction still need parity verification.
+The artifact has live_ready=false, shadow_only=true, and
+real_orders_enabled=false. Nothing in the application consumes this
+artifact yet, and existing forecasts and orders remain unchanged.
