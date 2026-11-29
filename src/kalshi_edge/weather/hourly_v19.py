@@ -72,7 +72,8 @@ def station_prediction(evidence):
         raise ValueError("NO_PHYSICAL_MODELS")
     grids = {}
     reliability = {}
-    for model, field in fields.items():
+    for model in sorted(fields):
+        field=fields[model]
         run, received = utc(field["run"]), utc(field["received"])
         if not run <= received <= asof < target or asof-run > timedelta(hours=6) or asof-received > timedelta(hours=3):
             raise ValueError("MODEL_CHRONOLOGY")
@@ -234,6 +235,13 @@ def compare_database(path, *, replay=False):
         return result
     grouped=defaultdict(list)
     unavailable=Counter()
+    health=path.parent/"collector-status.json"
+    if health.is_file() and health.stat().st_size<=64000:
+        try:
+            h=json.loads(health.read_text(encoding="utf-8"))
+            result["collector_health"]={k:h.get(k) for k in ("updated_at","decoder","hourly_lamp","hourly_physics","feeds")}
+        except (ValueError,OSError,AttributeError):
+            result["collector_health"]="UNREADABLE"
     with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True,timeout=10)) as conn:
         conn.execute("PRAGMA query_only=ON")
         tables={r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -242,8 +250,17 @@ def compare_database(path, *, replay=False):
                       "weather_hourly_forward_snapshots","weather_hourly_forward_outcomes"):
             if table in tables:
                 result["source_counts"][table]=conn.execute("SELECT COUNT(*) FROM "+table).fetchone()[0]
+        if "weather_hourly_physics_forecasts" in tables:
+            result["physical_model_counts"]={m:n for m,n in conn.execute("SELECT model,COUNT(*) FROM weather_hourly_physics_forecasts GROUP BY model")}
         if "samples" in tables:
             result["metar_stations"]=[r[0] for r in conn.execute("SELECT DISTINCT station FROM samples WHERE source='METAR' ORDER BY station")]
+        if "weather_hourly_forward_snapshots" in tables:
+            snapshot_status=Counter()
+            for (raw,) in conn.execute("SELECT forecast_json FROM weather_hourly_forward_snapshots"):
+                snap=json.loads(raw)
+                v=snap.get("v19",{"status":"PREDATES_V19"})
+                snapshot_status[v.get("status","INVALID")]+=1
+            result["snapshot_status"]=dict(snapshot_status)
         if not {"weather_hourly_forward_snapshots","weather_hourly_forward_outcomes"}<=tables:
             result["status"]="NO_FROZEN_PAIRS"
             return result
