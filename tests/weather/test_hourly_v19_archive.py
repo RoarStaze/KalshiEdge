@@ -283,3 +283,36 @@ def test_v27_nonlinear_keeps_v26_cohort_and_does_not_fit_final_labels():
     assert audit["old"]["accuracy"]==pytest.approx(first["v26_pooled"]["selected_final"]["accuracy"])
     assert audit["new"]["brier"]==pytest.approx(a["selected_final"]["brier"])
     assert a["eligible_for_live_promotion"] is False
+
+
+def test_v28_direct_preserves_final_cohort_and_training_cutoff():
+    from kalshi_edge.weather.hourly_v26_pooled import training_pool
+    from kalshi_edge.weather.hourly_v27_nonlinear import balanced_metrics
+    pairs=[]
+    for i in range(180):
+        r=row(T+timedelta(hours=i))
+        lamp=2. if i%2 else -2.
+        actual=50.+lamp
+        r.update(current=50.,mean=50.,sigma=1.,p=.5,strike=50.,
+                 actual=actual,outcome=int(actual>=50.))
+        p=dict(mean_f=50.,sigma_f=1.,observed_weight=1.,
+               v21_delta_f=lamp,v23_obs_delta_f=0.)
+        pairs.append((r,p))
+    def compare(data):
+        groups=[dict(meta=dict(city=c,lead_minutes=30),pairs=data)
+                for c in ("chicago","miami")]
+        return score_group(data,pool=training_pool(groups),city="chicago",lead=30)
+    first=compare(pairs)
+    a=first["v28_direct"]
+    changed=[(dict(r,actual=52. if not r["outcome"] else 48.,outcome=1-r["outcome"]) if i>=144 else r,p)
+             for i,(r,p) in enumerate(pairs)]
+    b=compare(changed)["v28_direct"]
+    assert a["fit"]["status"]=="FITTED"
+    assert a["fit"]==b["fit"] and a["selected"]==b["selected"]
+    assert a["validation_direct"]==b["validation_direct"]
+    assert a["selected_final"]["hours"]==first["v27_nonlinear"]["selected_final"]["hours"]==36
+    audit=balanced_metrics(a["paired_settlement_rows"])
+    assert audit["pairs"]==36
+    assert audit["old"]["brier"]==pytest.approx(first["v27_nonlinear"]["selected_final"]["brier"])
+    assert audit["new"]["brier"]==pytest.approx(a["selected_final"]["brier"])
+    assert a["eligible_for_live_promotion"] is False
