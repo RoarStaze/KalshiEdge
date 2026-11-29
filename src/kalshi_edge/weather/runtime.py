@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Awaitable, Callable
 
-from .collection import collect_metars_once
+from .collection import collect_constituent_metars_once, collect_metars_once
 from .nwp_collection import collect_recent
 from .prospective import capture_station_snapshots
 from .settlement_collector import poll_settlements
@@ -139,7 +139,7 @@ class WeatherSupervisor:
         self,
         db_path: Path,
         *,
-        metar_collect: Callable[[Path], Awaitable[dict]] = collect_metars_once,
+        metar_collect: Callable[[Path], Awaitable[dict]] = collect_constituent_metars_once,
         nwp_collect: Callable[[Path], Awaitable[dict]] = collect_recent,
         ensure_decoder: Callable[[], dict] | None = None,
         forecast_capture: Callable[[Path], dict] = capture_station_snapshots,
