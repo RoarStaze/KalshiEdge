@@ -37,3 +37,17 @@ def test_reject_duplicate_target_and_delayed_training():
 
 def test_no_synthetic_accuracy_for_empty_data():
     assert evaluate([])['status']=='INSUFFICIENT_EVIDENCE'
+
+
+def test_cli_default_database_path(tmp_path, monkeypatch, capsys):
+    import sys
+    from kalshi_edge.weather.hourly_ensemble_challenger import main
+    import sqlite3
+    db = tmp_path / 'data' / 'weather' / 'weatheredge.sqlite3'
+    db.parent.mkdir(parents=True)
+    with sqlite3.connect(db) as conn:
+        conn.execute('CREATE TABLE sentinel (id INTEGER)')
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, 'argv', ['hourly_ensemble_challenger'])
+    assert main() == 0
+    assert '"status": "NO_FROZEN_PAIRS"' in capsys.readouterr().out
