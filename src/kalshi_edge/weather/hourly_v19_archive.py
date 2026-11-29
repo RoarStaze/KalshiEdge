@@ -478,7 +478,8 @@ class FastReplayClient:
 
 
 def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=None,
-        nwp=False,nwp_max_fields=0,fast=False,offline=False,walkforward_audit=False,decision_only=False,model_lab=False,state_space=False):
+        nwp=False,nwp_max_fields=0,fast=False,offline=False,walkforward_audit=False,decision_only=False,model_lab=False,state_space=False,atmosphere=False,fetch_atmosphere=False):
+    if (atmosphere and not model_lab) or (fetch_atmosphere and not atmosphere):raise ValueError('ATMOSPHERE_REQUIRES_EXPLICIT_MODEL_LAB')
     if state_space and not model_lab:raise ValueError('STATE_SPACE_REQUIRES_MODEL_LAB')
     decision_only=decision_only or model_lab
     walkforward_audit=walkforward_audit or decision_only
@@ -514,7 +515,7 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
             scorer=CachedScorer(cache_dir/"score_cache_v41",revision,score_group,
                                 progress=lambda message:print(message,flush=True))
         if decision_only:
-            history=None;state_source=None
+            history=None;state_source=None;atmospheric_history=None;atmospheric_source=None
             if state_space:
                 from .hourly_v35_archive_baseline import read_city_points
                 from .hourly_v54_state import History
@@ -535,8 +536,46 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
                 state_source=dict(cached_minutes={c:len(p) for c,p in raw_points.items()},
                                   errors=state_errors,receipt_assumption="HISTORICAL_EVENT_PLUS_10_MINUTES_UNVERIFIED")
                 print("V54 offline source:",state_source,flush=True)
+            if atmosphere:
+                from .hourly_v55_atmosphere import FIELDS, History as AtmosphericHistory, parse
+                import re
+                from collections import defaultdict
+                matched=[(r,p) for g in payload["groups"] for r,p in g["pairs"]]
+                stations=sorted({s[:-2] for _,p in matched for s in p.get("station_predictions_f",{}) if re.fullmatch(r'K[A-Z0-9]{3}1M',s)})
+                if not matched or not stations:raise ValueError("NO_ATMOSPHERE_STATIONS")
+                reader=Archive(client,cache_dir/"atmosphere_v55",interval,cache_only=not fetch_atmosphere)
+                first=(min(utc(r["asof"]) for r,_ in matched)-timedelta(hours=4)).date()
+                stop=max(utc(r["asof"]) for r,_ in matched).date()+timedelta(days=1)
+                merged=defaultdict(dict);conflicts=set();errors=[]
+                cursor=first
+                while cursor<stop:
+                    last=min(cursor+timedelta(days=14),stop)
+                    params=[("station",s[1:]) for s in stations]+[("data",field) for field in FIELDS]+[
+                        ("year1",str(cursor.year)),("month1",str(cursor.month)),("day1",str(cursor.day)),
+                        ("year2",str(last.year)),("month2",str(last.month)),("day2",str(last.day)),
+                        ("tz","Etc/UTC"),("format","onlycomma"),("latlon","no"),("elev","no"),
+                        ("missing","M"),("trace","T"),("direct","no"),("report_type","1"),("report_type","3"),("report_type","4")]
+                    print(f"V55 atmospheric archive {cursor} to {last} (exclusive date bound)",flush=True)
+                    try:
+                        parsed=parse(reader.get(IEM+"/asos.py",params),set(stations))
+                        for station,seq in parsed.items():
+                            for t,v in seq:
+                                if not cursor<=t.date()<last:continue
+                                if t in merged[station] and merged[station][t]!=v:conflicts.add((station,t))
+                                merged[station][t]=v
+                    except (httpx.HTTPError,ValueError,KeyError,TypeError,OSError) as exc:
+                        errors.append(dict(start=str(cursor),end=str(last),error=str(exc)[:200]))
+                    cursor=last
+                for station,t in conflicts:merged[station].pop(t,None)
+                rows={s:sorted(v.items()) for s,v in merged.items() if v}
+                if not rows or errors:raise ValueError("ATMOSPHERE_ARCHIVE_INCOMPLETE: "+str(errors)+"; use --fetch-atmosphere for missing caches")
+                atmospheric_history=AtmosphericHistory(rows)
+                atmospheric_source=dict(stations={s:len(v) for s,v in rows.items()},requested_stations=stations,
+                    sources=reader.sources,receipt_assumption="HISTORICAL_EVENT_PLUS_10_MINUTES_UNVERIFIED")
+                print("V55 atmospheric rows:",atmospheric_source["stations"],flush=True)
             audit=walkforward(payload["groups"],scorer,full_coverage=True,selective=True,lab=model_lab,
-                progress=lambda message:print(message,flush=True),state_history=history)
+                progress=lambda message:print(message,flush=True),state_history=history,atmosphere_history=atmospheric_history)
+            if atmospheric_source is not None:audit["v55_source"]=atmospheric_source
             if state_source is not None:audit["v54_source"]=state_source
             return dict(status=audit["v42_selective"]["status"],pair_cache="HIT",
                 source_errors=report.get("source_errors",{}),
@@ -751,11 +790,14 @@ def main():
     p.add_argument("--decision-only",action="store_true",help="V42: cached V30/consensus decision audit only; skip legacy reports and V40/V41")
     p.add_argument("--model-lab",action="store_true",help="V43: evaluate both new residual models with cached V30 folds")
     p.add_argument("--state-space",action="store_true",help="V54: offline full minute-index state estimator (requires --model-lab)")
+    p.add_argument("--atmosphere",action="store_true",help="V55: historical atmospheric features; cache only by default")
+    p.add_argument("--fetch-atmosphere",action="store_true",help="Explicitly allow new IEM atmospheric archive requests")
     p.add_argument("--nwp",action="store_true",help="Download historical HRRR/NBM fields for V22")
     p.add_argument("--nwp-max-fields",type=int,default=0,help="Maximum new field attempts; zero means unlimited")
     p.add_argument("--output",type=Path,default=Path("data/weather/v19-historical.json"))
     a=p.parse_args()
     if a.state_space and not a.model_lab:p.error('--state-space requires --model-lab')
+    if (a.atmosphere and not a.model_lab) or (a.fetch_atmosphere and not a.atmosphere):p.error('--atmosphere requires --model-lab; --fetch-atmosphere requires --atmosphere')
     a.decision_only=a.decision_only or a.model_lab
     a.offline=a.offline or a.walkforward or a.decision_only
     a.fast=a.fast or a.offline
@@ -772,7 +814,7 @@ def main():
             start=start,end=end,leads=tuple(dict.fromkeys(a.lead or LEAD_MINUTES)),
             cache_dir=a.cache_dir,interval=a.request_interval_seconds,index_cache_dir=a.index_cache_dir,
             nwp=a.nwp,nwp_max_fields=a.nwp_max_fields,fast=a.fast,offline=a.offline,
-            walkforward_audit=a.walkforward,decision_only=a.decision_only,model_lab=a.model_lab,state_space=a.state_space)
+            walkforward_audit=a.walkforward,decision_only=a.decision_only,model_lab=a.model_lab,state_space=a.state_space,atmosphere=a.atmosphere,fetch_atmosphere=a.fetch_atmosphere)
     a.output.parent.mkdir(parents=True,exist_ok=True)
     a.output.write_text(json.dumps(result,indent=2,allow_nan=False)+"\n",encoding="utf-8")
     if a.model_lab:
@@ -923,6 +965,21 @@ def main():
             print("Selected fold/groups:",v["selected_groups"],"| applied pairs:",v["applied_pairs"])
             print("Model    Accuracy  Brier     Balanced Acc  Balanced Brier  LogLoss")
             for name in ("V24","V30","V54A","V54B","V54"):
+                m=v["metrics"]["models"].get(name)
+                if m:
+                    print(f'{name:<8} {m["accuracy"]:>8.4f}  {m["brier"]:>8.4f}  '
+                          f'{m["balanced_accuracy"]:>12.4f} {m["balanced_brier"]:>14.4f} {m["log_loss"]:>8.4f}')
+            for name,thresholds in v["single_decision"]["models"].items():
+                m=thresholds["0.90"]
+                fmt=lambda x:f"{x:.4f}" if x is not None else "N/A"
+                print(f'90% single-decision {name}: {m["correct"]}/{m["decisions"]} correct; '
+                      f'accuracy {fmt(m["accuracy"])}; coverage {fmt(m["coverage"])}')
+        if a.atmosphere:
+            v=result["v29_walkforward"]["v55_atmosphere"]
+            print("V55 atmospheric feature model | "+v["metrics"]["status"])
+            print("Training city-hours:",v["training_city_hours"],"| Selected fold/groups:",v["selected_groups"],"| applied pairs:",v["applied_pairs"])
+            print("Model    Accuracy  Brier     Balanced Acc  Balanced Brier  LogLoss")
+            for name in ("V24","V30","V55"):
                 m=v["metrics"]["models"].get(name)
                 if m:
                     print(f'{name:<8} {m["accuracy"]:>8.4f}  {m["brier"]:>8.4f}  '
