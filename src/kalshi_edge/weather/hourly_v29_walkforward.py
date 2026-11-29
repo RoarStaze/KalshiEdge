@@ -1,0 +1,83 @@
+"""Offline audit with common chronological boundaries across all groups."""
+from collections import defaultdict
+from datetime import datetime, timezone
+import math
+
+VERSIONS=('V14','V19','V20','V21','V23','V24','V25','V26','V27','V28')
+WINDOWS=((.30,.50,.65),(.45,.65,.80),(.60,.80,1.))
+
+
+def stamp(value):
+    dt=datetime.fromisoformat(value.replace('Z','+00:00'))
+    if dt.utcoffset() is None:
+        raise ValueError('NAIVE_WALKFORWARD_TIME')
+    return dt.astimezone(timezone.utc)
+
+
+def summarize(rows):
+    events=defaultdict(list)
+    seen=set()
+    for r in rows:
+        key=(r['city'],stamp(r['target_utc']))
+        pair=(*key,r['lead_minutes'])
+        if pair in seen:
+            raise ValueError('DUPLICATE_WALKFORWARD_PAIR')
+        seen.add(pair)
+        if r['outcome'] not in (0,1) or set(r['probabilities'])!=set(VERSIONS):
+            raise ValueError('INVALID_WALKFORWARD_ROW')
+        for p in r['probabilities'].values():
+            if type(p) not in (int,float) or not math.isfinite(p) or not 0<=p<=1:
+                raise ValueError('INVALID_WALKFORWARD_PROBABILITY')
+        events[key].append(r)
+    if not rows:
+        return dict(status='INSUFFICIENT_EVIDENCE',pairs=0,unique_city_hours=0,models={})
+    models={}
+    for version in VERSIONS:
+        def values(r):
+            p=r['probabilities'][version];y=r['outcome']
+            q=max(1e-6,min(1-1e-6,p))
+            return ((p-y)**2,int((p>=.5)==bool(y)),-math.log(q if y else 1-q))
+        totals=[values(r) for r in rows]
+        balanced=[tuple(sum(c)/len(v) for c in zip(*(values(r) for r in v))) for v in events.values()]
+        m={k:sum(col)/len(rows) for k,col in zip(('brier','accuracy','log_loss'),zip(*totals))}
+        m.update({k:sum(col)/len(events) for k,col in zip(('balanced_brier','balanced_accuracy','balanced_log_loss'),zip(*balanced))})
+        models[version]=m
+    return dict(status='RESEARCH_SCORED',pairs=len(rows),unique_city_hours=len(events),models=models)
+
+
+def walkforward(groups, scorer):
+    tagged=[];seen=set()
+    for g in groups:
+        city,lead=g['meta']['city'],g['meta']['lead_minutes']
+        for r,p in g['pairs']:
+            t=stamp(r['target_utc']);key=(city,lead,t)
+            if key in seen or not stamp(r['asof'])<t<=stamp(r['checked_at']):
+                raise ValueError('DUPLICATE_OR_INVALID_WALKFORWARD_PAIR')
+            seen.add(key);tagged.append((city,lead,r,p))
+    times=sorted({stamp(r['target_utc']) for _,_,r,_ in tagged})
+    folds=[];all_rows=[];planned=0
+    if len(times)>=20:
+        for v,s,e in WINDOWS:
+            vs,ts=times[int(v*len(times))],times[int(s*len(times))]
+            stop=times[int(e*len(times))] if e<1 else None
+            before_end=lambda r:stop is None or stamp(r['target_utc'])<stop
+            val=[r for _,_,r,_ in tagged if vs<=stamp(r['target_utc'])<ts]
+            test=[r for _,_,r,_ in tagged if ts<=stamp(r['target_utc']) and before_end(r)]
+            planned+=len(test);rows=[];coverage=[]
+            tc=min(stamp(r['asof']) for r in val);sc=min(stamp(r['asof']) for r in test)
+            pool=[(c,l,r,p) for c,l,r,p in tagged if stamp(r['target_utc'])<vs and stamp(r['checked_at'])<=tc]
+            for g in groups:
+                city,lead=g['meta']['city'],g['meta']['lead_minutes']
+                pairs=[(r,p) for r,p in g['pairs'] if before_end(r)]
+                expected={stamp(r['target_utc']):r['outcome'] for r,p in pairs if stamp(r['target_utc'])>=ts}
+                if not expected:
+                    continue
+                result=scorer(pairs,pool=pool,city=city,lead=lead,boundaries=(vs,ts,tc,sc),audit=True)
+                scored=result.get('walkforward_rows',[])
+                if scored and (len(scored)!=len(expected) or any(r['city']!=city or r['lead_minutes']!=lead or expected.get(stamp(r['target_utc']))!=r['outcome'] for r in scored)):
+                    raise ValueError('WALKFORWARD_COHORT_MISMATCH')
+                rows.extend(scored)
+                coverage.append(dict(city=city,lead_minutes=lead,planned=len(expected),scored=len(scored),status=result.get('status','INSUFFICIENT_EVIDENCE')))
+            folds.append(dict(validation_start=vs.isoformat(),test_start=ts.isoformat(),test_end_exclusive=stop.isoformat() if stop else None,train_label_cutoff=tc.isoformat(),validation_label_cutoff=sc.isoformat(),planned_pairs=len(test),metrics=summarize(rows),coverage=coverage))
+            all_rows.extend(rows)
+    return dict(mode='EXPLORATORY_CACHED_WALKFORWARD',eligible_for_live_promotion=False,real_orders_enabled=False,planned_pairs=planned,scored_pairs=len(all_rows),folds=folds,metrics=summarize(all_rows))
