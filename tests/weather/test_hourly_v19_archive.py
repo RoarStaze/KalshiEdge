@@ -146,3 +146,26 @@ def test_v23_observation_trend_selection_is_independent_of_final_labels():
     assert a["fit"]==b["fit"] and a["selected"]==b["selected"]
     assert a["validation_fast"]==b["validation_fast"]
     assert a["selected_final"]["brier"]!=b["selected_final"]["brier"]
+
+
+def test_fast_baseline_resumes_completed_cities(tmp_path,monkeypatch):
+    import kalshi_edge.weather.hourly_v19_archive as archive
+    calls=[]
+    def baseline(client,*,cities,leads,archive_ensemble_rows,**kwargs):
+        city=cities[0]
+        calls.append(city)
+        failed=city=="nyc" and calls.count(city)==1
+        return {"groups":[dict(city=city,lead_minutes=lead,
+            status="HISTORICAL_SOURCE_UNAVAILABLE" if failed else "HISTORICAL_RECONSTRUCTION_SCORED",
+            reason="simulated timeout" if failed else "") for lead in leads]}
+    monkeypatch.setattr(archive,"run_market_backtest",baseline)
+    monkeypatch.setattr(archive.Archive,"get",lambda *a:"{}")
+    monkeypatch.setattr(archive,"parse_calibrations",lambda *a:[])
+    args=dict(cities=("chicago","nyc"),start=T-timedelta(days=1),end=T,
+              leads=(30,),cache_dir=tmp_path,fast=True)
+    first=archive.run(None,**args)
+    assert first["status"]=="FAST_REPLAY_INCOMPLETE"
+    assert "BASELINE:nyc:30" in first["source_errors"]
+    second=archive.run(None,**args)
+    assert calls==["chicago","nyc","nyc"]
+    assert "BASELINE:nyc:30" not in second["source_errors"]
