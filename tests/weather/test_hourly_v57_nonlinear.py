@@ -49,3 +49,22 @@ def test_future_membership_change_does_not_rewrite_past():
     h=Combined(IndexHistory({'chicago':points()}),atmosphere(),g)
     assert h.members('chicago','a',int((T+timedelta(minutes=200)).timestamp()*1000))==('KAAA1M','KBBB1M')
     assert h.members('chicago','a',int((T+timedelta(minutes=4500)).timestamp()*1000)) is None
+
+def test_official_membership_enables_earlier_dense_training():
+    from kalshi_edge.weather.hourly_expanded_history import Membership
+    from kalshi_edge.weather.hourly_v54_state import ms
+    start=ms(T.isoformat())
+    registry=Membership({'chicago':[dict(version='a',effective_at_ms=start,
+        published_at_ms=start,stations=[dict(station_id=s) for s in ('KAAA1M','KBBB1M','KCCC1M')])]})
+    p={'station_predictions_f':dict.fromkeys(('KAAA1M','KBBB1M','KCCC1M'),50.)}
+    late_groups=[dict(meta=dict(city='chicago',lead_minutes=30),pairs=[(row(1200),p)])]
+    index=IndexHistory({'chicago':points()})
+    original=Combined(index,atmosphere(),late_groups)
+    expanded=Combined(index,atmosphere(),late_groups,official_membership=registry)
+    r=row(600)
+    a,t,e=(ms(r[k]) for k in ('asof','target_utc','index_event_utc'))
+    args=(index,'chicago',30,'a',a,t,e,r['current'])
+    assert original.features(*args) is None
+    assert expanded.features(*args) is not None
+    cut=T+timedelta(days=3)
+    assert fit_combined(expanded,cut)['train_rows']>fit_combined(original,cut)['train_rows']
