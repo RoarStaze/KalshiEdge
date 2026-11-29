@@ -336,7 +336,11 @@ def test_v29_walkforward_real_model_chain_uses_common_time_boundaries():
                        v21_delta_f=lamp,v23_obs_delta_f=0.)
                 pairs.append((r,p))
             groups.append(dict(meta=dict(city=city,lead_minutes=lead),pairs=pairs))
-    audit=walkforward(groups,score_group)
+    audit=walkforward(groups,score_group,full_coverage=True)
+    full=audit["coverage_complete"]
+    assert full["planned_pairs"]==full["scored_pairs"]==400
+    assert full["fallback_pairs"]==0
+    assert set(full["metrics"]["models"])==set((*VERSIONS,"V30"))
     assert audit["planned_pairs"]==audit["scored_pairs"]==400
     assert audit["metrics"]["unique_city_hours"]==200
     assert set(audit["metrics"]["models"])==set(VERSIONS)
