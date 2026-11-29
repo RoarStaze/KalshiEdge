@@ -41,7 +41,7 @@ def features(history,city,lead,row):
     return _features(history,city,lead,row['source_config_version'],a,t,e,row['current'])
 
 
-def fit_dense(history,cutoff):
+def fit_dense(history,cutoff, *, feature_fn=_features, ridge=16.):
     import numpy as np
     end=int(cutoff.timestamp()*1000)
     if cutoff.utcoffset() is None:raise ValueError('NAIVE_DENSE_CUTOFF')
@@ -54,7 +54,7 @@ def fit_dense(history,cutoff):
                 a=t-lead*MINUTE;k=bisect_right(times,a)-1
                 while k>=0 and seq[k][1]>a:k-=1
                 if k<0:continue
-                e,_,current=seq[k];x=_features(history,city,lead,cfg,a,t,e,current)
+                e,_,current=seq[k];x=feature_fn(history,city,lead,cfg,a,t,e,current)
                 if x is None:continue
                 key=(city,t,lead)
                 if key in seen:raise ValueError('DUPLICATE_DENSE_LABEL')
@@ -62,7 +62,7 @@ def fit_dense(history,cutoff):
     counts=Counter(s[0] for s in samples);meta=dict(train_rows=len(samples),unique_settlements=len(counts),cutoff=cutoff.isoformat())
     if len(counts)<48:return dict(meta,status='INSUFFICIENT_EVIDENCE')
     X=np.asarray([s[2] for s in samples]);raw=np.asarray([s[3] for s in samples]);y=np.clip(raw,-8.,8.)
-    w=np.asarray([1/counts[s[0]] for s in samples]);robust=np.ones(len(y));penalty=np.eye(X.shape[1])*16.
+    w=np.asarray([1/counts[s[0]] for s in samples]);robust=np.ones(len(y));penalty=np.eye(X.shape[1])*ridge
     for _ in range(3):
         wt=w*robust;beta=np.linalg.solve(X.T@(wt[:,None]*X)+penalty,X.T@(wt*y));err=y-X@beta;robust=np.minimum(1.,1.5/np.maximum(abs(err),1e-9))
     residual=np.clip(raw-X@beta,-8.,8.)
