@@ -478,7 +478,8 @@ class FastReplayClient:
 
 
 def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=None,
-        nwp=False,nwp_max_fields=0,fast=False,offline=False,walkforward_audit=False,decision_only=False,model_lab=False,state_space=False,atmosphere=False,fetch_atmosphere=False):
+        nwp=False,nwp_max_fields=0,fast=False,offline=False,walkforward_audit=False,decision_only=False,model_lab=False,state_space=False,atmosphere=False,fetch_atmosphere=False,expand_history=False):
+    if expand_history and not state_space:raise ValueError('EXPANDED_HISTORY_REQUIRES_STATE_SPACE')
     if (atmosphere and not model_lab) or (fetch_atmosphere and not atmosphere):raise ValueError('ATMOSPHERE_REQUIRES_EXPLICIT_MODEL_LAB')
     if state_space and not model_lab:raise ValueError('STATE_SPACE_REQUIRES_MODEL_LAB')
     decision_only=decision_only or model_lab
@@ -515,26 +516,35 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
             scorer=CachedScorer(cache_dir/"score_cache_v41",revision,score_group,
                                 progress=lambda message:print(message,flush=True))
         if decision_only:
-            history=None;state_source=None;atmospheric_history=None;atmospheric_source=None
+            history=None;state_source=None;atmospheric_history=None;atmospheric_source=None;official_membership=None
             if state_space:
                 from .hourly_v35_archive_baseline import read_city_points
                 from .hourly_v54_state import History
-                raw_points={};state_errors={}
+                raw_points={};state_errors={};coverage_by_city={};timelines={}
+                from .hourly_expanded_history import coverage, read_verified_calibrations, Membership
                 index_root=index_cache_dir or Path("data/weather/historical_archive_cache_v14")
                 for city in cities:
                     try:
                         starts=[utc(r["asof"]) for group in payload["groups"] if group["meta"]["city"]==city for r,_ in group["pairs"]]
-                        if not starts:raise ValueError("NO_MATCHED_CITY_ROWS")
-                        points=read_city_points(city,report,index_root,cache_dir/"station",end,
-                                                start=max(start,min(starts)-timedelta(hours=2)))
+                        if not starts and not expand_history:raise ValueError("NO_MATCHED_CITY_ROWS")
+                        floor=start if expand_history else max(start,min(starts)-timedelta(hours=2))
+                        points=read_city_points(city,report,index_root,cache_dir/"station",end,start=floor)
+                        if expand_history:
+                            lo,hi=int(start.timestamp()*1000),int(end.timestamp()*1000)
+                            points=[p for p in points if lo<=p['event_ms']<hi]
+                            if atmosphere:timelines[city]=read_verified_calibrations(city,report,cache_dir/"station")
+                        coverage_by_city[city]=coverage(points,start,end)
                         if not points:raise ValueError("NO_CACHED_CITY_MINUTES")
                         History({city:points})
                         raw_points[city]=points
                     except (OSError,ValueError,KeyError,TypeError,StopIteration) as exc:
                         state_errors[city]=str(exc)[:200]
+                if expand_history and state_errors:raise ValueError('EXPANDED_HISTORY_SOURCE_INCOMPLETE: '+str(state_errors))
+                if expand_history and atmosphere:official_membership=Membership(timelines)
                 history=History(raw_points)
                 state_source=dict(cached_minutes={c:len(p) for c,p in raw_points.items()},
-                                  errors=state_errors,receipt_assumption="HISTORICAL_EVENT_PLUS_10_MINUTES_UNVERIFIED")
+                                  errors=state_errors,receipt_assumption="HISTORICAL_EVENT_PLUS_10_MINUTES_UNVERIFIED",
+                                  expanded_history=expand_history,coverage=coverage_by_city)
                 print("V54 offline source:",state_source,flush=True)
             if atmosphere:
                 from .hourly_v55_atmosphere import FIELDS, History as AtmosphericHistory, parse
@@ -542,10 +552,11 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
                 from collections import defaultdict
                 matched=[(r,p) for g in payload["groups"] for r,p in g["pairs"]]
                 stations=sorted({s[:-2] for _,p in matched for s in p.get("station_predictions_f",{}) if re.fullmatch(r'K[A-Z0-9]{3}1M',s)})
+                if official_membership is not None:stations=sorted({s[:-2] for s in official_membership.station_ids})
                 if not matched or not stations:raise ValueError("NO_ATMOSPHERE_STATIONS")
                 reader=Archive(client,cache_dir/"atmosphere_v55",interval,cache_only=not fetch_atmosphere)
-                first=(min(utc(r["asof"]) for r,_ in matched)-timedelta(hours=4)).date()
-                stop=max(utc(r["asof"]) for r,_ in matched).date()+timedelta(days=1)
+                first=((start if expand_history else min(utc(r["asof"]) for r,_ in matched))-timedelta(hours=4)).date()
+                stop=(end if expand_history else max(utc(r["asof"]) for r,_ in matched)).date()+timedelta(days=1)
                 merged=defaultdict(dict);conflicts=set();errors=[]
                 cursor=first
                 while cursor<stop:
@@ -571,10 +582,12 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
                 if not rows or errors:raise ValueError("ATMOSPHERE_ARCHIVE_INCOMPLETE: "+str(errors)+"; use --fetch-atmosphere for missing caches")
                 atmospheric_history=AtmosphericHistory(rows)
                 atmospheric_source=dict(stations={s:len(v) for s,v in rows.items()},requested_stations=stations,
-                    sources=reader.sources,receipt_assumption="HISTORICAL_EVENT_PLUS_10_MINUTES_UNVERIFIED")
+                    sources=reader.sources,receipt_assumption="HISTORICAL_EVENT_PLUS_10_MINUTES_UNVERIFIED",
+                    start_date=first.isoformat(),end_date_exclusive=stop.isoformat(),
+                    official_membership=official_membership is not None)
                 print("V55 atmospheric rows:",atmospheric_source["stations"],flush=True)
             audit=walkforward(payload["groups"],scorer,full_coverage=True,selective=True,lab=model_lab,
-                progress=lambda message:print(message,flush=True),state_history=history,atmosphere_history=atmospheric_history)
+                progress=lambda message:print(message,flush=True),state_history=history,atmosphere_history=atmospheric_history,official_membership=official_membership)
             if atmospheric_source is not None:audit["v55_source"]=atmospheric_source
             if state_source is not None:audit["v54_source"]=state_source
             return dict(status=audit["v42_selective"]["status"],pair_cache="HIT",
@@ -792,11 +805,13 @@ def main():
     p.add_argument("--state-space",action="store_true",help="V54: offline full minute-index state estimator (requires --model-lab)")
     p.add_argument("--atmosphere",action="store_true",help="V55: historical atmospheric features; cache only by default")
     p.add_argument("--fetch-atmosphere",action="store_true",help="Explicitly allow new IEM atmospheric archive requests")
+    p.add_argument("--expand-history",action="store_true",help="Research only: use full requested cached minute-index range and published historical station membership (requires --state-space)")
     p.add_argument("--nwp",action="store_true",help="Download historical HRRR/NBM fields for V22")
     p.add_argument("--nwp-max-fields",type=int,default=0,help="Maximum new field attempts; zero means unlimited")
     p.add_argument("--output",type=Path,default=Path("data/weather/v19-historical.json"))
     a=p.parse_args()
     if a.state_space and not a.model_lab:p.error('--state-space requires --model-lab')
+    if a.expand_history and not a.state_space:p.error('--expand-history requires --state-space')
     if (a.atmosphere and not a.model_lab) or (a.fetch_atmosphere and not a.atmosphere):p.error('--atmosphere requires --model-lab; --fetch-atmosphere requires --atmosphere')
     a.decision_only=a.decision_only or a.model_lab
     a.offline=a.offline or a.walkforward or a.decision_only
@@ -814,7 +829,7 @@ def main():
             start=start,end=end,leads=tuple(dict.fromkeys(a.lead or LEAD_MINUTES)),
             cache_dir=a.cache_dir,interval=a.request_interval_seconds,index_cache_dir=a.index_cache_dir,
             nwp=a.nwp,nwp_max_fields=a.nwp_max_fields,fast=a.fast,offline=a.offline,
-            walkforward_audit=a.walkforward,decision_only=a.decision_only,model_lab=a.model_lab,state_space=a.state_space,atmosphere=a.atmosphere,fetch_atmosphere=a.fetch_atmosphere)
+            walkforward_audit=a.walkforward,decision_only=a.decision_only,model_lab=a.model_lab,state_space=a.state_space,atmosphere=a.atmosphere,fetch_atmosphere=a.fetch_atmosphere,expand_history=a.expand_history)
     a.output.parent.mkdir(parents=True,exist_ok=True)
     a.output.write_text(json.dumps(result,indent=2,allow_nan=False)+"\n",encoding="utf-8")
     if a.model_lab:
