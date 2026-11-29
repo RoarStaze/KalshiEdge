@@ -46,7 +46,7 @@ def summarize(rows, versions=VERSIONS):
     return dict(status='RESEARCH_SCORED',pairs=len(rows),unique_city_hours=len(events),models=models)
 
 
-def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=False, selective=False, lab=False, progress=None, state_history=None, atmosphere_history=None):
+def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=False, selective=False, lab=False, progress=None, state_history=None, atmosphere_history=None, official_membership=None):
     progress=progress or (lambda _: None)
     if (analogue or boosted or selective or lab) and not full_coverage:raise ValueError('ANALOGUE_REQUIRES_FULL_COVERAGE')
     tagged=[];seen=set()
@@ -157,7 +157,7 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
                         if atmosphere_history is not None:
                             progress(f'Fold {fold_number}: V57 dense nonlinear atmospheric learning')
                             from .hourly_v57_nonlinear import evaluate_combined
-                            combined,details=evaluate_combined(state_history,atmosphere_history,groups,pool,tc,sc,analogue_validation,filled)
+                            combined,details=evaluate_combined(state_history,atmosphere_history,groups,pool,tc,sc,analogue_validation,filled,official_membership=official_membership)
                             folds[-1]['v57_combined']=dict(details,metrics=summarize(combined,(*VERSIONS,'V30','V57A','V57')))
                             combined_rows.extend(combined)
                     from .hourly_v51_risk_policy import evaluate_risk_policy
