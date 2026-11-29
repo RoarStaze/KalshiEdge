@@ -149,3 +149,28 @@ underlying error and marks the run `FAST_REPLAY_INCOMPLETE`. Partial
 results are not comparable to the complete earlier benchmark. Retry the
 same command to reuse completed cities; the original metadata request
 budget and bulk-download restrictions are maintained.
+
+
+## V24: offline robust temperature residual learning
+
+Use `--offline` with the same dates, cities, leads, and cache directory as
+the successful V23 replay. This requires the existing integrity-checked
+`fast_pairs_v23` cache and refuses reconstruction if it is missing. It
+does not download any weather or market data.
+
+V24 fits a small robust ridge regression per city/horizon using V14
+temperature errors normalized by the original forecast uncertainty.
+Features include baseline movement, LAMP and observed ASOS movement,
+the absolute physical forecast discrepancy, missing ASOS indicator and
+UTC hour harmonics. It performs three fixed robust weighting iterations,
+shrinks uncertainty toward the incumbent, bounds corrections, and mixes
+the resulting probability with V23 at a fixed 75% challenger weight.
+All coefficients and scale estimates use training rows alone.
+The challenger must improve validation Brier and log loss without reducing
+validation accuracy; otherwise it retains V23. Missing required inputs
+fall back to V23. Scoring uses the same chronological final rows.
+
+These are exploratory results on dates already examined; they cannot
+establish independent performance or certify live deployment. No live
+predictor or order behavior is changed. The NYC undersampled groups
+remain unscored under the existing minimums.

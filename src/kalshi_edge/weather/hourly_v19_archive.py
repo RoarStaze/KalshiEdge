@@ -20,6 +20,7 @@ from .hourly_physics import API, parse_calibrations, select_calibration
 from .hourly_ensemble_challenger import scores
 from .hourly_v20_regime import fit_weights, weight_for
 from .hourly_v21_tendency import tendency, tendency_forecast, fit_tendency
+from .hourly_v24_residual import fit_residual, forecast_residual, features as residual_features
 from .hourly_v23_fast import (observed_delta, fit_fast, forecast_fast,
     coverage as fast_coverage, write_pairs, read_pairs, canonical as fast_canonical)
 from .hourly_v22_nwp import FieldArchive, nwp_delta, fit_nwp, forecast_nwp, family_delta
@@ -236,6 +237,29 @@ def score_group(pairs):
             "train_available":covered23(train),"validation_available":covered23(validation),
             "final_available":covered23(final),
             "eligible_for_live_promotion":False,"real_orders_enabled":False}
+        # Fit the new temperature model on training labels, independent of
+        # earlier validation-selected policies. Compare the fixed blend
+        # against V23 on exactly its original validation and final rows.
+        fit24=fit_residual(train)
+        def base23(r,p):
+            base=base21(r,p)
+            return forecast_fast(r,p,base,fit23) if accept23 else base
+        def score24(data):
+            return scores([forecast_residual(r,p,base23(r,p),fit24) for r,p in data])
+        def covered24(data):
+            return sum(residual_features(r,p) is not None for r,p in data)
+        val_base23=val23 if accept23 else val21
+        val24=score24(validation)
+        accepted24=(fit24["status"]=="FITTED" and covered24(validation)>=24 and
+            val24["brier"]<val_base23["brier"] and val24["log_loss"]<val_base23["log_loss"]
+            and val24["accuracy"]>=val_base23["accuracy"])
+        raw24=score24(final)
+        result["v24_residual"]={
+            "fit":fit24,"selected":"ROBUST_RIDGE" if accepted24 else "V23",
+            "validation_v23":val_base23,"validation_residual":val24,
+            "raw_final":raw24,"selected_final":raw24 if accepted24 else result["v23_fast"]["selected_final"],
+            "validation_available":covered24(validation),"final_available":covered24(final),
+            "eligible_for_live_promotion":False,"real_orders_enabled":False}
     if any("v22_deltas" in p for _,p in pairs):
         fit22=fit_nwp(triples(train))
         def covered(data):
@@ -317,7 +341,8 @@ class FastReplayClient:
 
 
 def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=None,
-        nwp=False,nwp_max_fields=0,fast=False):
+        nwp=False,nwp_max_fields=0,fast=False,offline=False):
+    fast=fast or offline
     if fast and nwp:
         raise ValueError("FAST_MODE_DISALLOWS_NWP_DOWNLOAD")
     identity=dict(start=start.isoformat(),end=end.isoformat(),cities=list(cities),leads=list(leads),
@@ -334,6 +359,8 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
             else "DESCRIPTIVE_ONLY" if report["matched_hours"] else "NO_ELIGIBLE_STATION_PAIRS")
         print("V23: loaded frozen historical features; no network requests.",flush=True)
         return report
+    if offline:
+        raise ValueError("OFFLINE_FEATURE_CACHE_MISS: "+str(pair_path))
     if fast:
         print("V23: building feature cache from existing archives; no new station or grid downloads.",flush=True)
     archive=Archive(client,cache_dir/"station",interval,cache_only=fast)
@@ -517,11 +544,13 @@ def main():
     p.add_argument("--cache-dir",type=Path,default=Path("data/weather/v19_archive_cache"))
     p.add_argument("--index-cache-dir",type=Path,default=None)
     p.add_argument("--request-interval-seconds",type=float,default=2.)
-    p.add_argument("--fast",action="store_true",help="V23 using cached station data and reusable replay rows; no NWP downloads")
+    p.add_argument("--fast",action="store_true",help="Fast historical replay using cached station data; no NWP downloads")
+    p.add_argument("--offline",action="store_true",help="Require an existing frozen feature cache; no network or reconstruction")
     p.add_argument("--nwp",action="store_true",help="Download historical HRRR/NBM fields for V22")
     p.add_argument("--nwp-max-fields",type=int,default=0,help="Maximum new field attempts; zero means unlimited")
     p.add_argument("--output",type=Path,default=Path("data/weather/v19-historical.json"))
     a=p.parse_args()
+    a.fast=a.fast or a.offline
     if a.fast and a.nwp:
         p.error("--fast cannot be combined with --nwp")
     if not 1<=a.days<=90 or a.request_interval_seconds<0 or a.nwp_max_fields<0:
@@ -534,7 +563,7 @@ def main():
         result=run(client,cities=tuple(dict.fromkeys(a.city or CITIES)),
             start=start,end=end,leads=tuple(dict.fromkeys(a.lead or LEAD_MINUTES)),
             cache_dir=a.cache_dir,interval=a.request_interval_seconds,index_cache_dir=a.index_cache_dir,
-            nwp=a.nwp,nwp_max_fields=a.nwp_max_fields,fast=a.fast)
+            nwp=a.nwp,nwp_max_fields=a.nwp_max_fields,fast=a.fast,offline=a.offline)
     a.output.parent.mkdir(parents=True,exist_ok=True)
     a.output.write_text(json.dumps(result,indent=2,allow_nan=False)+"\n",encoding="utf-8")
     print("V19 station historical replay | "+result["status"])
@@ -625,6 +654,24 @@ def main():
                   f"Brier {bo/n23:.6f} -> {bn/n23:.6f}")
         else:
             print("V23: INSUFFICIENT_EVIDENCE")
+        print("V24 offline robust residual research")
+        print("City          Lead Final  V23 Brier  V24 Brier  V23 Acc  V24 Acc  Selected")
+        n24=0; ao=an=bo=bn=0.
+        for g in result["groups"]:
+            v=g.get("v24_residual")
+            if not v:
+                continue
+            old=g["v23_fast"]["selected_final"];new=v["selected_final"];n=old["hours"]
+            n24+=n;ao+=n*old["accuracy"];an+=n*new["accuracy"]
+            bo+=n*old["brier"];bn+=n*new["brier"]
+            print(f'{g["city"]:<13} {g["lead_minutes"]:>3}m {n:>5}'
+                  f' {old["brier"]:>10.4f} {new["brier"]:>10.4f}'
+                  f' {old["accuracy"]:>8.4f} {new["accuracy"]:>8.4f}  {v["selected"]}')
+        if n24:
+            print(f"V24 paired final total: {n24}; accuracy {ao/n24:.6f} -> {an/n24:.6f}; "
+                  f"Brier {bo/n24:.6f} -> {bn/n24:.6f}")
+        else:
+            print("V24: INSUFFICIENT_EVIDENCE")
         print("Feature cache:",result["pair_cache"])
         if result["status"]=="FAST_REPLAY_INCOMPLETE":
             print("Incomplete source coverage; do not compare partial totals with V21.")
