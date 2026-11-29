@@ -932,6 +932,17 @@ def main():
                           f'{v["balanced_accuracy"]:>12.4f}  {v["balanced_brier"]:>14.4f}  {v["balanced_log_loss"]:>16.4f}')
             else:
                 print("V30: INSUFFICIENT_EVIDENCE")
+            confidence=wf["confidence_audit"]
+            print("V31 fixed confidence reliability audit (descriptive; no threshold selection)")
+            print("Model    MinConf  Qualified  Coverage   Accuracy  MeanConf   CityHours  BalancedAcc")
+            def fmt_conf(value):
+                return f"{value:>9.4f}" if value is not None else "      N/A"
+            for version,model in confidence["models"].items():
+                for threshold,m in model["thresholds"].items():
+                    print(f'{version:<8} {threshold:>7} {m["qualified_pairs"]:>10} {m["coverage"]:>9.4f} '
+                          f'{fmt_conf(m["accuracy"])} {fmt_conf(m["mean_confidence"])} '
+                          f'{m["qualified_city_hours"]:>11} {fmt_conf(m["balanced_accuracy"])}')
+                print(f'{version} confidence ECE: {model["ece"]:.6f}')
         print("Feature cache:",result["pair_cache"])
         if result["status"]=="FAST_REPLAY_INCOMPLETE":
             print("Incomplete source coverage; do not compare partial totals with V21.")
