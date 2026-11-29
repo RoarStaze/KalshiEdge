@@ -717,3 +717,41 @@ The first run may still need to compute uncached V30 folds. The existing
 research windows were already examined, and their assumed receipts do
 not support independent live certification. No new historical downloads,
 live collection or order changes are required.
+
+
+## V43: fast residual model lab
+
+`--model-lab` runs the same offline chronological V30 folds as
+`--decision-only`, without the legacy summaries or V40/V41 fits.
+The upstream scorer and fingerprinted dependencies are unchanged,
+so existing V42 score-cache entries remain compatible in the same
+Python/NumPy environment.
+
+V43A fits temperature errors directly in Fahrenheit with raw
+trend/disagreement features. V43B fits standardized errors and
+estimates a shrunk residual variance conditional on horizon, forecast
+disagreement and observation missingness. Both use the same protected
+training donor pool, city-hour-balanced weights, ridge penalty eight,
+three Huber iterations and clipped residuals. Uncertainty is estimated
+from in-fit residuals, shrunk towards the incumbent uncertainty, not
+independently calibrated. Conditional variance buckets need at least
+12 weighted settlement equivalents, with a 32-equivalent prior.
+
+Each candidate is mixed equally with V30 and independently gated on
+at least 24 covered earlier validation rows, improved Brier by .001,
+improved log loss and nondecreased directional accuracy. V43 selects
+the passing candidate with the lowest validation Brier (then log loss,
+then fixed model name); otherwise V30 remains. All test rows are kept.
+The report compares V24, V30, V43A, V43B and V43 including full-cohort
+metrics and earliest qualifying 90% decisions. The test data cannot
+choose the candidate. The repeated historical windows are exploratory.
+
+Run with the same cached date range and single-thread settings as V42:
+
+```powershell
+& .\.venv\Scripts\python.exe -m kalshi_edge.weather.hourly_v19_archive `
+  --days 90 --end-utc 2026-11-28T02:00:00Z --model-lab `
+  --output "data/weather/v43-historical.json"
+```
+
+No live collection, downloads, new dependencies or production changes.

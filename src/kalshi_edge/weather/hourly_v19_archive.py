@@ -478,7 +478,8 @@ class FastReplayClient:
 
 
 def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=None,
-        nwp=False,nwp_max_fields=0,fast=False,offline=False,walkforward_audit=False,decision_only=False):
+        nwp=False,nwp_max_fields=0,fast=False,offline=False,walkforward_audit=False,decision_only=False,model_lab=False):
+    decision_only=decision_only or model_lab
     walkforward_audit=walkforward_audit or decision_only
     offline=offline or walkforward_audit
     fast=fast or offline
@@ -512,7 +513,7 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
             scorer=CachedScorer(cache_dir/"score_cache_v41",revision,score_group,
                                 progress=lambda message:print(message,flush=True))
         if decision_only:
-            audit=walkforward(payload["groups"],scorer,full_coverage=True,selective=True,
+            audit=walkforward(payload["groups"],scorer,full_coverage=True,selective=True,lab=model_lab,
                 progress=lambda message:print(message,flush=True))
             return dict(status=audit["v42_selective"]["status"],pair_cache="HIT",
                 source_errors=report.get("source_errors",{}),
@@ -725,10 +726,12 @@ def main():
     p.add_argument("--offline",action="store_true",help="Require an existing frozen feature cache; no network or reconstruction")
     p.add_argument("--walkforward",action="store_true",help="V29: three chronological offline audit windows")
     p.add_argument("--decision-only",action="store_true",help="V42: cached V30/consensus decision audit only; skip legacy reports and V40/V41")
+    p.add_argument("--model-lab",action="store_true",help="V43: evaluate both new residual models with cached V30 folds")
     p.add_argument("--nwp",action="store_true",help="Download historical HRRR/NBM fields for V22")
     p.add_argument("--nwp-max-fields",type=int,default=0,help="Maximum new field attempts; zero means unlimited")
     p.add_argument("--output",type=Path,default=Path("data/weather/v19-historical.json"))
     a=p.parse_args()
+    a.decision_only=a.decision_only or a.model_lab
     a.offline=a.offline or a.walkforward or a.decision_only
     a.fast=a.fast or a.offline
     if a.fast and a.nwp:
@@ -744,9 +747,28 @@ def main():
             start=start,end=end,leads=tuple(dict.fromkeys(a.lead or LEAD_MINUTES)),
             cache_dir=a.cache_dir,interval=a.request_interval_seconds,index_cache_dir=a.index_cache_dir,
             nwp=a.nwp,nwp_max_fields=a.nwp_max_fields,fast=a.fast,offline=a.offline,
-            walkforward_audit=a.walkforward,decision_only=a.decision_only)
+            walkforward_audit=a.walkforward,decision_only=a.decision_only,model_lab=a.model_lab)
     a.output.parent.mkdir(parents=True,exist_ok=True)
     a.output.write_text(json.dumps(result,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+    if a.model_lab:
+        v=result["v29_walkforward"]["v43_lab"]
+        print("V43 fast residual model lab | "+v["metrics"]["status"])
+        print("Selected fold/groups:",v["selected_groups"],"| applied pairs:",v["applied_pairs"])
+        print("Model    Accuracy  Brier     Balanced Acc  Balanced Brier  LogLoss")
+        for name in ("V24","V30","V43A","V43B","V43"):
+            m=v["metrics"]["models"].get(name)
+            if m:
+                print(f'{name:<8} {m["accuracy"]:>8.4f}  {m["brier"]:>8.4f}  '
+                      f'{m["balanced_accuracy"]:>12.4f} {m["balanced_brier"]:>14.4f} {m["log_loss"]:>8.4f}')
+        for name,thresholds in v["single_decision"]["models"].items():
+            m=thresholds["0.90"]
+            fmt=lambda x:f"{x:.4f}" if x is not None else "N/A"
+            print(f'90% single-decision {name}: {m["correct"]}/{m["decisions"]} correct; '
+                  f'accuracy {fmt(m["accuracy"])}; coverage {fmt(m["coverage"])}')
+        print("Feature cache:",result["pair_cache"])
+        print("Source errors:",result["source_errors"])
+        print("Historical exploratory model comparison; no live certification. JSON:",a.output)
+        return
     if a.decision_only:
         v=result["v29_walkforward"]["v42_selective"]
         print("V42 selective decision research | "+v["status"])
