@@ -218,3 +218,23 @@ final comparison where its original sample minimums are unmet. V26 only
 runs after a frozen feature cache is loaded. Previously examined dates
 and assumed historical receipt delays remain exploratory; no live
 predictor or order changes are made.
+
+
+## V27: offline nonlinear residual learning and settlement-balanced audit
+
+The same offline cache replay now also evaluates a fixed nonlinear
+extension of the V26 ridge model. Twelve bounded terms represent
+curvature, interactions between forecast movements, and horizon/time
+effects. The original training pool, label-availability cutoffs, robust
+ridge iterations and fixed 75% challenger mixture are reused. V26's
+original feature basis remains the default. Selection requires better
+validation Brier and log loss without reducing directional accuracy.
+Missing required features retain the selected V26 policy.
+
+The final paired cohort remains unchanged. The report adds both the
+ordinary horizon-weighted metrics and a descriptive settlement-balanced
+audit (average forecast horizon scores within each city/hour, then
+weight each city/hour equally). Different cities/hours may still be
+correlated; the audit is not a significance test. The same historical
+dates have been examined repeatedly and should not be treated as an
+independent holdout. No live deployment, new downloads or order changes.

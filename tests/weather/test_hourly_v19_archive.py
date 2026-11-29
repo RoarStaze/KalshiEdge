@@ -251,3 +251,35 @@ def test_v26_pooled_preserves_cohort_and_ignores_heldout_labels():
     assert v["fit"]==w["fit"] and v["selected"]==w["selected"]
     assert v["validation_pooled"]==w["validation_pooled"]
     assert v["eligible_for_live_promotion"] is False
+
+
+def test_v27_nonlinear_keeps_v26_cohort_and_does_not_fit_final_labels():
+    from kalshi_edge.weather.hourly_v26_pooled import training_pool
+    from kalshi_edge.weather.hourly_v27_nonlinear import balanced_metrics
+    pairs=[]
+    for i in range(180):
+        r=row(T+timedelta(hours=i))
+        lamp=float(i%9-4)
+        actual=50.+.2*lamp**2
+        r.update(current=50.,mean=50.,sigma=1.,p=.5,strike=51.,
+                 actual=actual,outcome=int(actual>=51.))
+        p=dict(mean_f=50.,sigma_f=1.,observed_weight=1.,
+               v21_delta_f=lamp,v23_obs_delta_f=0.)
+        pairs.append((r,p))
+    def compare(data):
+        groups=[dict(meta=dict(city=c,lead_minutes=30),pairs=data)
+                for c in ("chicago","miami")]
+        return score_group(data,pool=training_pool(groups),city="chicago",lead=30)
+    first=compare(pairs)
+    a=first["v27_nonlinear"]
+    changed=[(dict(r,actual=48.,outcome=0) if i>=144 else r,p)
+             for i,(r,p) in enumerate(pairs)]
+    b=compare(changed)["v27_nonlinear"]
+    assert a["fit"]==b["fit"] and a["selected"]==b["selected"]
+    assert a["validation_nonlinear"]==b["validation_nonlinear"]
+    assert a["selected_final"]["hours"]==first["v26_pooled"]["selected_final"]["hours"]==36
+    audit=balanced_metrics(a["paired_settlement_rows"])
+    assert audit["unique_settlements"]==audit["pairs"]==36
+    assert audit["old"]["accuracy"]==pytest.approx(first["v26_pooled"]["selected_final"]["accuracy"])
+    assert audit["new"]["brier"]==pytest.approx(a["selected_final"]["brier"])
+    assert a["eligible_for_live_promotion"] is False
