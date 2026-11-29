@@ -200,3 +200,6 @@ def test_replay_reports_explicit_insufficient_market_coverage_not_invented_metri
     assert group["market_scored_hours"]==1, group
     assert group["eligible_for_live_promotion"] is False
     assert result["real_orders_enabled"] is False
+    assert result["v17_selective_calibration"]["mode"] == (
+        "WEATHEREDGE_V17_SELECTIVE_SEALED_FINAL_MARKET_BACKTEST")
+    assert result["v17_selective_calibration"]["real_orders_enabled"] is False
