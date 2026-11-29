@@ -23,6 +23,7 @@ from .hourly_v21_tendency import tendency, tendency_forecast, fit_tendency
 from .hourly_v24_residual import fit_residual, forecast_residual, predict_residual, features as residual_features
 from .hourly_v25_distribution import fit_distribution, calibrated_forecast
 from .hourly_v26_pooled import training_pool, fit_pooled, forecast_pooled, features as pooled_features
+from .hourly_v27_nonlinear import fit_nonlinear, forecast_nonlinear, balanced_metrics
 from .hourly_v23_fast import (observed_delta, fit_fast, forecast_fast,
     coverage as fast_coverage, write_pairs, read_pairs, canonical as fast_canonical)
 from .hourly_v22_nwp import FieldArchive, nwp_delta, fit_nwp, forecast_nwp, family_delta
@@ -304,6 +305,31 @@ def score_group(pairs, *, pool=None, city=None, lead=None):
                 "validation_v25":val_base25,"validation_pooled":val26,
                 "raw_final":raw26,"selected_final":raw26 if accept26 else result["v25_distribution"]["selected_final"],
                 "final_available":covered26(final),"eligible_for_live_promotion":False,"real_orders_enabled":False}
+            # The nonlinear challenger has a fixed basis and uses exactly the
+            # same donor pool and training cutoff as V26.
+            fit27=fit_nonlinear(pool,utc(pairs[i][0]["asof"]))
+            def base26(r,p):
+                base=base25(r,p)
+                return forecast_pooled(city,lead,r,p,base,fit26) if accept26 else base
+            def candidate27(r,p):
+                return forecast_nonlinear(city,lead,r,p,base26(r,p),fit27)
+            val_base26=val26 if accept26 else val_base25
+            val27=scores([candidate27(r,p) for r,p in validation])
+            accept27=(fit27["status"]=="FITTED" and covered26(validation)>=24 and
+                val27["brier"]<val_base26["brier"] and val27["log_loss"]<val_base26["log_loss"]
+                and val27["accuracy"]>=val_base26["accuracy"])
+            raw27=[candidate27(r,p) for r,p in final]
+            old27=[base26(r,p) for r,p in final]
+            selected27=raw27 if accept27 else old27
+            result["v27_nonlinear"]={
+                "fit":fit27,"selected":"NONLINEAR_RIDGE" if accept27 else "V26",
+                "validation_v26":val_base26,"validation_nonlinear":val27,
+                "raw_final":scores(raw27),"selected_final":scores(selected27),
+                "paired_settlement_rows":[dict(city=city,lead_minutes=lead,
+                    target_utc=r["target_utc"],outcome=r["outcome"],
+                    old_p=old["p"],new_p=new["p"])
+                    for (r,p),old,new in zip(final,old27,selected27)],
+                "eligible_for_live_promotion":False,"real_orders_enabled":False}
     if any("v22_deltas" in p for _,p in pairs):
         fit22=fit_nwp(triples(train))
         def covered(data):
@@ -399,6 +425,9 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
         report["groups"]=[dict(**group["meta"],**score_group(group["pairs"],pool=pool,
                             city=group["meta"]["city"],lead=group["meta"]["lead_minutes"]))
                           for group in payload["groups"]]
+        report["v27_settlement_balanced"]=balanced_metrics([
+            row for g in report["groups"] for row in
+            g.get("v27_nonlinear",{}).get("paired_settlement_rows",[])])
         report["pair_cache"]="HIT"
         report["matched_hours"]=sum(g["matched_hours"] for g in report["groups"])
         report["status"]=("RESEARCH_SCORED" if any(g["status"]=="RESEARCH_SCORED" for g in report["groups"])
@@ -754,6 +783,29 @@ def main():
                   f"Brier {bo/n26:.6f} -> {bn/n26:.6f}")
         else:
             print("V26: INSUFFICIENT_EVIDENCE_OR_FEATURE_CACHE_NOT_LOADED")
+        print("V27 offline nonlinear residual research")
+        print("City          Lead Final  V26 Brier  V27 Brier  V26 Acc  V27 Acc  Selected")
+        n27=0; ao=an=bo=bn=0.
+        for g in result["groups"]:
+            v=g.get("v27_nonlinear")
+            if not v:
+                continue
+            old=g["v26_pooled"]["selected_final"];new=v["selected_final"];n=old["hours"]
+            n27+=n;ao+=n*old["accuracy"];an+=n*new["accuracy"]
+            bo+=n*old["brier"];bn+=n*new["brier"]
+            print(f'{g["city"]:<13} {g["lead_minutes"]:>3}m {n:>5}'
+                  f' {old["brier"]:>10.4f} {new["brier"]:>10.4f}'
+                  f' {old["accuracy"]:>8.4f} {new["accuracy"]:>8.4f}  {v["selected"]}')
+        if n27:
+            print(f"V27 paired final total: {n27}; accuracy {ao/n27:.6f} -> {an/n27:.6f}; "
+                  f"Brier {bo/n27:.6f} -> {bn/n27:.6f}")
+        else:
+            print("V27: INSUFFICIENT_EVIDENCE_OR_FEATURE_CACHE_NOT_LOADED")
+        audit=result.get("v27_settlement_balanced",{})
+        if audit.get("status")=="RESEARCH_SCORED":
+            print(f'V27 settlement-balanced: {audit["unique_settlements"]} city-hours; '
+                  f'accuracy {audit["old"]["accuracy"]:.6f} -> {audit["new"]["accuracy"]:.6f}; '
+                  f'Brier {audit["old"]["brier"]:.6f} -> {audit["new"]["brier"]:.6f}')
         print("Feature cache:",result["pair_cache"])
         if result["status"]=="FAST_REPLAY_INCOMPLETE":
             print("Incomplete source coverage; do not compare partial totals with V21.")
