@@ -24,6 +24,7 @@ from .hourly_v23_fast import (observed_delta, fit_fast, forecast_fast,
     coverage as fast_coverage, write_pairs, read_pairs, canonical as fast_canonical)
 from .hourly_v22_nwp import FieldArchive, nwp_delta, fit_nwp, forecast_nwp, family_delta
 from .hourly_physics import AWC, parse_station_coordinates
+from .hourly_fast_cache import recover_asos
 from .hourly import CITIES
 from .hourly_historical_backtest import LEAD_MINUTES
 from .hourly_historical_markets import run_market_backtest
@@ -341,6 +342,10 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
         challenger="v14",cache_dir=index_cache_dir or cache_dir/"index",request_interval_seconds=interval,
         archive_ensemble_rows=oof)
     timelines={};errors={}
+    if fast:
+        for group in baseline["groups"]:
+            if group.get("status") in ("HISTORICAL_SOURCE_UNAVAILABLE","HISTORICAL_MARKET_REPLAY_INVALID"):
+                errors["BASELINE:"+group["city"]+":"+str(group["lead_minutes"])]=group.get("reason",group["status"])
     for city in cities:
         try:
             # Fetch current public history (not current weather); effective
@@ -372,7 +377,17 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
                 ("day2",str(stop.day)),("tz","Etc/UTC"),("format","onlycomma"),
                 ("latlon","no"),("elev","no"),("missing","M"),("trace","T"),("direct","no"),
                 ("report_type","1"),("report_type","3"),("report_type","4")]
-            obs=parse_asos(archive.get(IEM+"/asos.py",params),set(stations))
+            try:
+                obs=parse_asos(archive.get(IEM+"/asos.py",params),set(stations))
+            except ValueError as exc:
+                if not fast or str(exc)!="FAST_STATION_CACHE_MISS":
+                    raise
+                raw, allowed, original=recover_asos(archive.cache,IEM+"/asos.py",params)
+                recovered=parse_asos(raw.decode("utf-8-sig"),allowed)
+                obs={sid:values for sid,values in recovered.items() if sid in stations}
+                archive.sources.append(dict(url=IEM+"/asos.py",params=original,
+                    sha256=hashlib.sha256(raw).hexdigest(),cached=True,compatible_superset=True))
+                print("V23: reused compatible ASOS cache from earlier replay.",flush=True)
         except (httpx.HTTPError,ValueError,KeyError,TypeError,OSError) as exc:
             errors["ASOS"]=str(exc)[:200]
     fields=None
@@ -448,7 +463,7 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
             "eligible_for_live_promotion":False,"real_orders_enabled":False}
     if fast:
         report["pair_cache"]="NOT_WRITTEN"
-        report["baseline_source_groups"]=[{k:g[k] for k in ("city","lead_minutes","status","source_index","source_markets") if k in g}
+        report["baseline_source_groups"]=[{k:g[k] for k in ("city","lead_minutes","status","reason","source_index","source_markets") if k in g}
                                          for g in baseline["groups"]]
         if not errors and any(g["pairs"] for g in pair_groups) and not any(
                 g.get("status") in ("HISTORICAL_SOURCE_UNAVAILABLE","HISTORICAL_MARKET_REPLAY_INVALID")
