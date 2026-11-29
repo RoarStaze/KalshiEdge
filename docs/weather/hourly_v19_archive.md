@@ -676,3 +676,44 @@ run the offline command from a separate PowerShell with
 OPENBLAS_NUM_THREADS, MKL_NUM_THREADS and OMP_NUM_THREADS set to 1
 before starting Python. These environment settings are process-local
 and not needed by the live application.
+
+
+## V42: validation-selected V24/V30 decision agreement
+
+The dedicated `--decision-only` option requires the existing frozen
+feature cache and skips the separate legacy summary and V40/V41 fits.
+It reconstructs the unchanged V30 coverage-complete chronological
+forecast rows, using the resumable score cache. Validation rows now
+retain both V24/V30 probabilities and original decision/label times,
+so old score-cache entries are invalidated by the source fingerprint.
+
+V42 is a selective directional decision policy, not a calibrated
+probability model. It compares three fixed candidates on each fold's
+earlier validation rows: V30-only at confidence >=0.90, confirmation
+(V30 >=0.90, V24 >=0.80, same direction), and expansion (confirmation
+or V30 >=0.85 and V24 >=0.90, same direction). The direction always
+comes from V30. One earliest qualifying decision per city-hour is
+counted, even if later strikes differ. Groups with fewer than 24
+validation hours retain V30-only. A candidate must have at least 24
+validation decisions, at least as many correct decisions, no more
+incorrect decisions, and a strict improvement in one count; the
+incumbent must also have at least 24 validation decisions. Selection
+uses only labels available by the original selection cutoff. The
+test comparison reports all city-hours including sparse fallbacks;
+probabilities, calibration and the production predictor are unchanged.
+
+Run from PowerShell:
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = "1"
+$env:MKL_NUM_THREADS = "1"
+$env:OMP_NUM_THREADS = "1"
+& .\.venv\Scripts\python.exe -m kalshi_edge.weather.hourly_v19_archive `
+    --days 90 --end-utc 2026-11-28T02:00:00Z --decision-only `
+    --output "data/weather/v42-historical.json"
+```
+
+The first run may still need to compute uncached V30 folds. The existing
+research windows were already examined, and their assumed receipts do
+not support independent live certification. No new historical downloads,
+live collection or order changes are required.

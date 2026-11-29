@@ -384,7 +384,8 @@ def score_group(pairs, *, pool=None, city=None, lead=None, boundaries=None, audi
                     "eligible_for_live_promotion":False}
                 result["v40_validation_rows"]=[
                     dict(city=city,lead_minutes=lead,target_utc=r["target_utc"],
-                         outcome=r["outcome"],probabilities={
+                         asof=r["asof"],checked_at=r["checked_at"],outcome=r["outcome"],probabilities={
+                            "V24":base24(r,p)["p"],
                             "V30":blend30(r,p)["p"] if use30 else base24(r,p)["p"]})
                     for r,p in validation]
                 result["walkforward_rows"]=[
@@ -477,7 +478,8 @@ class FastReplayClient:
 
 
 def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=None,
-        nwp=False,nwp_max_fields=0,fast=False,offline=False,walkforward_audit=False):
+        nwp=False,nwp_max_fields=0,fast=False,offline=False,walkforward_audit=False,decision_only=False):
+    walkforward_audit=walkforward_audit or decision_only
     offline=offline or walkforward_audit
     fast=fast or offline
     if fast and nwp:
@@ -509,6 +511,13 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
                          for name in modules}))
             scorer=CachedScorer(cache_dir/"score_cache_v41",revision,score_group,
                                 progress=lambda message:print(message,flush=True))
+        if decision_only:
+            audit=walkforward(payload["groups"],scorer,full_coverage=True,selective=True,
+                progress=lambda message:print(message,flush=True))
+            return dict(status=audit["v42_selective"]["status"],pair_cache="HIT",
+                source_errors=report.get("source_errors",{}),
+                matched_hours=sum(len(g["pairs"]) for g in payload["groups"]),
+                v29_walkforward=audit,eligible_for_live_promotion=False,real_orders_enabled=False)
         pool=training_pool(payload["groups"])
         report["groups"]=[dict(**group["meta"],**scorer(group["pairs"],pool=pool,
                             city=group["meta"]["city"],lead=group["meta"]["lead_minutes"]))
@@ -715,11 +724,12 @@ def main():
     p.add_argument("--fast",action="store_true",help="Fast historical replay using cached station data; no NWP downloads")
     p.add_argument("--offline",action="store_true",help="Require an existing frozen feature cache; no network or reconstruction")
     p.add_argument("--walkforward",action="store_true",help="V29: three chronological offline audit windows")
+    p.add_argument("--decision-only",action="store_true",help="V42: cached V30/consensus decision audit only; skip legacy reports and V40/V41")
     p.add_argument("--nwp",action="store_true",help="Download historical HRRR/NBM fields for V22")
     p.add_argument("--nwp-max-fields",type=int,default=0,help="Maximum new field attempts; zero means unlimited")
     p.add_argument("--output",type=Path,default=Path("data/weather/v19-historical.json"))
     a=p.parse_args()
-    a.offline=a.offline or a.walkforward
+    a.offline=a.offline or a.walkforward or a.decision_only
     a.fast=a.fast or a.offline
     if a.fast and a.nwp:
         p.error("--fast cannot be combined with --nwp")
@@ -734,9 +744,22 @@ def main():
             start=start,end=end,leads=tuple(dict.fromkeys(a.lead or LEAD_MINUTES)),
             cache_dir=a.cache_dir,interval=a.request_interval_seconds,index_cache_dir=a.index_cache_dir,
             nwp=a.nwp,nwp_max_fields=a.nwp_max_fields,fast=a.fast,offline=a.offline,
-            walkforward_audit=a.walkforward)
+            walkforward_audit=a.walkforward,decision_only=a.decision_only)
     a.output.parent.mkdir(parents=True,exist_ok=True)
     a.output.write_text(json.dumps(result,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+    if a.decision_only:
+        v=result["v29_walkforward"]["v42_selective"]
+        print("V42 selective decision research | "+v["status"])
+        for i,fold in enumerate(v["folds"],1):
+            print(f'Fold {i}: {fold["selected"]} ({len(fold["supported_groups"])} supported groups)')
+        print("Policy      Decisions  Correct  Incorrect  Accuracy  Coverage")
+        for name,m in v["metrics"].items():
+            fmt=lambda x:f"{x:.4f}" if x is not None else "N/A"
+            print(f'{name:<12} {m["decisions"]:>9} {m["correct"]:>8} {m["incorrect"]:>10} {fmt(m["accuracy"]):>9} {fmt(m["coverage"]):>9}')
+        print("Feature cache:",result["pair_cache"])
+        print("Source errors:",result["source_errors"])
+        print("Historical exploratory decision policy; no live certification. JSON:",a.output)
+        return
     print("V19 station historical replay | "+result["status"])
     print("City          Lead   Pairs  Final  V14 Brier  V19 Brier  Blend Brier  V14 Acc  V19 Acc  Blend Acc")
     for g in result["groups"]:

@@ -46,9 +46,9 @@ def summarize(rows, versions=VERSIONS):
     return dict(status='RESEARCH_SCORED',pairs=len(rows),unique_city_hours=len(events),models=models)
 
 
-def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=False, progress=None):
+def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=False, selective=False, progress=None):
     progress=progress or (lambda _: None)
-    if (analogue or boosted) and not full_coverage:raise ValueError('ANALOGUE_REQUIRES_FULL_COVERAGE')
+    if (analogue or boosted or selective) and not full_coverage:raise ValueError('ANALOGUE_REQUIRES_FULL_COVERAGE')
     tagged=[];seen=set()
     for g in groups:
         city,lead=g['meta']['city'],g['meta']['lead_minutes']
@@ -58,6 +58,7 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
                 raise ValueError('DUPLICATE_OR_INVALID_WALKFORWARD_PAIR')
             seen.add(key);tagged.append((city,lead,r,p))
     times=sorted({stamp(r['target_utc']) for _,_,r,_ in tagged})
+    decision_times={(city,lead,stamp(r['target_utc'])):r['asof'] for city,lead,r,p in tagged}
     folds=[];all_rows=[];planned=0;complete=[];analogue_rows=[];boosted_rows=[]
     if len(times)>=20:
         for fold_number,(v,s,e) in enumerate(WINDOWS,1):
@@ -82,7 +83,7 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
                 if scored and (len(scored)!=len(expected) or any(r['city']!=city or r['lead_minutes']!=lead or expected.get(stamp(r['target_utc']))!=r['outcome'] for r in scored)):
                     raise ValueError('WALKFORWARD_COHORT_MISMATCH')
                 rows.extend(scored)
-                if analogue or boosted:analogue_validation.extend(result.get('v40_validation_rows',[]))
+                if analogue or boosted or selective:analogue_validation.extend(result.get('v40_validation_rows',[]))
                 coverage.append(dict(city=city,lead_minutes=lead,planned=len(expected),scored=len(scored),status=result.get('status','INSUFFICIENT_EVIDENCE')))
             folds.append(dict(validation_start=vs.isoformat(),test_start=ts.isoformat(),test_end_exclusive=stop.isoformat() if stop else None,train_label_cutoff=tc.isoformat(),validation_label_cutoff=sc.isoformat(),planned_pairs=len(test),metrics=summarize(rows),coverage=coverage))
             all_rows.extend(rows)
@@ -94,6 +95,13 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
                     raise ValueError('INCOMPLETE_COVERAGE')
                 folds[-1]['coverage_complete']=dict(audit,metrics=summarize(filled,(*VERSIONS,'V30')))
                 complete.extend(filled)
+                if selective:
+                    from .hourly_v42_selective import select_policy, evaluate
+                    selection=select_policy(analogue_validation,sc)
+                    final=[dict(r,asof=decision_times[(r['city'],r['lead_minutes'],stamp(r['target_utc']))]) for r in filled]
+                    folds[-1]['v42_selective']=dict(selection,
+                        V30_ONLY=evaluate(final,'V30_ONLY',[]),
+                        V42=evaluate(final,selection['selected'],selection['supported_groups']))
                 if analogue:
                     progress(f'Fold {fold_number}: V40 analogue validation')
                     from .hourly_v40_analogue import evaluate_fold
@@ -143,4 +151,9 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
                 dict(r,asof=decision_times[(r['city'],r['lead_minutes'],stamp(r['target_utc']))])
                 for r in boosted_rows],models=('V24','V30','V41')),
             eligible_for_live_promotion=False,real_orders_enabled=False)
+    if selective:
+        from .hourly_v42_selective import aggregate
+        selected=[f['v42_selective'] for f in folds]
+        report['v42_selective']=dict(status='RESEARCH_SCORED' if selected else 'INSUFFICIENT_EVIDENCE',
+            folds=selected,metrics=aggregate(selected),eligible_for_live_promotion=False,real_orders_enabled=False)
     return report
