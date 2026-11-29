@@ -142,7 +142,7 @@ def station_prediction(evidence):
                 anchor_adjustment_f=anchor,uncertainty_calibrated=False)
 
 
-def read_station_inputs(conn, frozen):
+def read_station_inputs(conn, frozen, *, require_fields=True):
     """Read exact config, archived grid members, and original METAR receipts."""
     city, cfg = frozen["city"], frozen["source_config_version"]
     target, asof = utc(frozen["target_utc"]), utc(frozen["asof"])
@@ -164,13 +164,13 @@ def read_station_inputs(conn, frozen):
     config["config_sha256"] = digest
     weights, _, _ = config_members(config)
     fields = {}
-    for model, run, receipt, index_f, sha, raw, coord in conn.execute(
+    for model, run, receipt, index_f, sha, raw, coord in (conn.execute(
         """SELECT model,model_run_at,received_at,index_f,nwp_field_sha256,
         sampled_station_kelvin_json,coordinate_source
         FROM weather_hourly_physics_forecasts WHERE city=? AND target_utc=?
         AND config_version=? AND config_sha256=? AND received_at<=?
         ORDER BY model_run_at DESC,received_at DESC""",
-        (city,target.isoformat(),cfg,digest,asof.isoformat())):
+        (city,target.isoformat(),cfg,digest,asof.isoformat())) if require_fields else ()):
         if model not in GRID_MODELS or model in fields:
             continue
         cycle, received = utc(run), utc(receipt)
@@ -186,7 +186,7 @@ def read_station_inputs(conn, frozen):
         if abs(recalculated-number(index_f,-129.,159.))>.001:
             raise ValueError("GRID_INDEX_MISMATCH")
         fields[model]=dict(run=run,received=receipt,kelvin=kelvin,field_sha256=sha)
-    if not fields:
+    if require_fields and not fields:
         raise ValueError("NO_RECEIVED_GRID_FIELDS")
     observations = {}
     for sid in weights:
