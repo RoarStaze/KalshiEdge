@@ -89,6 +89,56 @@ def city_features(db,config,asof):
                 station_count=len(available),source=SOURCE)
 
 
+def _iso(s):return datetime.fromtimestamp(s,timezone.utc).isoformat()
+
+
+def shadow_once(db,city,config,asof,station):
+    """Freeze a paired temperature nowcast at a scheduled decision checkpoint."""
+    if station is None or not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='weather_hourly_index'").fetchone():return False
+    target=(asof//3600+1)*3600
+    lead=next((m for m in (60,45,30,15,5) if 0<=asof-(target-m*60)<120),None)
+    if lead is None:return False
+    seq=db.execute("""SELECT event_ms,temp_f FROM weather_hourly_index
+        WHERE city=? AND config_version=? AND status='normal' AND received_at<=?
+        AND event_ms<=? AND event_ms>=? ORDER BY event_ms DESC""",
+        (city,config,_iso(asof),asof*1000,(asof-5400)*1000)).fetchall()
+    if not seq or asof-seq[0][0]/1000>1200:return False
+    event,current=seq[0]
+    prior=next((r for r in seq[1:] if 1200000<=event-r[0]<=3600000),None)
+    if prior is None:return False
+    slope=max(-8.,min(8.,(current-prior[1])*3600000/(event-prior[0])))
+    station_slope=max(-8.,min(8.,station['weighted_trend_f_per_hour']))
+    horizon=(target-event/1000)/3600
+    baseline=current+slope*horizon
+    candidate=current+(.5*slope+.5*station_slope)*horizon
+    db.execute("""CREATE TABLE IF NOT EXISTS weather_station_shadow(
+        city TEXT,target_s INTEGER,lead INTEGER,asof_s INTEGER,config TEXT,
+        baseline_f REAL,candidate_f REAL,features TEXT,
+        PRIMARY KEY(city,target_s,lead))""")
+    cur=db.execute('INSERT OR IGNORE INTO weather_station_shadow VALUES(?,?,?,?,?,?,?,?)',
+                   (city,target,lead,asof,config,baseline,candidate,json.dumps(station,sort_keys=True,allow_nan=False)))
+    db.commit()
+    return cur.rowcount==1
+
+
+def shadow_report(db,asof):
+    out=dict(saved=0,resolved=0,baseline_mae_f=None,station_mae_f=None)
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='weather_station_shadow'").fetchone():return out
+    errors=[]
+    for city,target,lead,when,cfg,b,c in db.execute('SELECT city,target_s,lead,asof_s,config,baseline_f,candidate_f FROM weather_station_shadow WHERE asof_s<=?',(asof,)):
+        out['saved']+=1
+        if target>asof:continue
+        label=db.execute("""SELECT temp_f FROM weather_hourly_index WHERE city=? AND event_ms=?
+            AND config_version=? AND status='normal' AND received_at>=? AND received_at<=?""",
+            (city,target*1000,cfg,_iso(target),_iso(asof))).fetchone()
+        if label is not None:errors.append((abs(b-label[0]),abs(c-label[0])))
+    out['resolved']=len(errors)
+    if errors:
+        out['baseline_mae_f']=sum(e[0] for e in errors)/len(errors)
+        out['station_mae_f']=sum(e[1] for e in errors)/len(errors)
+    return out
+
+
 def _latencies(values):
     values=sorted(values)
     if not values:return None
@@ -116,6 +166,7 @@ def report(db):
                 except (ValueError,TypeError):continue
             index[city]=_latencies(vals)
     return dict(source=SOURCE,stations=out,index_existing_journal=index,
+                shadow_temperature_audit=shadow_report(db,int(time.time())),
                 publication_time_verified=False,initial_fetch_included=True,
                 eligible_for_live_promotion=False,real_orders_enabled=False)
 
@@ -140,7 +191,8 @@ def run(path,duration,interval):
                         next_configs[city]=parse_calibrations(res.json(),city)
                     configs=next_configs;refresh=time.monotonic()+900
                 now=datetime.now(timezone.utc)
-                active={city:select_calibration(tl,now,now) for city,tl in configs.items()}
+                target=now.replace(minute=0,second=0,microsecond=0)+timedelta(hours=1)
+                active={city:select_calibration(tl,target,now) for city,tl in configs.items()}
                 active={city:c for city,c in active.items() if c is not None}
                 stations={m['station_id'][:-2] for c in active.values() for m in c['stations']}
                 if not stations:raise ValueError('NO_ACTIVE_STATIONS')
@@ -149,8 +201,10 @@ def run(path,duration,interval):
                 if len(res.content)>3_000_000:raise ValueError('OVERSIZED_METAR_RESPONSE')
                 rows=parse_metars(res.json() if res.status_code!=204 else [],stations,receipt)
                 store(db,rows,receipt)
-                print(json.dumps(dict(received_utc=datetime.fromtimestamp(receipt,timezone.utc).isoformat(),
-                     reports_in_response=len(rows),cities={c:city_features(db,cfg,receipt) for c,cfg in active.items()})),flush=True)
+                signals={c:city_features(db,cfg,receipt) for c,cfg in active.items()}
+                saved=sum(shadow_once(db,c,cfg['version'],receipt,signals[c]) for c,cfg in active.items())
+                print(json.dumps(dict(shadow_saved=saved,received_utc=datetime.fromtimestamp(receipt,timezone.utc).isoformat(),
+                     reports_in_response=len(rows),cities=signals)),flush=True)
             except (httpx.HTTPError,ValueError,KeyError,TypeError,OverflowError) as exc:
                 print(json.dumps(dict(state='SOURCE_UNAVAILABLE',reason=str(exc)[:200])),flush=True)
             if time.monotonic()>=end:break
