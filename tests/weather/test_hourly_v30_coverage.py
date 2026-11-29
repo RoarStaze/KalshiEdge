@@ -39,3 +39,24 @@ def test_blend_gate_is_conservative():
     assert choose_blend(base,dict(brier=.19,log_loss=.55,accuracy=.7))
     assert not choose_blend(base,dict(brier=.199,log_loss=.55,accuracy=.7))
     assert not choose_blend(base,dict(brier=.19,log_loss=.55,accuracy=.69))
+
+def test_full_walkforward_scores_every_planned_pair_without_changing_v29():
+    from kalshi_edge.weather.hourly_v29_walkforward import walkforward
+    groups=[dict(meta=dict(city=city,lead_minutes=30),pairs=[sample(i) for i in range(200)])
+            for city in ('chicago','miami')]
+    def scorer(pairs,*,pool,city,lead,boundaries,audit):
+        if city=='miami':
+            return {'status':'INSUFFICIENT_EVIDENCE'}
+        ts=boundaries[1]
+        return {'status':'RESEARCH_SCORED','walkforward_rows':[
+            dict(city=city,lead_minutes=lead,target_utc=r['target_utc'],outcome=r['outcome'],
+                 probabilities={v:.5 for v in VERSIONS},v30_probability=.6)
+            for r,p in pairs if datetime.fromisoformat(r['target_utc'])>=ts]}
+    a=walkforward(groups,scorer)
+    b=walkforward(groups,scorer,full_coverage=True)
+    assert a['metrics']==b['metrics'] and a['scored_pairs']==b['scored_pairs']==100
+    full=b['coverage_complete']
+    assert full['planned_pairs']==full['scored_pairs']==200
+    assert full['fallback_pairs']==100
+    assert full['metrics']['unique_city_hours']==200
+    assert set(full['metrics']['models'])==set((*VERSIONS,'V30'))
