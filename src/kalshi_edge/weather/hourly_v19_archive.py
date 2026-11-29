@@ -837,6 +837,21 @@ def main():
             fmt=lambda x:f"{x:.4f}" if x is not None else "N/A"
             print(f'90% single-decision {name}: {m["correct"]}/{m["decisions"]} correct; '
                   f'accuracy {fmt(m["accuracy"])}; coverage {fmt(m["coverage"])}')
+        v=result["v29_walkforward"]["v49_errors"]
+        print(f'V49 paired error audit | {v["pairs"]} pairs, {v["city_hours"]} city-hours')
+        print("Model    Rescued  Harmed  Balanced Brier Delta   Descriptive 95% day-block interval")
+        for name,m in v["models"].items():
+            p=m["paired"]; ci=p["day_block_brier_delta"];d=p["balanced_brier_delta"]
+            fmt=lambda x:f"{x:+.6f}" if x is not None else "N/A"
+            bounds=" to ".join(fmt(x) for x in ci["interval"]) if ci["interval"] is not None else "INSUFFICIENT_BLOCKS"
+            print(f'{name:<8} {p["rescued"]:>7} {p["harmed"]:>7} {fmt(d):>20}   {bounds} ({ci["blocks"]} days)')
+        print("V30 high-confidence mistakes:")
+        for m in v["models"]["V30"]["mistakes"]:
+            print(f'{m["city"]} {m["lead_minutes"]}m {m["target_utc"]} | '
+                  f'current={m["current"]:.2f} strike={m["strike"]:.2f} actual={m["actual"]:.2f} P(YES)={m["probability_yes"]:.4f}')
+        print("V30 city/horizon weaknesses (all groups, highest Brier first):")
+        for m in sorted(v["models"]["V30"]["groups"],key=lambda x:-x["brier"]):
+            print(f'{m["city"]:<12} {m["lead_minutes"]:>2}m | n={m["pairs"]:>3} incorrect={m["incorrect"]:>3} Brier={m["brier"]:.4f} accuracy={m["accuracy"]:.4f}')
         print("Historical exploratory model comparison; no live certification. JSON:",a.output)
         return
     if a.decision_only:
