@@ -35,3 +35,19 @@ def test_corrupted_payload_is_rejected():
     c=db();add(c,2,50.);add(c,12,49.5);add(c,32,48.5)
     c.execute('UPDATE weather_hourly_index SET temp_f=99 WHERE temp_f=49.5')
     with pytest.raises(ValueError,match='INVALID_RECEIVED_INDEX'):received_features(c,'chicago','a',T)
+
+
+def test_short_horizon_fit_can_explicitly_disable_diurnal_feature():
+    from kalshi_edge.weather.hourly_v14 import fit_v14,predict_v14
+    rows=[]
+    for i in range(97):
+        fast=float(i%7-3)
+        rows.append(dict(current_index_f=50.,baseline_sigma_f=1.,fast_slope=fast,
+                         slow_slope=fast/2,hours_ahead=.25,diurnal_delta_f=.05,
+                         observed_index_f=50.+.2*fast))
+    with pytest.raises(ValueError,match='INSUFFICIENT_DIURNAL_DIVERSITY'):
+        fit_v14(rows)
+    params=fit_v14(rows,use_diurnal=False)
+    assert params['v13']['diurnal_gain']==0.
+    assert predict_v14(dict(rows[0],diurnal_delta_f=0.),params)==predict_v14(dict(rows[0],diurnal_delta_f=6.),params)
+    assert predict_v14(dict(rows[0],diurnal_delta_f=0.),params)[1]>0.
