@@ -68,3 +68,36 @@ Run the same V19 archive command using the existing archive caches.
 There is no new live collection requirement. The final dates have already
 been examined in earlier versions, so this remains exploratory. It does not
 change the live model. Historical HRRR/NBM/RRFS are not yet added.
+
+
+## V22: historical HRRR/NBM anchored tendencies
+
+Add `--nwp` to the same archive command to sample archived NOAA HRRR and NBM
+ordinary 2-m temperature fields. The fixed cycle is three hours before the
+settlement target, with an assumed two-hour publication delay. The original
+forecast cutoff must be at or after that delay. Use the exact same cycle for
+both interpolated anchor and target values, then aggregate station changes
+with the Kalshi configuration weights. Current AWC airport coordinates are
+proxies, not verified historical sensor coordinates. Each original GRIB field
+is checked for issue/valid timestamps, sampled once for the union of stations,
+and discarded after writing hashed station samples to the resumable cache
+`data/weather/v19_archive_cache/nwp_samples_v22`. Missing fields are not
+imputed. GRIB decoding requires the existing optional weather dependencies.
+
+Fit a bounded probability blend between V21 and the HRRR, NBM or equally
+averaged HRRR/NBM tendency, using the earlier training rows and comparing
+the resulting policy on validation before scoring the identical V21 final
+rows. Missing physical fields fall back to V21. No new live collection or
+settlement is required. V22 preserves the previous research cohorts and
+reports available final fields separately for each model. These are exploratory
+results on previously examined dates with assumed publication timing; no
+model is promoted.
+
+The first download may be large and time-consuming; use
+`--nwp-max-fields 30` for a bounded downloader smoke test, or omit the option
+for the complete backtest. A limited download is not an accuracy comparison
+with full NWP coverage. The cached samples are reused in subsequent runs.
+The raw fields are not retained. Source errors and archive coverage are
+reported in the JSON. NOAA archive sources:
+https://registry.opendata.aws/noaa-hrrr-pds/
+https://registry.opendata.aws/noaa-nbm/

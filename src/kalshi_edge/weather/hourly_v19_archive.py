@@ -20,6 +20,8 @@ from .hourly_physics import API, parse_calibrations, select_calibration
 from .hourly_ensemble_challenger import scores
 from .hourly_v20_regime import fit_weights, weight_for
 from .hourly_v21_tendency import tendency, tendency_forecast, fit_tendency
+from .hourly_v22_nwp import FieldArchive, nwp_delta, fit_nwp, forecast_nwp, family_delta
+from .hourly_physics import AWC, parse_station_coordinates
 from .hourly import CITIES
 from .hourly_historical_backtest import LEAD_MINUTES
 from .hourly_historical_markets import run_market_backtest
@@ -208,6 +210,31 @@ def score_group(pairs):
         "raw_final":raw21,"selected_final":chosen21,
         "eligible_for_live_promotion":False,"real_orders_enabled":False,
     }
+    if any("v22_deltas" in p for _,p in pairs):
+        def base21(r,p):
+            return v21_forecast(r,p) if use21 else v20_forecast(r,p)
+        def triples(data):
+            return [(r,p,base21(r,p)) for r,p in data]
+        fit22=fit_nwp(triples(train))
+        def covered(data):
+            return sum(family_delta(p,fit22["family"]) is not None for _,p in data)
+        def score22(data):
+            return scores([forecast_nwp(r,p,b,fit22) for r,p,b in triples(data)])
+        val21=scores([base21(r,p) for r,p in validation])
+        val22=score22(validation)
+        accepted22=(fit22["weight"]>0 and covered(validation)>=24 and
+            val22["brier"]<val21["brier"] and val22["log_loss"]<val21["log_loss"]
+            and val22["accuracy"]>=val21["accuracy"])
+        raw22=score22(final)
+        result["v22_nwp"]={
+            "fit":fit22,"selected":fit22["family"] if accepted22 else "V21",
+            "validation_v21":val21,"validation_nwp":val22,
+            "raw_final":raw22,"selected_final":raw22 if accepted22 else chosen21,
+            "train_available":covered(train),"validation_available":covered(validation),
+            "final_available":covered(final),
+            "coverage_by_model":{m:sum(m in p.get("v22_deltas",{}) for _,p in final)
+                                 for m in ("HRRR","NBM")},
+            "eligible_for_live_promotion":False,"real_orders_enabled":False}
     result.update(status="RESEARCH_SCORED",train_hours=len(train),validation_hours=len(validation),
         final_start=final[0][0]["target_utc"],fitted_weight=fitted,selected_weight=selected,
         incumbent=old,fixed_v19=fixed,selected_blend=blend,
@@ -249,7 +276,8 @@ class Archive:
         return raw.decode("utf-8-sig")
 
 
-def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=None):
+def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=None,
+        nwp=False,nwp_max_fields=0):
     archive=Archive(client,cache_dir/"station",interval)
     oof={}
     baseline=run_market_backtest(client,cities=cities,start=start,end=end,leads=leads,
@@ -290,6 +318,22 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
             obs=parse_asos(archive.get(IEM+"/asos.py",params),set(stations))
         except (httpx.HTTPError,ValueError,KeyError,TypeError,OSError) as exc:
             errors["ASOS"]=str(exc)[:200]
+    fields=None
+    if nwp and stations:
+        coords={}
+        try:
+            metadata=json.loads(archive.get(AWC,{"ids":",".join(stations),"format":"json"}))
+            for city,timeline in timelines.items():
+                for config in timeline:
+                    if (city,config["version"]) not in configs:
+                        continue
+                    try:
+                        coords.update(parse_station_coordinates(metadata,[config]))
+                    except (ValueError,KeyError,TypeError) as exc:
+                        errors["NWP_COORDS:"+city+":"+config["version"]]=str(exc)[:200]
+        except (httpx.HTTPError,ValueError,KeyError,TypeError,OSError) as exc:
+            errors["NWP_COORDS"]=str(exc)[:200]
+        fields=FieldArchive(client,cache_dir/"nwp_samples_v22",coords,nwp_max_fields)
     report=dict(status="NO_ELIGIBLE_STATION_PAIRS",mode="V19_ARCHIVED_LAMP_ASOS_RESEARCH",
         original_publication_times_verified=False,real_orders_enabled=False,
         eligible_for_live_promotion=False,mos_delay_minutes=90,asos_delay_minutes=10,
@@ -314,12 +358,32 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
                     p["v21_delta_f"]=tendency(mos,weights,
                         utc(e["fields"]["LAMP"]["run"]),
                         utc(row["target_utc"]),anchor)
+                    if nwp:
+                        p["v22_deltas"]={}
+                        if fields is not None and set(weights)<=set(fields.coords):
+                            for model in ("HRRR","NBM"):
+                                delta=nwp_delta(fields.read,model,utc(row["target_utc"]),
+                                                anchor,utc(row["asof"]),weights)
+                                if delta is not None:
+                                    p["v22_deltas"][model]=delta
                     pairs.append((row,p))
                 except (ValueError,KeyError,TypeError,OverflowError) as exc:
                     reasons[str(exc)]+=1
             group=score_group(pairs)
             report["groups"].append(dict(city=city,lead_minutes=lead,
                 baseline_hours=len(rows),unavailable=dict(reasons),**group))
+    if nwp:
+        report["v22_archive"]={
+            "status":"AVAILABLE" if fields and fields.sources else "NO_ARCHIVED_FIELDS",
+            "assumed_publication_delay_minutes":120,"fixed_cycle_hours_before_target":3,
+            "coordinates":"CURRENT_AWC_ICAO_PROXY_NOT_HISTORICAL_SENSOR_COORDINATES",
+            "stats":dict(fields.stats) if fields else {},
+            "errors":dict(fields.errors) if fields else {},
+            "error_examples":fields.error_examples if fields else [],
+            "fields":fields.sources if fields else [],
+            "max_new_field_attempts":nwp_max_fields,
+            "original_publication_times_verified":False,
+            "eligible_for_live_promotion":False,"real_orders_enabled":False}
     report["matched_hours"]=sum(g["matched_hours"] for g in report["groups"])
     report["status"]=("RESEARCH_SCORED" if any(g["status"]=="RESEARCH_SCORED" for g in report["groups"])
         else "DESCRIPTIVE_ONLY" if report["matched_hours"] else "NO_ELIGIBLE_STATION_PAIRS")
@@ -335,9 +399,11 @@ def main():
     p.add_argument("--cache-dir",type=Path,default=Path("data/weather/v19_archive_cache"))
     p.add_argument("--index-cache-dir",type=Path,default=None)
     p.add_argument("--request-interval-seconds",type=float,default=2.)
+    p.add_argument("--nwp",action="store_true",help="Download historical HRRR/NBM fields for V22")
+    p.add_argument("--nwp-max-fields",type=int,default=0,help="Maximum new field attempts; zero means unlimited")
     p.add_argument("--output",type=Path,default=Path("data/weather/v19-historical.json"))
     a=p.parse_args()
-    if not 1<=a.days<=90 or a.request_interval_seconds<0:
+    if not 1<=a.days<=90 or a.request_interval_seconds<0 or a.nwp_max_fields<0:
         p.error("days must be 1..90; interval must be nonnegative")
     end=utc(a.end_utc);start=end-timedelta(days=a.days)
     if end>datetime.now(UTC):
@@ -346,7 +412,8 @@ def main():
                       headers={"User-Agent":"KalshiEdge-V19-Historical-Research/1.0"}) as client:
         result=run(client,cities=tuple(dict.fromkeys(a.city or CITIES)),
             start=start,end=end,leads=tuple(dict.fromkeys(a.lead or LEAD_MINUTES)),
-            cache_dir=a.cache_dir,interval=a.request_interval_seconds,index_cache_dir=a.index_cache_dir)
+            cache_dir=a.cache_dir,interval=a.request_interval_seconds,index_cache_dir=a.index_cache_dir,
+            nwp=a.nwp,nwp_max_fields=a.nwp_max_fields)
     a.output.parent.mkdir(parents=True,exist_ok=True)
     a.output.write_text(json.dumps(result,indent=2,allow_nan=False)+"\n",encoding="utf-8")
     print("V19 station historical replay | "+result["status"])
@@ -396,6 +463,28 @@ def main():
               f"Brier {bs20/n21:.6f} -> {bs21/n21:.6f}")
     else:
         print("V21: INSUFFICIENT_EVIDENCE")
+    if a.nwp:
+        print("V22 historical HRRR/NBM tendency research")
+        print("City          Lead Final HRRR NBM   V21 Brier  V22 Brier  V21 Acc  V22 Acc  Selected")
+        total=0; ao=an=bo=bn=0.
+        for g in result["groups"]:
+            v=g.get("v22_nwp")
+            if not v:
+                continue
+            old=g["v21_tendency"]["selected_final"];new=v["selected_final"];n=old["hours"]
+            total+=n;ao+=n*old["accuracy"];an+=n*new["accuracy"]
+            bo+=n*old["brier"];bn+=n*new["brier"]
+            counts=v["coverage_by_model"]
+            print(f'{g["city"]:<13} {g["lead_minutes"]:>3}m {n:>5} {counts["HRRR"]:>4} {counts["NBM"]:>3}'
+                  f' {old["brier"]:>10.4f} {new["brier"]:>10.4f}'
+                  f' {old["accuracy"]:>8.4f} {new["accuracy"]:>8.4f}  {v["selected"]}')
+        if total:
+            print(f"V22 paired final total: {total}; accuracy {ao/total:.6f} -> {an/total:.6f}; "
+                  f"Brier {bo/total:.6f} -> {bn/total:.6f}")
+        archive=result["v22_archive"]
+        print("V22 archive:",archive["status"],json.dumps(archive["stats"]))
+        print("V22 field errors:",json.dumps(archive["errors"]))
+        print("V22 error examples:",json.dumps(archive["error_examples"][:3]))
     print("Source errors:",json.dumps(result["source_errors"]))
     print("Matched market/horizon pairs:",result["matched_hours"])
     print("Historical assumed receipt delays; no live certification. JSON:",a.output)
