@@ -45,3 +45,17 @@ def test_fold_selection_uses_validation_and_keeps_full_cohort():
     assert meta==meta2 and [r['probabilities'] for r in result]==[r['probabilities'] for r in again]
     unchanged,meta3=evaluate_fold(groups,pool,cutoff,selected_at,[],f)
     assert meta3['selected_groups']==0 and all(r['probabilities']['V40']==.5 for r in unchanged)
+
+
+def test_walkforward_analogue_preserves_original_metrics_and_full_coverage():
+    from kalshi_edge.weather.hourly_v29_walkforward import walkforward, VERSIONS
+    groups=[dict(meta=dict(city='chicago',lead_minutes=l),pairs=[sample(i,l)[2:] for i in range(200)]) for l in (15,30)]
+    def scorer(pairs,*,pool,city,lead,boundaries,audit):
+        vs,ts,tc,sc=boundaries
+        return dict(status='RESEARCH_SCORED',walkforward_rows=[dict(replay_row(city,lead,r,p),probabilities={v:.5 for v in VERSIONS},v30_probability=.5) for r,p in pairs if datetime.fromisoformat(r['target_utc'])>=ts],v40_validation_rows=[replay_row(city,lead,r,p) for r,p in pairs if vs<=datetime.fromisoformat(r['target_utc'])<ts and datetime.fromisoformat(r['checked_at'])<=sc])
+    old=walkforward(groups,scorer,full_coverage=True)
+    new=walkforward(groups,scorer,full_coverage=True,analogue=True)
+    assert old['coverage_complete']==new['coverage_complete']
+    assert new['v40_analogue']['metrics']['pairs']==new['planned_pairs']==200
+    assert new['v40_analogue']['single_decision']['available_city_hours']==100
+    assert new['v40_analogue']['metrics']['models']['V40']['accuracy']>.5
