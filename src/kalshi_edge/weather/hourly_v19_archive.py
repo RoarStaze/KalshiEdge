@@ -852,6 +852,22 @@ def main():
         print("V30 city/horizon weaknesses (all groups, highest Brier first):")
         for m in sorted(v["models"]["V30"]["groups"],key=lambda x:-x["brier"]):
             print(f'{m["city"]:<12} {m["lead_minutes"]:>2}m | n={m["pairs"]:>3} incorrect={m["incorrect"]:>3} Brier={m["brier"]:.4f} accuracy={m["accuracy"]:.4f}')
+        v=result["v29_walkforward"]["v50_calibration"]
+        print("V50 validation-fitted probability calibration | "+v["metrics"]["status"])
+        print("Applied pairs:",v["applied_pairs"])
+        for i,params in enumerate(v["parameters_by_fold"],1):
+            print(f'Fold {i}: {params}')
+        print("Model    Accuracy  Brier     Balanced Acc  Balanced Brier  LogLoss")
+        for name in ("V24","V30","V50A","V50"):
+            m=v["metrics"]["models"].get(name)
+            if m:
+                print(f'{name:<8} {m["accuracy"]:>8.4f}  {m["brier"]:>8.4f}  '
+                      f'{m["balanced_accuracy"]:>12.4f} {m["balanced_brier"]:>14.4f} {m["log_loss"]:>8.4f}')
+        for name,thresholds in v["single_decision"]["models"].items():
+            m=thresholds["0.90"]
+            fmt=lambda x:f"{x:.4f}" if x is not None else "N/A"
+            print(f'90% single-decision {name}: {m["correct"]}/{m["decisions"]} correct; '
+                  f'accuracy {fmt(m["accuracy"])}; coverage {fmt(m["coverage"])}')
         print("Historical exploratory model comparison; no live certification. JSON:",a.output)
         return
     if a.decision_only:

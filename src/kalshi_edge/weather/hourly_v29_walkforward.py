@@ -59,7 +59,7 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
             seen.add(key);tagged.append((city,lead,r,p))
     times=sorted({stamp(r['target_utc']) for _,_,r,_ in tagged})
     decision_times={(city,lead,stamp(r['target_utc'])):r['asof'] for city,lead,r,p in tagged}
-    folds=[];all_rows=[];planned=0;complete=[];analogue_rows=[];boosted_rows=[];lab_rows=[];temporal_rows=[];pooled_temporal_rows=[];ensemble_rows=[];trajectory_rows=[];spatial_rows=[]
+    folds=[];all_rows=[];planned=0;complete=[];analogue_rows=[];boosted_rows=[];lab_rows=[];temporal_rows=[];pooled_temporal_rows=[];ensemble_rows=[];trajectory_rows=[];spatial_rows=[];calibration_rows=[]
     if len(times)>=20:
         for fold_number,(v,s,e) in enumerate(WINDOWS,1):
             started=time.perf_counter()
@@ -126,6 +126,12 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
                     candidate,details=evaluate_spatial(groups,pool,tc,sc,analogue_validation,filled)
                     folds[-1]['v48_spatial']=dict(details,metrics=summarize(candidate,(*VERSIONS,'V30',*SPATIAL_MODELS,'V48')))
                     spatial_rows.extend(candidate)
+                    progress(f'Fold {fold_number}: V50 probability calibration')
+                    from .hourly_v50_calibration import evaluate_calibration
+                    calibration_input=[dict(r,asof=decision_times[(r['city'],r['lead_minutes'],stamp(r['target_utc']))]) for r in filled]
+                    calibrated,details=evaluate_calibration(analogue_validation,sc,calibration_input)
+                    folds[-1]['v50_calibration']=dict(details,metrics=summarize(calibrated,(*VERSIONS,'V30','V50A','V50')))
+                    calibration_rows.extend(calibrated)
                 if selective:
                     from .hourly_v42_selective import select_policy, evaluate
                     selection=select_policy(analogue_validation,sc)
@@ -269,4 +275,11 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
             joined.append(dict(r,asof=original['asof'],strike=original['strike'],
                 actual=original['actual'],current=original['current'],probabilities=probs))
         report['v49_errors']=error_audit(joined)
+    if lab:
+        if len(calibration_rows)!=planned:raise ValueError('CALIBRATION_INCOMPLETE_COHORT')
+        report['v50_calibration']=dict(metrics=summarize(calibration_rows,(*VERSIONS,'V30','V50A','V50')),
+            applied_pairs=sum(f['v50_calibration']['applied_pairs'] for f in folds),
+            parameters_by_fold=[f['v50_calibration']['parameters'] for f in folds],
+            single_decision=decision_audit(calibration_rows,models=('V24','V30','V50A','V50')),
+            eligible_for_live_promotion=False,real_orders_enabled=False)
     return report
