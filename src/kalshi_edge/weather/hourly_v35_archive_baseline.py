@@ -50,7 +50,7 @@ def merge_diurnal(live,archive,asof):
     return sorted(combined.values())
 
 
-def read_city_points(city,metadata,index_cache,station_cache,end):
+def read_city_points(city,metadata,index_cache,station_cache,end, *, start=None):
     from .hourly_historical_backtest import (_read_cached_window,_cached_window_path,
         parse_archive_calibration_timeline,decode_archive_page)
     from .hourly_physics import API
@@ -63,7 +63,7 @@ def read_city_points(city,metadata,index_cache,station_cache,end):
     if hashlib.sha256(raw).hexdigest()!=manifest['sha256']:
         raise ValueError('CALIBRATION_CACHE_DIGEST')
     timeline=parse_archive_calibration_timeline(json.loads(raw),city)
-    floor=end-timedelta(days=11);points={}
+    floor=start if start is not None else end-timedelta(days=11);points={}
     for window in source['response_manifest']:
         lo,hi=stamp(window['window_start_utc']),stamp(window['window_end_utc'])
         if hi<=floor or lo>=end:continue

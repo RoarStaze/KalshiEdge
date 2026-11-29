@@ -478,7 +478,8 @@ class FastReplayClient:
 
 
 def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=None,
-        nwp=False,nwp_max_fields=0,fast=False,offline=False,walkforward_audit=False,decision_only=False,model_lab=False):
+        nwp=False,nwp_max_fields=0,fast=False,offline=False,walkforward_audit=False,decision_only=False,model_lab=False,state_space=False):
+    if state_space and not model_lab:raise ValueError('STATE_SPACE_REQUIRES_MODEL_LAB')
     decision_only=decision_only or model_lab
     walkforward_audit=walkforward_audit or decision_only
     offline=offline or walkforward_audit
@@ -513,8 +514,30 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
             scorer=CachedScorer(cache_dir/"score_cache_v41",revision,score_group,
                                 progress=lambda message:print(message,flush=True))
         if decision_only:
+            history=None;state_source=None
+            if state_space:
+                from .hourly_v35_archive_baseline import read_city_points
+                from .hourly_v54_state import History
+                raw_points={};state_errors={}
+                index_root=index_cache_dir or Path("data/weather/historical_archive_cache_v14")
+                for city in cities:
+                    try:
+                        starts=[utc(r["asof"]) for group in payload["groups"] if group["meta"]["city"]==city for r,_ in group["pairs"]]
+                        if not starts:raise ValueError("NO_MATCHED_CITY_ROWS")
+                        points=read_city_points(city,report,index_root,cache_dir/"station",end,
+                                                start=max(start,min(starts)-timedelta(hours=2)))
+                        if not points:raise ValueError("NO_CACHED_CITY_MINUTES")
+                        History({city:points})
+                        raw_points[city]=points
+                    except (OSError,ValueError,KeyError,TypeError,StopIteration) as exc:
+                        state_errors[city]=str(exc)[:200]
+                history=History(raw_points)
+                state_source=dict(cached_minutes={c:len(p) for c,p in raw_points.items()},
+                                  errors=state_errors,receipt_assumption="HISTORICAL_EVENT_PLUS_10_MINUTES_UNVERIFIED")
+                print("V54 offline source:",state_source,flush=True)
             audit=walkforward(payload["groups"],scorer,full_coverage=True,selective=True,lab=model_lab,
-                progress=lambda message:print(message,flush=True))
+                progress=lambda message:print(message,flush=True),state_history=history)
+            if state_source is not None:audit["v54_source"]=state_source
             return dict(status=audit["v42_selective"]["status"],pair_cache="HIT",
                 source_errors=report.get("source_errors",{}),
                 matched_hours=sum(len(g["pairs"]) for g in payload["groups"]),
@@ -727,10 +750,12 @@ def main():
     p.add_argument("--walkforward",action="store_true",help="V29: three chronological offline audit windows")
     p.add_argument("--decision-only",action="store_true",help="V42: cached V30/consensus decision audit only; skip legacy reports and V40/V41")
     p.add_argument("--model-lab",action="store_true",help="V43: evaluate both new residual models with cached V30 folds")
+    p.add_argument("--state-space",action="store_true",help="V54: offline full minute-index state estimator (requires --model-lab)")
     p.add_argument("--nwp",action="store_true",help="Download historical HRRR/NBM fields for V22")
     p.add_argument("--nwp-max-fields",type=int,default=0,help="Maximum new field attempts; zero means unlimited")
     p.add_argument("--output",type=Path,default=Path("data/weather/v19-historical.json"))
     a=p.parse_args()
+    if a.state_space and not a.model_lab:p.error('--state-space requires --model-lab')
     a.decision_only=a.decision_only or a.model_lab
     a.offline=a.offline or a.walkforward or a.decision_only
     a.fast=a.fast or a.offline
@@ -747,7 +772,7 @@ def main():
             start=start,end=end,leads=tuple(dict.fromkeys(a.lead or LEAD_MINUTES)),
             cache_dir=a.cache_dir,interval=a.request_interval_seconds,index_cache_dir=a.index_cache_dir,
             nwp=a.nwp,nwp_max_fields=a.nwp_max_fields,fast=a.fast,offline=a.offline,
-            walkforward_audit=a.walkforward,decision_only=a.decision_only,model_lab=a.model_lab)
+            walkforward_audit=a.walkforward,decision_only=a.decision_only,model_lab=a.model_lab,state_space=a.state_space)
     a.output.parent.mkdir(parents=True,exist_ok=True)
     a.output.write_text(json.dumps(result,indent=2,allow_nan=False)+"\n",encoding="utf-8")
     if a.model_lab:
@@ -891,6 +916,22 @@ def main():
             fmt=lambda x:f"{x:.4f}" if x is not None else "N/A"
             print(f'90% single-decision {name}: {m["correct"]}/{m["decisions"]} correct; '
                   f'accuracy {fmt(m["accuracy"])}; coverage {fmt(m["coverage"])}')
+        if a.state_space:
+            v=result["v29_walkforward"]["v54_state"]
+            print("V54 minute-index state-space | "+v["metrics"]["status"])
+            print("Source:",result["v29_walkforward"]["v54_source"])
+            print("Selected fold/groups:",v["selected_groups"],"| applied pairs:",v["applied_pairs"])
+            print("Model    Accuracy  Brier     Balanced Acc  Balanced Brier  LogLoss")
+            for name in ("V24","V30","V54A","V54B","V54"):
+                m=v["metrics"]["models"].get(name)
+                if m:
+                    print(f'{name:<8} {m["accuracy"]:>8.4f}  {m["brier"]:>8.4f}  '
+                          f'{m["balanced_accuracy"]:>12.4f} {m["balanced_brier"]:>14.4f} {m["log_loss"]:>8.4f}')
+            for name,thresholds in v["single_decision"]["models"].items():
+                m=thresholds["0.90"]
+                fmt=lambda x:f"{x:.4f}" if x is not None else "N/A"
+                print(f'90% single-decision {name}: {m["correct"]}/{m["decisions"]} correct; '
+                      f'accuracy {fmt(m["accuracy"])}; coverage {fmt(m["coverage"])}')
         print("Historical exploratory model comparison; no live certification. JSON:",a.output)
         return
     if a.decision_only:
