@@ -438,7 +438,8 @@ def archive_index_cases(points: list[dict], end_utc: datetime, *,
 
 def compare_archived_models(cases: list[dict], *,
                             challenger: str = "v13",
-                            oof_market_rows: list[dict] | None = None) -> dict:
+                            oof_market_rows: list[dict] | None = None,
+                            oof_ensemble_rows: list[dict] | None = None) -> dict:
     """Compare unchanged chronological blocks; never score on fit labels."""
     if challenger not in ("v13", "v14"):
         raise ValueError("UNSUPPORTED_HISTORICAL_CHALLENGER")
@@ -492,6 +493,7 @@ def compare_archived_models(cases: list[dict], *,
                 current = []
                 candidate = []
                 market_fold = []
+                ensemble_fold = []
                 for row in holdout:
                     if row.get("diurnal_delta_f") is None:
                         raise ValueError("HISTORICAL_DIURNAL_FEATURE_MISSING")
@@ -517,6 +519,23 @@ def compare_archived_models(cases: list[dict], *,
                             "actual_yes":row["market_outcome_yes"],
                             "market_ticker":row.get("market_ticker"),
                         })
+                        if oof_ensemble_rows is not None:
+                            ensemble_fold.append({
+                                "target_utc": row["target_utc"],
+                                "asof": row["forecast_asof"],
+                                "checked_at": max(
+                                    _iso(row["label_received_at"]),
+                                    _iso(row["market_settlement_ts"])).isoformat(),
+                                "source_config_version": row["source_config_version"],
+                                "current": row["current_index_f"],
+                                "mean": new_mean,
+                                "sigma": new_sigma,
+                                "p": probability,
+                                "strike": row["market_threshold_f"],
+                                "actual": row["observed_index_f"],
+                                "outcome": int(row["market_outcome_yes"]),
+                                "physical": None,
+                            })
             except (KeyError, ValueError, TypeError, OverflowError,
                     ZeroDivisionError, IndexError) as exc:
                 first_errors.append(f"{type(exc).__name__}: {exc}"[:100])
@@ -528,6 +547,8 @@ def compare_archived_models(cases: list[dict], *,
                     # settlements; never copy target Index observations or
                     # in-sample model predictions into V17.
                     oof_market_rows.extend(dict(item) for item in market_fold)
+                if oof_ensemble_rows is not None:
+                    oof_ensemble_rows.extend(ensemble_fold)
             current_scores = _aggregate(current)
             candidate_scores = _aggregate(candidate)
             report["folds"].append({
