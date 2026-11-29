@@ -53,9 +53,9 @@ def _metrics(rows):
                 accuracy=sum((p>=.5)==bool(y) for p,y in rows)/n)
 
 
-def evaluate_fold(groups,pool,cutoff,selected_at,validation,final):
+def evaluate_fold(groups,pool,cutoff,selected_at,validation,final, *, fitter=fit_analogue, predictor=analogue_probability, version="V40"):
     """Select against V30 using earlier validation rows only; retain all test rows."""
-    fit=fit_analogue(pool,cutoff)
+    fit=fitter(pool,cutoff)
     index={(g['meta']['city'],g['meta']['lead_minutes'],stamp(r['target_utc'])):(r,p)
            for g in groups for r,p in g['pairs']}
     def lookup(item):
@@ -64,7 +64,7 @@ def evaluate_fold(groups,pool,cutoff,selected_at,validation,final):
         return key,r,p
     def blend(item):
         key,r,p=lookup(item);base=item['probabilities']['V30']
-        q=analogue_probability(key[0],key[1],r,p,fit)
+        q=predictor(key[0],key[1],r,p,fit)
         return (base if q is None else .5*base+.5*q),q is not None
     by=defaultdict(list)
     for item in validation:
@@ -89,5 +89,5 @@ def evaluate_fold(groups,pool,cutoff,selected_at,validation,final):
         q=item['probabilities']['V30']
         if choices.get(key[:2],False):
             q,ok=blend(item);applied+=int(ok)
-        result.append(dict(item,probabilities=dict(item['probabilities'],V40=q)))
+        result.append(dict(item,probabilities=dict(item['probabilities'],**{version:q})))
     return result,dict(train_rows=fit['train_rows'],unique_settlements=fit['unique_settlements'],selected_groups=sum(choices.values()),applied_pairs=applied,groups=audit)
