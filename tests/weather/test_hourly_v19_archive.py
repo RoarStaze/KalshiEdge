@@ -225,3 +225,29 @@ def test_v25_preserves_final_cohort_and_calibration_is_training_only():
     assert a["selected"]==b["selected"]
     assert a["validation_distribution"]==b["validation_distribution"]
     assert a["eligible_for_live_promotion"] is False
+
+
+def test_v26_pooled_preserves_cohort_and_ignores_heldout_labels():
+    from kalshi_edge.weather.hourly_v26_pooled import training_pool
+    pairs=[]
+    for i in range(180):
+        r=row(T+timedelta(hours=i))
+        r.update(current=50.,mean=50.,sigma=1.,p=.5,strike=50.,
+                 actual=52.,outcome=1)
+        p=dict(mean_f=50.,sigma_f=1.,observed_weight=1.,
+               v21_delta_f=1.,v23_obs_delta_f=1.)
+        pairs.append((r,p))
+    def compare(data):
+        groups=[dict(meta=dict(city=c,lead_minutes=30),pairs=data)
+                for c in ("chicago","miami")]
+        return score_group(data,pool=training_pool(groups),city="chicago",lead=30)
+    a=compare(pairs)
+    changed=[(dict(r,actual=48.,outcome=0) if i>=144 else r,p)
+             for i,(r,p) in enumerate(pairs)]
+    b=compare(changed)
+    v=a["v26_pooled"];w=b["v26_pooled"]
+    assert v["fit"]["status"]=="FITTED"
+    assert v["selected_final"]["hours"]==a["v25_distribution"]["selected_final"]["hours"]==36
+    assert v["fit"]==w["fit"] and v["selected"]==w["selected"]
+    assert v["validation_pooled"]==w["validation_pooled"]
+    assert v["eligible_for_live_promotion"] is False
