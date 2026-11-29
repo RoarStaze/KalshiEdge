@@ -25,6 +25,7 @@ from .hourly_v25_distribution import fit_distribution, calibrated_forecast
 from .hourly_v26_pooled import training_pool, fit_pooled, forecast_pooled, features as pooled_features
 from .hourly_v27_nonlinear import fit_nonlinear, forecast_nonlinear, balanced_metrics
 from .hourly_v28_direct import fit_direct, forecast_direct, features as direct_features
+from .hourly_v29_walkforward import walkforward, VERSIONS
 from .hourly_v23_fast import (observed_delta, fit_fast, forecast_fast,
     coverage as fast_coverage, write_pairs, read_pairs, canonical as fast_canonical)
 from .hourly_v22_nwp import FieldArchive, nwp_delta, fit_nwp, forecast_nwp, family_delta
@@ -141,7 +142,7 @@ def mixture(row,pred,w):
         p=(1-w)*row["p"]+w*probability(pred["mean_f"],pred["sigma_f"],row["strike"]))
 
 
-def score_group(pairs, *, pool=None, city=None, lead=None):
+def score_group(pairs, *, pool=None, city=None, lead=None, boundaries=None, audit=False):
     pairs=sorted(pairs,key=lambda pair:utc(pair[0]["target_utc"]))
     result=dict(status="INSUFFICIENT_EVIDENCE",matched_hours=len(pairs),
                 eligible_for_live_promotion=False,real_orders_enabled=False)
@@ -154,11 +155,24 @@ def score_group(pairs, *, pool=None, city=None, lead=None):
     result["all_matched_descriptive"]={
         "incumbent":scores([r for r,_ in pairs]),
         "fixed_v19":scores([mixture(r,p,1.) for r,p in pairs])}
-    n=len(pairs);i=int(.6*n);j=int(.8*n)
-    if i<48 or j-i<24 or n-j<24:
-        return result
-    train=[(r,p) for r,p in pairs[:i] if utc(r["checked_at"])<=utc(pairs[i][0]["asof"])]
-    validation=[(r,p) for r,p in pairs[i:j] if utc(r["checked_at"])<=utc(pairs[j][0]["asof"])]
+    n=len(pairs)
+    if boundaries is None:
+        i=int(.6*n);j=int(.8*n)
+        if i<48 or j-i<24 or n-j<24:
+            return result
+        train_cutoff=utc(pairs[i][0]["asof"])
+        selection_cutoff=utc(pairs[j][0]["asof"])
+    else:
+        vs,ts,train_cutoff,selection_cutoff=boundaries
+        i=sum(t<vs for t in times);j=sum(t<ts for t in times)
+        if i<48 or j-i<24 or n-j<1:
+            return result
+        if not (train_cutoff<=vs<ts and train_cutoff<=selection_cutoff<=ts
+                and train_cutoff<=min(utc(r["asof"]) for r,p in pairs[i:j])
+                and selection_cutoff<=min(utc(r["asof"]) for r,p in pairs[j:])):
+            raise ValueError("INVALID_WALKFORWARD_BOUNDARIES")
+    train=[(r,p) for r,p in pairs[:i] if utc(r["checked_at"])<=train_cutoff]
+    validation=[(r,p) for r,p in pairs[i:j] if utc(r["checked_at"])<=selection_cutoff]
     final=pairs[j:]
     if len(train)<48 or len(validation)<24:
         return result
@@ -287,7 +301,7 @@ def score_group(pairs, *, pool=None, city=None, lead=None):
         if pool is not None:
             # All pooled donors are earlier than their city's first held-out
             # hour; also enforce this group's original training cutoff.
-            fit26=fit_pooled(pool,utc(pairs[i][0]["asof"]))
+            fit26=fit_pooled(pool,train_cutoff)
             def base25(r,p):
                 base=base24(r,p)
                 return calibrated_forecast(r,predict_residual(r,p,fit24),base,fit25) if accept25 else base
@@ -308,7 +322,7 @@ def score_group(pairs, *, pool=None, city=None, lead=None):
                 "final_available":covered26(final),"eligible_for_live_promotion":False,"real_orders_enabled":False}
             # The nonlinear challenger has a fixed basis and uses exactly the
             # same donor pool and training cutoff as V26.
-            fit27=fit_nonlinear(pool,utc(pairs[i][0]["asof"]))
+            fit27=fit_nonlinear(pool,train_cutoff)
             def base26(r,p):
                 base=base25(r,p)
                 return forecast_pooled(city,lead,r,p,base,fit26) if accept26 else base
@@ -333,7 +347,7 @@ def score_group(pairs, *, pool=None, city=None, lead=None):
                 "eligible_for_live_promotion":False,"real_orders_enabled":False}
             # Direct contract probability model, fitted on protected donor
             # labels at the original cutoff. No temperature-distribution fit.
-            fit28=fit_direct(pool,utc(pairs[i][0]["asof"]))
+            fit28=fit_direct(pool,train_cutoff)
             def base27(r,p):
                 return candidate27(r,p) if accept27 else base26(r,p)
             def candidate28(r,p):
@@ -355,6 +369,15 @@ def score_group(pairs, *, pool=None, city=None, lead=None):
                     old_p=old["p"],new_p=new["p"])
                     for (r,p),old,new in zip(final,selected27,chosen28)],
                 "eligible_for_live_promotion":False,"real_orders_enabled":False}
+            if audit:
+                result["walkforward_rows"]=[
+                    dict(city=city,lead_minutes=lead,target_utc=r["target_utc"],outcome=r["outcome"],
+                         probabilities={"V14":r["p"],"V19":mixture(r,p,selected)["p"],
+                            "V20":v20_forecast(r,p)["p"],"V21":base21(r,p)["p"],
+                            "V23":base23(r,p)["p"],"V24":base24(r,p)["p"],
+                            "V25":base25(r,p)["p"],"V26":base26(r,p)["p"],
+                            "V27":old["p"],"V28":new["p"]})
+                    for (r,p),old,new in zip(final,selected27,chosen28)]
     if any("v22_deltas" in p for _,p in pairs):
         fit22=fit_nwp(triples(train))
         def covered(data):
@@ -436,7 +459,8 @@ class FastReplayClient:
 
 
 def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=None,
-        nwp=False,nwp_max_fields=0,fast=False,offline=False):
+        nwp=False,nwp_max_fields=0,fast=False,offline=False,walkforward_audit=False):
+    offline=offline or walkforward_audit
     fast=fast or offline
     if fast and nwp:
         raise ValueError("FAST_MODE_DISALLOWS_NWP_DOWNLOAD")
@@ -456,6 +480,8 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
         report["v28_settlement_balanced"]=balanced_metrics([
             row for g in report["groups"] for row in
             g.get("v28_direct",{}).get("paired_settlement_rows",[])])
+        if walkforward_audit:
+            report["v29_walkforward"]=walkforward(payload["groups"],score_group)
         report["pair_cache"]="HIT"
         report["matched_hours"]=sum(g["matched_hours"] for g in report["groups"])
         report["status"]=("RESEARCH_SCORED" if any(g["status"]=="RESEARCH_SCORED" for g in report["groups"])
@@ -649,10 +675,12 @@ def main():
     p.add_argument("--request-interval-seconds",type=float,default=2.)
     p.add_argument("--fast",action="store_true",help="Fast historical replay using cached station data; no NWP downloads")
     p.add_argument("--offline",action="store_true",help="Require an existing frozen feature cache; no network or reconstruction")
+    p.add_argument("--walkforward",action="store_true",help="V29: three chronological offline audit windows")
     p.add_argument("--nwp",action="store_true",help="Download historical HRRR/NBM fields for V22")
     p.add_argument("--nwp-max-fields",type=int,default=0,help="Maximum new field attempts; zero means unlimited")
     p.add_argument("--output",type=Path,default=Path("data/weather/v19-historical.json"))
     a=p.parse_args()
+    a.offline=a.offline or a.walkforward
     a.fast=a.fast or a.offline
     if a.fast and a.nwp:
         p.error("--fast cannot be combined with --nwp")
@@ -666,7 +694,8 @@ def main():
         result=run(client,cities=tuple(dict.fromkeys(a.city or CITIES)),
             start=start,end=end,leads=tuple(dict.fromkeys(a.lead or LEAD_MINUTES)),
             cache_dir=a.cache_dir,interval=a.request_interval_seconds,index_cache_dir=a.index_cache_dir,
-            nwp=a.nwp,nwp_max_fields=a.nwp_max_fields,fast=a.fast,offline=a.offline)
+            nwp=a.nwp,nwp_max_fields=a.nwp_max_fields,fast=a.fast,offline=a.offline,
+            walkforward_audit=a.walkforward)
     a.output.parent.mkdir(parents=True,exist_ok=True)
     a.output.write_text(json.dumps(result,indent=2,allow_nan=False)+"\n",encoding="utf-8")
     print("V19 station historical replay | "+result["status"])
@@ -857,6 +886,23 @@ def main():
             print(f'V28 settlement-balanced: {audit["unique_settlements"]} city-hours; '
                   f'accuracy {audit["old"]["accuracy"]:.6f} -> {audit["new"]["accuracy"]:.6f}; '
                   f'Brier {audit["old"]["brier"]:.6f} -> {audit["new"]["brier"]:.6f}')
+        if a.walkforward:
+            wf=result["v29_walkforward"]
+            print("V29 exploratory chronological walk-forward audit")
+            for i,fold in enumerate(wf["folds"],1):
+                m=fold["metrics"]
+                print(f'Fold {i}: {fold["test_start"]} to {fold["test_end_exclusive"] or "archive end"} | '
+                      f'{m["pairs"]}/{fold["planned_pairs"]} pairs; {m["unique_city_hours"]} city-hours')
+            m=wf["metrics"]
+            print(f'V29 coverage: {wf["scored_pairs"]}/{wf["planned_pairs"]} planned pairs; {m["unique_city_hours"]} unique city-hours')
+            if m["models"]:
+                print("Model     Accuracy  Brier     Balanced Acc  Balanced Brier  Balanced LogLoss")
+                for version in VERSIONS:
+                    v=m["models"][version]
+                    print(f'{version:<9} {v["accuracy"]:>8.4f}  {v["brier"]:>8.4f}  '
+                          f'{v["balanced_accuracy"]:>12.4f}  {v["balanced_brier"]:>14.4f}  {v["balanced_log_loss"]:>16.4f}')
+            else:
+                print("V29: INSUFFICIENT_EVIDENCE")
         print("Feature cache:",result["pair_cache"])
         if result["status"]=="FAST_REPLAY_INCOMPLETE":
             print("Incomplete source coverage; do not compare partial totals with V21.")
