@@ -59,7 +59,7 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
             seen.add(key);tagged.append((city,lead,r,p))
     times=sorted({stamp(r['target_utc']) for _,_,r,_ in tagged})
     decision_times={(city,lead,stamp(r['target_utc'])):r['asof'] for city,lead,r,p in tagged}
-    folds=[];all_rows=[];planned=0;complete=[];analogue_rows=[];boosted_rows=[];lab_rows=[];temporal_rows=[];pooled_temporal_rows=[];ensemble_rows=[];trajectory_rows=[];spatial_rows=[];calibration_rows=[]
+    folds=[];all_rows=[];planned=0;complete=[];analogue_rows=[];boosted_rows=[];lab_rows=[];temporal_rows=[];pooled_temporal_rows=[];ensemble_rows=[];trajectory_rows=[];spatial_rows=[];calibration_rows=[];stack_rows=[]
     if len(times)>=20:
         for fold_number,(v,s,e) in enumerate(WINDOWS,1):
             started=time.perf_counter()
@@ -132,6 +132,11 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
                     calibrated,details=evaluate_calibration(analogue_validation,sc,calibration_input)
                     folds[-1]['v50_calibration']=dict(details,metrics=summarize(calibrated,(*VERSIONS,'V30','V50A','V50')))
                     calibration_rows.extend(calibrated)
+                    progress(f'Fold {fold_number}: V52 residual and calibration stack')
+                    from .hourly_v52_stack import evaluate_stack
+                    stacked,details=evaluate_stack(groups,pool,tc,sc,analogue_validation,filled)
+                    folds[-1]['v52_stack']=dict(details,metrics=summarize(stacked,(*VERSIONS,'V30','V52A','V52')))
+                    stack_rows.extend(stacked)
                     from .hourly_v51_risk_policy import evaluate_risk_policy
                     folds[-1]['v51_risk_policy']=evaluate_risk_policy(analogue_validation,sc,calibration_input)
                 if selective:
@@ -288,5 +293,12 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
         from .hourly_v51_risk_policy import aggregate
         risk_folds=[f['v51_risk_policy'] for f in folds]
         report['v51_risk_policy']=dict(folds=risk_folds,metrics=aggregate(risk_folds),
+            eligible_for_live_promotion=False,real_orders_enabled=False)
+    if lab:
+        if len(stack_rows)!=planned:raise ValueError('STACK_INCOMPLETE_COHORT')
+        report['v52_stack']=dict(metrics=summarize(stack_rows,(*VERSIONS,'V30','V52A','V52')),
+            applied_pairs=sum(f['v52_stack']['applied_pairs'] for f in folds),
+            selections=[{k:f['v52_stack'][k] for k in ('weight','blend_city_hours','blend_cutoff','blend_validation','calibration_city_hours','parameters')} for f in folds],
+            single_decision=decision_audit(stack_rows,models=('V24','V30','V52A','V52')),
             eligible_for_live_promotion=False,real_orders_enabled=False)
     return report

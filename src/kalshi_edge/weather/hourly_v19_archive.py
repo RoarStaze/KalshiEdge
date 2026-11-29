@@ -875,6 +875,22 @@ def main():
         for name,m in v["metrics"].items():
             fmt=lambda x:f"{x:.4f}" if x is not None else "N/A"
             print(f'{name}: {m["correct"]}/{m["decisions"]} correct; incorrect {m["incorrect"]}; accuracy {fmt(m["accuracy"])}; coverage {fmt(m["coverage"])}')
+        v=result["v29_walkforward"]["v52_stack"]
+        print("V52 split-validation residual/calibration stack | "+v["metrics"]["status"])
+        print("Applied pairs:",v["applied_pairs"])
+        for i,selection in enumerate(v["selections"],1):
+            print(f'Fold {i}: {selection}')
+        print("Model    Accuracy  Brier     Balanced Acc  Balanced Brier  LogLoss")
+        for name in ("V24","V30","V52A","V52"):
+            m=v["metrics"]["models"].get(name)
+            if m:
+                print(f'{name:<8} {m["accuracy"]:>8.4f}  {m["brier"]:>8.4f}  '
+                      f'{m["balanced_accuracy"]:>12.4f} {m["balanced_brier"]:>14.4f} {m["log_loss"]:>8.4f}')
+        for name,thresholds in v["single_decision"]["models"].items():
+            m=thresholds["0.90"]
+            fmt=lambda x:f"{x:.4f}" if x is not None else "N/A"
+            print(f'90% single-decision {name}: {m["correct"]}/{m["decisions"]} correct; '
+                  f'accuracy {fmt(m["accuracy"])}; coverage {fmt(m["coverage"])}')
         print("Historical exploratory model comparison; no live certification. JSON:",a.output)
         return
     if a.decision_only:
