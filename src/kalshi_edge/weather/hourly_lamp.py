@@ -27,7 +27,7 @@ MAX_BULLETIN=12_000_000
 def lamp_url(run):
     if run.utcoffset() is None or run.utcoffset()!=timedelta(0) or run.minute!=30 or run.second or run.microsecond:
         raise ValueError("INVALID_LAMP_CYCLE")
-    return f"{NOMADS}/lmp.{run:%Y%m%d}/lmp_lavtxt.t{run:%H%M}z"
+    return f"{NOMADS}/lmp.{run:%Y%m%d}/lmp.t{run:%H%M}z.lavtxt.ascii"
 
 
 def parse_lamp_bulletin(text, run, requested):
