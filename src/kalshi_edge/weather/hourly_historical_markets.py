@@ -24,7 +24,7 @@ from .hourly_historical_backtest import (
 )
 from .hourly_model_comparison import _iso
 from .hourly_v17 import evaluate_v17
-from .hourly_ensemble_challenger import evaluate as evaluate_v18
+from .hourly_ensemble_challenger import evaluate as evaluate_v18, evaluate_archive_transfer
 
 MAX_MARKET_PAGES = 300
 MAX_SOURCE_MARKETS = 100000
@@ -267,6 +267,7 @@ def run_market_backtest(client: httpx.Client, *,
     }
     v17_oof_groups = {}
     v18_groups = []
+    v18_transfer_groups = []
     for city in cities:
         try:
             points,index_source=download_archived_index(
@@ -293,6 +294,9 @@ def run_market_backtest(client: httpx.Client, *,
                     matched,challenger=challenger,
                     oof_market_rows=oof_market_rows,
                     oof_ensemble_rows=oof_ensemble_rows)
+                v18_transfer_groups.append(dict(city=city, lead_minutes=lead,
+                    incumbent_model='RECONSTRUCTED_'+challenger.upper(),
+                    **evaluate_archive_transfer(oof_ensemble_rows)))
                 by_config = {}
                 for row in oof_ensemble_rows:
                     by_config.setdefault(row['source_config_version'], []).append(row)
@@ -330,6 +334,15 @@ def run_market_backtest(client: httpx.Client, *,
         "eligible_for_live_promotion": False,
         "real_orders_enabled": False,
         "groups": v18_groups,
+    }
+    report["v18_cross_config_transfer"]={
+        "status": "RESEARCH_SCORED" if any(
+            g["status"]=="RESEARCH_SCORED" for g in v18_transfer_groups) else "INSUFFICIENT_EVIDENCE",
+        "evidence_tier": EVIDENCE_TIER,
+        "original_publication_times_verified": False,
+        "eligible_for_live_promotion": False,
+        "real_orders_enabled": False,
+        "groups": v18_transfer_groups,
     }
     report["scored_groups"]=sum(
         g["status"]=="HISTORICAL_RECONSTRUCTION_SCORED"
@@ -411,6 +424,18 @@ def main() -> int:
         fmt=lambda x: f"{x:.4f}" if type(x) in (int,float) else "N/A"
         print(f'{group["city"]:<13} {group["lead_minutes"]:>3}m'
               f' {new.get("hours",0):>5}'
+              f' {fmt(old.get("brier")):>10} {fmt(new.get("brier")):>10}'
+              f' {fmt(old.get("accuracy")):>8} {fmt(new.get("accuracy")):>8}'
+              f'  {group.get("verdict",group["status"])}')
+    transfer=report["v18_cross_config_transfer"]
+    print("WeatherEdge V18 cross-configuration research | "+transfer["status"])
+    print("City          Lead  Pairs  Final  Old Brier  New Brier  Old Acc  New Acc  Verdict")
+    for group in transfer["groups"]:
+        old=group.get("incumbent",{})
+        new=group.get("candidate",{})
+        fmt=lambda x: f"{x:.4f}" if type(x) in (int,float) else "N/A"
+        print(f'{group["city"]:<13} {group["lead_minutes"]:>3}m'
+              f' {group["hours"]:>5} {new.get("hours",0):>5}'
               f' {fmt(old.get("brier")):>10} {fmt(new.get("brier")):>10}'
               f' {fmt(old.get("accuracy")):>8} {fmt(new.get("accuracy")):>8}'
               f'  {group.get("verdict",group["status"])}')

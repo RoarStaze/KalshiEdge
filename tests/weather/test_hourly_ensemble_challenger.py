@@ -51,3 +51,28 @@ def test_cli_default_database_path(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(sys, 'argv', ['hourly_ensemble_challenger'])
     assert main() == 0
     assert '"status": "NO_FROZEN_PAIRS"' in capsys.readouterr().out
+
+
+def test_archive_transfer_preserves_version_counts_and_chronology():
+    from kalshi_edge.weather.hourly_ensemble_challenger import evaluate_archive_transfer
+    data=rows()
+    for i,r in enumerate(data):
+        r['source_config_version']=f'config-{i//60}'
+    result=evaluate_archive_transfer(data)
+    assert result['status']=='RESEARCH_SCORED'
+    assert result['config_counts']=={'config-0':60,'config-1':60,'config-2':60}
+    assert result['final_config_counts']=={'config-2':36}
+    assert result['eligible_for_live_promotion'] is False
+    assert result['original_publication_times_verified'] is False
+    assert result['incumbent']['hours']==result['candidate']['hours']==36
+    assert evaluate_archive_transfer(data+[data[-1]])['status']=='INVALID_EVIDENCE'
+
+
+def test_archive_transfer_requires_config_identity_and_never_adds_physics():
+    from kalshi_edge.weather.hourly_ensemble_challenger import evaluate_archive_transfer
+    data=rows()
+    assert evaluate_archive_transfer(data)['status']=='INVALID_EVIDENCE'
+    for r in data:
+        r['source_config_version']='config-0'
+        r['physical']=r['actual']
+    assert evaluate_archive_transfer(data)['status']=='INVALID_EVIDENCE'

@@ -128,6 +128,40 @@ def evaluate(rows):
         return {**report,'status':'INVALID_EVIDENCE'}
 
 
+
+def evaluate_archive_transfer(rows):
+    """Exploratory transfer across index configurations, not live evidence.
+
+    Each input forecast was reconstructed within its original configuration.
+    Only the bounded postprocessing model is shared across configurations.
+    No station observations or physical forecasts are invented.
+    """
+    from collections import Counter
+    metadata = dict(
+        scope='CROSS_CONFIGURATION_ARCHIVE_TRANSFER',
+        original_publication_times_verified=False,
+        eligible_for_live_promotion=False,
+        real_orders_enabled=False,
+        config_counts={}, final_config_counts={},
+    )
+    try:
+        for row in rows:
+            cfg = row['source_config_version']
+            if not isinstance(cfg, str) or not cfg or row.get('physical') is not None:
+                raise ValueError('INVALID_ARCHIVE_TRANSFER_EVIDENCE')
+        metadata['config_counts'] = dict(sorted(Counter(
+            r['source_config_version'] for r in rows).items()))
+        result = evaluate(rows)
+        if result['status'] == 'RESEARCH_SCORED':
+            cutoff = utc(result['test_start'])
+            metadata['final_config_counts'] = dict(sorted(Counter(
+                r['source_config_version'] for r in rows
+                if utc(r['target_utc']) >= cutoff).items()))
+        return {**result, **metadata}
+    except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
+        return dict(status='INVALID_EVIDENCE', hours=len(rows), **metadata)
+
+
 def compare_database(path):
     from .hourly_forward import _frozen, _outcome, _sha
     report=dict(status='NO_LOCAL_DATABASE',groups=[],real_orders_enabled=False,eligible_for_live_promotion=False)
