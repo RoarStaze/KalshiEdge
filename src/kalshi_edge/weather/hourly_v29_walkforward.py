@@ -59,7 +59,7 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
             seen.add(key);tagged.append((city,lead,r,p))
     times=sorted({stamp(r['target_utc']) for _,_,r,_ in tagged})
     decision_times={(city,lead,stamp(r['target_utc'])):r['asof'] for city,lead,r,p in tagged}
-    folds=[];all_rows=[];planned=0;complete=[];analogue_rows=[];boosted_rows=[];lab_rows=[];temporal_rows=[];pooled_temporal_rows=[];ensemble_rows=[]
+    folds=[];all_rows=[];planned=0;complete=[];analogue_rows=[];boosted_rows=[];lab_rows=[];temporal_rows=[];pooled_temporal_rows=[];ensemble_rows=[];trajectory_rows=[]
     if len(times)>=20:
         for fold_number,(v,s,e) in enumerate(WINDOWS,1):
             started=time.perf_counter()
@@ -116,6 +116,11 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
                     candidate,details=evaluate_ensemble(groups,pool,tc,sc,analogue_validation,filled)
                     folds[-1]['v46_ensemble']=dict(details,metrics=summarize(candidate,(*VERSIONS,'V30',*ENSEMBLE_MODELS,'V46')))
                     ensemble_rows.extend(candidate)
+                    progress(f'Fold {fold_number}: V47 causal index trajectory')
+                    from .hourly_v47_trajectory import evaluate_trajectory, MODELS as TRAJECTORY_MODELS
+                    candidate,details=evaluate_trajectory(groups,pool,tc,sc,analogue_validation,filled)
+                    folds[-1]['v47_trajectory']=dict(details,metrics=summarize(candidate,(*VERSIONS,'V30',*TRAJECTORY_MODELS,'V47')))
+                    trajectory_rows.extend(candidate)
                 if selective:
                     from .hourly_v42_selective import select_policy, evaluate
                     selection=select_policy(analogue_validation,sc)
@@ -217,5 +222,15 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
             single_decision=decision_audit([
                 dict(r,asof=decision_times[(r['city'],r['lead_minutes'],stamp(r['target_utc']))])
                 for r in ensemble_rows],models=('V24','V30',*ENSEMBLE_MODELS,'V46')),
+            eligible_for_live_promotion=False,real_orders_enabled=False)
+    if lab:
+        from .hourly_v47_trajectory import MODELS as TRAJECTORY_MODELS
+        if len(trajectory_rows)!=planned:raise ValueError('TRAJECTORY_INCOMPLETE_COHORT')
+        report['v47_trajectory']=dict(metrics=summarize(trajectory_rows,(*VERSIONS,'V30',*TRAJECTORY_MODELS,'V47')),
+            selected_groups=sum(f['v47_trajectory']['selected_groups'] for f in folds),
+            applied_pairs={v:sum(f['v47_trajectory']['applied_pairs'][v] for f in folds) for v in (*TRAJECTORY_MODELS,'V47')},
+            single_decision=decision_audit([
+                dict(r,asof=decision_times[(r['city'],r['lead_minutes'],stamp(r['target_utc']))])
+                for r in trajectory_rows],models=('V24','V30',*TRAJECTORY_MODELS,'V47')),
             eligible_for_live_promotion=False,real_orders_enabled=False)
     return report

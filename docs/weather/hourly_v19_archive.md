@@ -831,3 +831,27 @@ planned test rows remain included. No upstream scoring fingerprints
 are changed. No live activation or additional data collection. These
 repeated archive windows remain exploratory and cannot establish
 prospective accuracy.
+
+
+## V47: robust causal index trajectory
+
+The existing --model-lab command also compares V47A (30-minute
+observation window) and V47B (60-minute window). Both recover cached
+index anchors across nominal horizons, using the original index event
+time and the historical forecast as-of time as an upper bound on
+availability. They use only same-city, same-configuration observations
+available at the decision, reject anchors older than 20 minutes at
+their source decision, ignore conflicting prior values and require
+two distinct earlier observations at least eight minutes before the
+current anchor. Duplicate horizons cannot increase point count.
+The median anchor-to-prior slope is clipped to +/-5 F/hour and
+extrapolated with a one-hour exponential damping timescale. Baseline
+sigma is retained. The resulting Gaussian probability is blended
+equally with V30 and validated by the existing V43 gate; otherwise
+V30 is retained. No labels are used to fit the fixed estimator.
+The archive only includes matched replay rows, not a complete
+as-received observation stream, and the underlying historical receipt
+assumptions remain unverified. This is an alternative estimator of
+existing index information, not a new independent meteorological feed.
+The same repeatedly examined test windows are exploratory. No
+new downloads, live activation or orders.
