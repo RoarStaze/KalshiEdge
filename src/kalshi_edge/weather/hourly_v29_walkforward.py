@@ -132,6 +132,8 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
                     calibrated,details=evaluate_calibration(analogue_validation,sc,calibration_input)
                     folds[-1]['v50_calibration']=dict(details,metrics=summarize(calibrated,(*VERSIONS,'V30','V50A','V50')))
                     calibration_rows.extend(calibrated)
+                    from .hourly_v51_risk_policy import evaluate_risk_policy
+                    folds[-1]['v51_risk_policy']=evaluate_risk_policy(analogue_validation,sc,calibration_input)
                 if selective:
                     from .hourly_v42_selective import select_policy, evaluate
                     selection=select_policy(analogue_validation,sc)
@@ -281,5 +283,10 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
             applied_pairs=sum(f['v50_calibration']['applied_pairs'] for f in folds),
             parameters_by_fold=[f['v50_calibration']['parameters'] for f in folds],
             single_decision=decision_audit(calibration_rows,models=('V24','V30','V50A','V50')),
+            eligible_for_live_promotion=False,real_orders_enabled=False)
+    if lab:
+        from .hourly_v51_risk_policy import aggregate
+        risk_folds=[f['v51_risk_policy'] for f in folds]
+        report['v51_risk_policy']=dict(folds=risk_folds,metrics=aggregate(risk_folds),
             eligible_for_live_promotion=False,real_orders_enabled=False)
     return report
