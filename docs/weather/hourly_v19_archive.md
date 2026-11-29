@@ -194,3 +194,27 @@ accuracy. Sparse groups retain V24. The same final rows are scored; no
 weather downloads, live collection or production changes are required.
 The repeatedly examined historical period is exploratory, not an independent
 lockbox. A new chronological evaluation is needed before deployment.
+
+
+## V26: offline pooled residual learning
+
+The existing `--offline` feature-cache command compares a pooled robust
+ridge temperature residual model with the validation-selected V25 policy.
+It shares normalized LAMP/ASOS movement and physical forecast discrepancy
+features across cities and horizons, with regularized city and horizon
+intercepts, time-of-day harmonics, and horizon-dependent movement effects.
+
+Donor training rows are limited to their original chronological training
+prefix and must precede the earliest held-out target in their city across
+all horizons. Each target group's fit additionally requires that all
+donor labels were available by its own training cutoff. Multiple horizon
+rows for the same city/settlement hour have a combined initial sample
+weight of one. Three robust ridge iterations and a fixed 75% challenger
+mixture keep computation bounded. Validation must improve Brier and log
+loss without reducing directional accuracy; missing features retain V25.
+
+The matched final cohort is unchanged. NYC remains excluded from the
+final comparison where its original sample minimums are unmet. V26 only
+runs after a frozen feature cache is loaded. Previously examined dates
+and assumed historical receipt delays remain exploratory; no live
+predictor or order changes are made.
