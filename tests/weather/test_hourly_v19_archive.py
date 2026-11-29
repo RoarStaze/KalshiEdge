@@ -106,3 +106,43 @@ def test_v22_missing_fields_fall_back_and_holdout_labels_do_not_change_selection
     assert v["selected"]==b["selected"]
     assert v["validation_nwp"]==b["validation_nwp"]
     assert v["eligible_for_live_promotion"] is False
+
+
+def test_fast_mode_cache_hit_never_calls_historical_network(tmp_path,monkeypatch):
+    import hashlib
+    import kalshi_edge.weather.hourly_v19_archive as archive
+    from kalshi_edge.weather.hourly_v23_fast import canonical,write_pairs
+    start=T-timedelta(days=1)
+    identity=dict(start=start.isoformat(),end=T.isoformat(),cities=["chicago"],leads=[30],
+                  feature_version="V23_ASOS_LAMP_V1")
+    path=tmp_path/"fast_pairs_v23"/(hashlib.sha256(canonical(identity).encode()).hexdigest()+".json")
+    write_pairs(path,identity,{"metadata":{"source_errors":{}},"groups":[
+        {"meta":{"city":"chicago","lead_minutes":30},"pairs":[]}]})
+    def forbidden(*args,**kwargs):
+        raise AssertionError("NETWORK_OR_RECONSTRUCTION")
+    monkeypatch.setattr(archive,"run_market_backtest",forbidden)
+    result=archive.run(None,cities=("chicago",),start=start,end=T,leads=(30,),
+                       cache_dir=tmp_path,fast=True)
+    assert result["pair_cache"]=="HIT"
+    assert result["matched_hours"]==0
+
+
+def test_v23_observation_trend_selection_is_independent_of_final_labels():
+    pairs=[]
+    for i in range(180):
+        r=row(T+timedelta(hours=i))
+        r.update(current=50.,mean=49.,sigma=1.,p=.2,strike=51.,actual=52.,outcome=1)
+        p=dict(mean_f=49.,sigma_f=1.,observed_weight=1.,
+               v21_delta_f=-1.,v23_obs_delta_f=2.)
+        pairs.append((r,p))
+    first=score_group(pairs)
+    a=first["v23_fast"]
+    assert a["selected"]!="V21"
+    assert a["selected_final"]["hours"]==first["v21_tendency"]["selected_final"]["hours"]==36
+    assert a["selected_final"]["brier"]<first["v21_tendency"]["selected_final"]["brier"]
+    changed=[(dict(r,actual=49.,outcome=0) if i>=144 else r,p)
+             for i,(r,p) in enumerate(pairs)]
+    b=score_group(changed)["v23_fast"]
+    assert a["fit"]==b["fit"] and a["selected"]==b["selected"]
+    assert a["validation_fast"]==b["validation_fast"]
+    assert a["selected_final"]["brier"]!=b["selected_final"]["brier"]

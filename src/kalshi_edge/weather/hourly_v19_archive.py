@@ -20,6 +20,8 @@ from .hourly_physics import API, parse_calibrations, select_calibration
 from .hourly_ensemble_challenger import scores
 from .hourly_v20_regime import fit_weights, weight_for
 from .hourly_v21_tendency import tendency, tendency_forecast, fit_tendency
+from .hourly_v23_fast import (observed_delta, fit_fast, forecast_fast,
+    coverage as fast_coverage, write_pairs, read_pairs, canonical as fast_canonical)
 from .hourly_v22_nwp import FieldArchive, nwp_delta, fit_nwp, forecast_nwp, family_delta
 from .hourly_physics import AWC, parse_station_coordinates
 from .hourly import CITIES
@@ -210,11 +212,30 @@ def score_group(pairs):
         "raw_final":raw21,"selected_final":chosen21,
         "eligible_for_live_promotion":False,"real_orders_enabled":False,
     }
+    def base21(r,p):
+        return v21_forecast(r,p) if use21 else v20_forecast(r,p)
+    def triples(data):
+        return [(r,p,base21(r,p)) for r,p in data]
+    if any("v23_obs_delta_f" in p for _,p in pairs):
+        fit23=fit_fast(triples(train))
+        def covered23(data):
+            return sum(fast_coverage(p,fit23) for _,p in data)
+        def score23(data):
+            return scores([forecast_fast(r,p,b,fit23) for r,p,b in triples(data)])
+        val21=scores([base21(r,p) for r,p in validation])
+        val23=score23(validation)
+        accept23=(fit23["weight"]>0 and covered23(validation)>=24 and
+            val23["brier"]<val21["brier"] and val23["log_loss"]<val21["log_loss"]
+            and val23["accuracy"]>=val21["accuracy"])
+        raw23=score23(final)
+        result["v23_fast"]={
+            "fit":fit23,"selected":"ASOS_LAMP" if accept23 else "V21",
+            "validation_v21":val21,"validation_fast":val23,
+            "raw_final":raw23,"selected_final":raw23 if accept23 else chosen21,
+            "train_available":covered23(train),"validation_available":covered23(validation),
+            "final_available":covered23(final),
+            "eligible_for_live_promotion":False,"real_orders_enabled":False}
     if any("v22_deltas" in p for _,p in pairs):
-        def base21(r,p):
-            return v21_forecast(r,p) if use21 else v20_forecast(r,p)
-        def triples(data):
-            return [(r,p,base21(r,p)) for r,p in data]
         fit22=fit_nwp(triples(train))
         def covered(data):
             return sum(family_delta(p,fit22["family"]) is not None for _,p in data)
@@ -245,8 +266,9 @@ def score_group(pairs):
 
 
 class Archive:
-    def __init__(self,client,cache,interval):
+    def __init__(self,client,cache,interval,*,cache_only=False):
         self.client=client;self.cache=cache;self.interval=max(1.1,interval)
+        self.cache_only=cache_only
         self.last=0.;self.sources=[]
         cache.mkdir(parents=True,exist_ok=True)
 
@@ -257,6 +279,8 @@ class Archive:
             raw=file.read_bytes()
             cached=True
         else:
+            if self.cache_only:
+                raise ValueError("FAST_STATION_CACHE_MISS")
             time.sleep(max(0.,self.interval-(time.monotonic()-self.last)))
             self.last=time.monotonic()
             response=self.client.get(url,params=params)
@@ -276,11 +300,44 @@ class Archive:
         return raw.decode("utf-8-sig")
 
 
+class FastReplayClient:
+    """Prevent a cache miss from triggering a bulk historical index download."""
+    def __init__(self,client):
+        self.client=client
+        self.deadline=time.monotonic()+180.
+    def get(self,url,**kwargs):
+        if url in {f"{API}/live_data/weather/{city}" for city in CITIES}:
+            raise ValueError("FAST_INDEX_CACHE_MISS")
+        remaining=self.deadline-time.monotonic()
+        if remaining<=0:
+            raise ValueError("FAST_MARKET_METADATA_TIME_BUDGET_EXHAUSTED")
+        kwargs["timeout"]=min(15.,remaining)
+        return self.client.get(url,**kwargs)
+
+
 def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=None,
-        nwp=False,nwp_max_fields=0):
-    archive=Archive(client,cache_dir/"station",interval)
+        nwp=False,nwp_max_fields=0,fast=False):
+    if fast and nwp:
+        raise ValueError("FAST_MODE_DISALLOWS_NWP_DOWNLOAD")
+    identity=dict(start=start.isoformat(),end=end.isoformat(),cities=list(cities),leads=list(leads),
+                  feature_version="V23_ASOS_LAMP_V1")
+    pair_path=cache_dir/"fast_pairs_v23"/(hashlib.sha256(fast_canonical(identity).encode()).hexdigest()+".json")
+    if fast and pair_path.is_file():
+        payload=read_pairs(pair_path,identity)
+        report=payload["metadata"]
+        report["groups"]=[dict(**group["meta"],**score_group(group["pairs"]))
+                          for group in payload["groups"]]
+        report["pair_cache"]="HIT"
+        report["matched_hours"]=sum(g["matched_hours"] for g in report["groups"])
+        report["status"]=("RESEARCH_SCORED" if any(g["status"]=="RESEARCH_SCORED" for g in report["groups"])
+            else "DESCRIPTIVE_ONLY" if report["matched_hours"] else "NO_ELIGIBLE_STATION_PAIRS")
+        print("V23: loaded frozen historical features; no network requests.",flush=True)
+        return report
+    if fast:
+        print("V23: building feature cache from existing archives; no new station or grid downloads.",flush=True)
+    archive=Archive(client,cache_dir/"station",interval,cache_only=fast)
     oof={}
-    baseline=run_market_backtest(client,cities=cities,start=start,end=end,leads=leads,
+    baseline=run_market_backtest(FastReplayClient(client) if fast else client,cities=cities,start=start,end=end,leads=leads,
         challenger="v14",cache_dir=index_cache_dir or cache_dir/"index",request_interval_seconds=interval,
         archive_ensemble_rows=oof)
     timelines={};errors={}
@@ -341,6 +398,7 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
         baseline_identity="RECONSTRUCTED_V14",groups=[],source_errors=errors,
         sources=archive.sources,station_counts={s:dict(lamp_targets=len(mos.get(s,{})),
                 asos_observations=len(obs.get(s,[]))) for s in stations})
+    pair_groups=[]
     for city in cities:
         for lead in leads:
             rows=oof.get((city,lead),[])
@@ -358,6 +416,8 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
                     p["v21_delta_f"]=tendency(mos,weights,
                         utc(e["fields"]["LAMP"]["run"]),
                         utc(row["target_utc"]),anchor)
+                    if fast:
+                        p["v23_obs_delta_f"]=observed_delta(e,weights,anchor)
                     if nwp:
                         p["v22_deltas"]={}
                         if fields is not None and set(weights)<=set(fields.coords):
@@ -370,8 +430,10 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
                 except (ValueError,KeyError,TypeError,OverflowError) as exc:
                     reasons[str(exc)]+=1
             group=score_group(pairs)
-            report["groups"].append(dict(city=city,lead_minutes=lead,
-                baseline_hours=len(rows),unavailable=dict(reasons),**group))
+            meta=dict(city=city,lead_minutes=lead,baseline_hours=len(rows),unavailable=dict(reasons))
+            report["groups"].append(dict(**meta,**group))
+            if fast:
+                pair_groups.append(dict(meta=meta,pairs=pairs))
     if nwp:
         report["v22_archive"]={
             "status":"AVAILABLE" if fields and fields.sources else "NO_ARCHIVED_FIELDS",
@@ -384,6 +446,17 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
             "max_new_field_attempts":nwp_max_fields,
             "original_publication_times_verified":False,
             "eligible_for_live_promotion":False,"real_orders_enabled":False}
+    if fast:
+        report["pair_cache"]="NOT_WRITTEN"
+        report["baseline_source_groups"]=[{k:g[k] for k in ("city","lead_minutes","status","source_index","source_markets") if k in g}
+                                         for g in baseline["groups"]]
+        if not errors and any(g["pairs"] for g in pair_groups) and not any(
+                g.get("status") in ("HISTORICAL_SOURCE_UNAVAILABLE","HISTORICAL_MARKET_REPLAY_INVALID")
+                for g in baseline["groups"]):
+            write_pairs(pair_path,identity,dict(metadata={k:v for k,v in report.items() if k!="groups"},
+                                                groups=pair_groups))
+            report["pair_cache"]="CREATED"
+            print("V23: reusable historical feature cache saved.",flush=True)
     report["matched_hours"]=sum(g["matched_hours"] for g in report["groups"])
     report["status"]=("RESEARCH_SCORED" if any(g["status"]=="RESEARCH_SCORED" for g in report["groups"])
         else "DESCRIPTIVE_ONLY" if report["matched_hours"] else "NO_ELIGIBLE_STATION_PAIRS")
@@ -399,10 +472,13 @@ def main():
     p.add_argument("--cache-dir",type=Path,default=Path("data/weather/v19_archive_cache"))
     p.add_argument("--index-cache-dir",type=Path,default=None)
     p.add_argument("--request-interval-seconds",type=float,default=2.)
+    p.add_argument("--fast",action="store_true",help="V23 using cached station data and reusable replay rows; no NWP downloads")
     p.add_argument("--nwp",action="store_true",help="Download historical HRRR/NBM fields for V22")
     p.add_argument("--nwp-max-fields",type=int,default=0,help="Maximum new field attempts; zero means unlimited")
     p.add_argument("--output",type=Path,default=Path("data/weather/v19-historical.json"))
     a=p.parse_args()
+    if a.fast and a.nwp:
+        p.error("--fast cannot be combined with --nwp")
     if not 1<=a.days<=90 or a.request_interval_seconds<0 or a.nwp_max_fields<0:
         p.error("days must be 1..90; interval must be nonnegative")
     end=utc(a.end_utc);start=end-timedelta(days=a.days)
@@ -413,7 +489,7 @@ def main():
         result=run(client,cities=tuple(dict.fromkeys(a.city or CITIES)),
             start=start,end=end,leads=tuple(dict.fromkeys(a.lead or LEAD_MINUTES)),
             cache_dir=a.cache_dir,interval=a.request_interval_seconds,index_cache_dir=a.index_cache_dir,
-            nwp=a.nwp,nwp_max_fields=a.nwp_max_fields)
+            nwp=a.nwp,nwp_max_fields=a.nwp_max_fields,fast=a.fast)
     a.output.parent.mkdir(parents=True,exist_ok=True)
     a.output.write_text(json.dumps(result,indent=2,allow_nan=False)+"\n",encoding="utf-8")
     print("V19 station historical replay | "+result["status"])
@@ -485,6 +561,26 @@ def main():
         print("V22 archive:",archive["status"],json.dumps(archive["stats"]))
         print("V22 field errors:",json.dumps(archive["errors"]))
         print("V22 error examples:",json.dumps(archive["error_examples"][:3]))
+    if a.fast:
+        print("V23 fast ASOS/LAMP tendency research")
+        print("City          Lead Final  V21 Brier  V23 Brier  V21 Acc  V23 Acc  Selected")
+        n23=0; ao=an=bo=bn=0.
+        for g in result["groups"]:
+            v=g.get("v23_fast")
+            if not v:
+                continue
+            old=g["v21_tendency"]["selected_final"];new=v["selected_final"];n=old["hours"]
+            n23+=n;ao+=n*old["accuracy"];an+=n*new["accuracy"]
+            bo+=n*old["brier"];bn+=n*new["brier"]
+            print(f'{g["city"]:<13} {g["lead_minutes"]:>3}m {n:>5}'
+                  f' {old["brier"]:>10.4f} {new["brier"]:>10.4f}'
+                  f' {old["accuracy"]:>8.4f} {new["accuracy"]:>8.4f}  {v["selected"]}')
+        if n23:
+            print(f"V23 paired final total: {n23}; accuracy {ao/n23:.6f} -> {an/n23:.6f}; "
+                  f"Brier {bo/n23:.6f} -> {bn/n23:.6f}")
+        else:
+            print("V23: INSUFFICIENT_EVIDENCE")
+        print("Feature cache:",result["pair_cache"])
     print("Source errors:",json.dumps(result["source_errors"]))
     print("Matched market/horizon pairs:",result["matched_hours"])
     print("Historical assumed receipt delays; no live certification. JSON:",a.output)
