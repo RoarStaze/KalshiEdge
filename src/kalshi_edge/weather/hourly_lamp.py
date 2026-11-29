@@ -82,8 +82,8 @@ def parse_lamp_bulletin(text, run, requested):
     return {s:v for s,v in result.items() if s not in duplicates}
 
 
-async def collect_lamp_once(db_path: Path, *, client=None, clock=None):
-    """Fetch the latest available hourly bulletin and next two index hours."""
+async def collect_lamp_once(db_path: Path, *, client=None, clock=None, shadow_anchors=False):
+    """Fetch future fields, or separately retain past-valid shadow anchor fields."""
     clock=clock or (lambda:datetime.now(timezone.utc))
     start=clock()
     if start.utcoffset() is None:
@@ -99,6 +99,9 @@ async def collect_lamp_once(db_path: Path, *, client=None, clock=None):
         responses={}
         first=start.replace(minute=0,second=0,microsecond=0)+timedelta(hours=1)
         targets=(first,first+timedelta(hours=1))
+        if shadow_anchors:
+            from .hourly_v38_lamp_anchor import shadow_window
+            targets,shadow_run=shadow_window(start)
         for city in ("chicago","nyc","la-coastal","miami"):
             try:
                 resp=await client.get(f"{API}/live_data/weather/{city}/calibrations")
@@ -107,7 +110,7 @@ async def collect_lamp_once(db_path: Path, *, client=None, clock=None):
                     raise ValueError("OVERSIZED_CALIBRATIONS")
                 timeline=parse_calibrations(resp.json(),city)
                 received=clock().astimezone(timezone.utc)
-                cfg=select_calibration(timeline,targets[0],received)
+                cfg=select_calibration(timeline,first,received)
                 if cfg is None:
                     raise ValueError("NO_EFFECTIVE_CONFIG")
                 configs[city]=(timeline,cfg)
@@ -130,6 +133,8 @@ async def collect_lamp_once(db_path: Path, *, client=None, clock=None):
         run=start.replace(minute=30,second=0,microsecond=0)
         if run>start:
             run-=timedelta(hours=1)
+        if shadow_anchors:
+            run=shadow_run
         parsed={}
         last_error="NO_LAMP_BULLETIN"
         for ago in (0,1,2):
@@ -156,7 +161,7 @@ async def collect_lamp_once(db_path: Path, *, client=None, clock=None):
             return result
         writes=[]
         for (city,target),cfg in chosen.items():
-            if received>=target:
+            if (not shadow_anchors and received>=target) or run>=target:
                 continue
             values={}
             for m in cfg["stations"]:
@@ -177,12 +182,19 @@ async def collect_lamp_once(db_path: Path, *, client=None, clock=None):
             entry["targets"].append(target.isoformat())
         with closing(sqlite3.connect(db_path,timeout=10)) as conn:
             _init(conn)
+            table='weather_hourly_physics_forecasts'
+            if shadow_anchors:
+                table='weather_hourly_shadow_lamp'
+                conn.execute("""CREATE TABLE IF NOT EXISTS weather_hourly_shadow_lamp AS
+                    SELECT * FROM weather_hourly_physics_forecasts WHERE 0""")
+                conn.execute("""CREATE UNIQUE INDEX IF NOT EXISTS shadow_lamp_identity
+                    ON weather_hourly_shadow_lamp(city,target_utc,model,model_run_at,config_sha256)""")
             for row in writes:
-                if conn.execute("""SELECT 1 FROM weather_hourly_physics_forecasts
+                if conn.execute(f"""SELECT 1 FROM {table}
                     WHERE city=? AND target_utc=? AND model=? AND model_run_at=?
                     AND config_sha256=? LIMIT 1""",(row[0],row[1],row[2],row[3],row[6])).fetchone():
                     continue
-                cur=conn.execute("""INSERT OR IGNORE INTO weather_hourly_physics_forecasts
+                cur=conn.execute(f"""INSERT OR IGNORE INTO {table}
                     (city,target_utc,model,model_run_at,received_at,config_version,
                      config_sha256,index_f,nwp_field_sha256,sampled_station_kelvin_json,coordinate_source)
                     VALUES(?,?,?,?,?,?,?,?,?,?,?)""",row)
@@ -190,7 +202,7 @@ async def collect_lamp_once(db_path: Path, *, client=None, clock=None):
             conn.commit()
         result.update(state="READY_RESEARCH" if writes else "INCOMPLETE_LAMP_MEMBERSHIP",
                       model_run_at=run.isoformat(),received_at=received.isoformat(),
-                      requested_stations=len(stations),parsed_stations=len(parsed))
+                      requested_stations=len(stations),parsed_stations=len(parsed),shadow_anchors=shadow_anchors)
         return result
     finally:
         if owns:

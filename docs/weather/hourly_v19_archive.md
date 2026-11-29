@@ -538,3 +538,31 @@ an upstream outage. Missing/stale input and invalid provenance still
 block inference. No historical download, model retraining, dashboard
 changes or trading is performed. Use the already exported V33 and V35
 artifacts.
+
+
+## V38: complete LAMP shadow anchors and station refresh
+
+Run the existing diagnostic with `--refresh-stations` to collect a
+bounded LAMP bulletin, constituent METAR observations, then the official
+live index and market listings before calculating shadow probabilities.
+The LAMP collector's opt-in mode retains the prior and current hour
+anchor fields as well as the next two valid hours. It selects a bulletin
+cycle at least 90 minutes old, issued before the earliest retained
+valid hour. Shadow fields are stored separately in
+`weather_hourly_shadow_lamp`, with the actual local receipt timestamp;
+a past valid hour does not imply a historical receipt or a measured
+temperature. The original production collector's default is unchanged.
+
+The shadow bridge requires an eligible complete cycle and identical
+bulletin digest across the anchor and target fields, exact calibration
+membership, and the existing actual-receipt and model-age limits. It
+never combines incomplete fields from different bulletins. A failed
+station feed is reported separately and does not stop the other
+refresh. No-diurnal and missing-policy V14 fallbacks remain distinct
+from advanced correction policies; a frozen V30 artifact whose selected
+policy is V14 is reported as FROZEN_V30_BASELINE.
+
+This is a one-shot live diagnostic, not a new historical download,
+training run, dashboard activation, or trading integration. A successful
+baseline-only result does not establish advanced V30 availability.
+The historic archive and prospective observation sources still differ.
