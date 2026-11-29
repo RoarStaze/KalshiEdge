@@ -499,7 +499,7 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
             row for g in report["groups"] for row in
             g.get("v28_direct",{}).get("paired_settlement_rows",[])])
         if walkforward_audit:
-            report["v29_walkforward"]=walkforward(payload["groups"],score_group,full_coverage=True,analogue=True)
+            report["v29_walkforward"]=walkforward(payload["groups"],score_group,full_coverage=True,analogue=True,boosted=True)
         report["pair_cache"]="HIT"
         report["matched_hours"]=sum(g["matched_hours"] for g in report["groups"])
         report["status"]=("RESEARCH_SCORED" if any(g["status"]=="RESEARCH_SCORED" for g in report["groups"])
@@ -969,6 +969,19 @@ def main():
             for version,thresholds in analogue["single_decision"]["models"].items():
                 m=thresholds["0.90"]
                 print(f'V40 90% single-decision {version}: {m["correct"]}/{m["decisions"]} correct; '
+                      f'accuracy {fmt_conf(m["accuracy"])}; coverage {m["coverage"]:.4f}')
+            boosted=wf["v41_boosted"]
+            print("V41 gradient-boosted residual comparison")
+            print(f'V41 applied pairs: {boosted["applied_pairs"]}; selected fold/groups: {boosted["selected_groups"]}')
+            print("Model    Accuracy  Brier     Balanced Acc  Balanced Brier  LogLoss")
+            for version in ("V24","V30","V41"):
+                m=boosted["metrics"]["models"].get(version)
+                if m:
+                    print(f'{version:<8} {m["accuracy"]:>8.4f}  {m["brier"]:>8.4f}  '
+                          f'{m["balanced_accuracy"]:>12.4f} {m["balanced_brier"]:>14.4f} {m["log_loss"]:>8.4f}')
+            for version,thresholds in boosted["single_decision"]["models"].items():
+                m=thresholds["0.90"]
+                print(f'V41 90% single-decision {version}: {m["correct"]}/{m["decisions"]} correct; '
                       f'accuracy {fmt_conf(m["accuracy"])}; coverage {m["coverage"]:.4f}')
         print("Feature cache:",result["pair_cache"])
         if result["status"]=="FAST_REPLAY_INCOMPLETE":

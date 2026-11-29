@@ -629,3 +629,26 @@ comparison is exploratory, not independent live evidence.
 No downloads, live collection, artifact replacement, production model
 changes or orders are initiated. Run the same cached offline command
 and inspect "V40 conditional historical analogue comparison".
+
+
+## V41: regularized gradient-boosted residual challenger
+
+The offline walk-forward command now independently evaluates V41 against
+V30, retaining V40 results for comparison. V41 uses NumPy and up to 40
+depth-one trees with fixed quantile split candidates, Huber-clipped
+gradients, city-hour-balanced donor weights, minimum leaf weight eight,
+L2 leaf regularization six and learning rate 0.12. Its inputs include
+the existing pooled forecast-time features plus current temperature,
+baseline uncertainty and unnormalized predicted tendency. It learns
+standardized temperature residuals and estimates a conservative Gaussian
+probability using a shrunk in-fit residual variance (not independently
+calibrated). Training uses only protected, already available labels.
+
+The same earlier validation gate and equal mixture with V30 as V40
+apply, independently of the analogue model. Missing inputs, sparse
+groups and rejected candidates retain V30. There is no hyperparameter
+search over test labels. The report includes identical full-cohort
+accuracy, Brier, log loss, city-hour-balanced metrics, per-fold group
+choices and earliest qualifying single decisions. No new downloads,
+dependencies, GPU training or changes to live predictions or trading.
+The already examined historical windows are exploratory.

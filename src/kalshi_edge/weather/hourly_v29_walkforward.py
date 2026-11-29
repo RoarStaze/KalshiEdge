@@ -45,8 +45,8 @@ def summarize(rows, versions=VERSIONS):
     return dict(status='RESEARCH_SCORED',pairs=len(rows),unique_city_hours=len(events),models=models)
 
 
-def walkforward(groups, scorer, *, full_coverage=False, analogue=False):
-    if analogue and not full_coverage:raise ValueError('ANALOGUE_REQUIRES_FULL_COVERAGE')
+def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=False):
+    if (analogue or boosted) and not full_coverage:raise ValueError('ANALOGUE_REQUIRES_FULL_COVERAGE')
     tagged=[];seen=set()
     for g in groups:
         city,lead=g['meta']['city'],g['meta']['lead_minutes']
@@ -56,7 +56,7 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False):
                 raise ValueError('DUPLICATE_OR_INVALID_WALKFORWARD_PAIR')
             seen.add(key);tagged.append((city,lead,r,p))
     times=sorted({stamp(r['target_utc']) for _,_,r,_ in tagged})
-    folds=[];all_rows=[];planned=0;complete=[];analogue_rows=[]
+    folds=[];all_rows=[];planned=0;complete=[];analogue_rows=[];boosted_rows=[]
     if len(times)>=20:
         for v,s,e in WINDOWS:
             vs,ts=times[int(v*len(times))],times[int(s*len(times))]
@@ -78,7 +78,7 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False):
                 if scored and (len(scored)!=len(expected) or any(r['city']!=city or r['lead_minutes']!=lead or expected.get(stamp(r['target_utc']))!=r['outcome'] for r in scored)):
                     raise ValueError('WALKFORWARD_COHORT_MISMATCH')
                 rows.extend(scored)
-                if analogue:analogue_validation.extend(result.get('v40_validation_rows',[]))
+                if analogue or boosted:analogue_validation.extend(result.get('v40_validation_rows',[]))
                 coverage.append(dict(city=city,lead_minutes=lead,planned=len(expected),scored=len(scored),status=result.get('status','INSUFFICIENT_EVIDENCE')))
             folds.append(dict(validation_start=vs.isoformat(),test_start=ts.isoformat(),test_end_exclusive=stop.isoformat() if stop else None,train_label_cutoff=tc.isoformat(),validation_label_cutoff=sc.isoformat(),planned_pairs=len(test),metrics=summarize(rows),coverage=coverage))
             all_rows.extend(rows)
@@ -94,6 +94,13 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False):
                     candidate,details=evaluate_fold(groups,pool,tc,sc,analogue_validation,filled)
                     folds[-1]['v40_analogue']=dict(details,metrics=summarize(candidate,(*VERSIONS,'V30','V40')))
                     analogue_rows.extend(candidate)
+                if boosted:
+                    from .hourly_v40_analogue import evaluate_fold
+                    from .hourly_v41_boosted import fit_boosted, boosted_probability
+                    candidate,details=evaluate_fold(groups,pool,tc,sc,analogue_validation,filled,
+                        fitter=fit_boosted,predictor=boosted_probability,version='V41')
+                    folds[-1]['v41_boosted']=dict(details,metrics=summarize(candidate,(*VERSIONS,'V30','V41')))
+                    boosted_rows.extend(candidate)
     report=dict(mode='EXPLORATORY_CACHED_WALKFORWARD',eligible_for_live_promotion=False,real_orders_enabled=False,planned_pairs=planned,scored_pairs=len(all_rows),folds=folds,metrics=summarize(all_rows))
     if full_coverage:
         report['coverage_complete']=dict(planned_pairs=planned,scored_pairs=len(complete),
@@ -116,5 +123,16 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False):
             single_decision=decision_audit([
                 dict(r,asof=decision_times[(r['city'],r['lead_minutes'],stamp(r['target_utc']))])
                 for r in analogue_rows],models=('V24','V30','V40')),
+            eligible_for_live_promotion=False,real_orders_enabled=False)
+    if boosted:
+        from .hourly_v32_decision import decision_audit
+        decision_times={(city,lead,stamp(r['target_utc'])):r['asof'] for city,lead,r,p in tagged}
+        if len(boosted_rows)!=planned:raise ValueError('BOOSTED_INCOMPLETE_COHORT')
+        report['v41_boosted']=dict(metrics=summarize(boosted_rows,(*VERSIONS,'V30','V41')),
+            selected_groups=sum(f['v41_boosted']['selected_groups'] for f in folds),
+            applied_pairs=sum(f['v41_boosted']['applied_pairs'] for f in folds),
+            single_decision=decision_audit([
+                dict(r,asof=decision_times[(r['city'],r['lead_minutes'],stamp(r['target_utc']))])
+                for r in boosted_rows],models=('V24','V30','V41')),
             eligible_for_live_promotion=False,real_orders_enabled=False)
     return report
