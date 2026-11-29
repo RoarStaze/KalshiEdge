@@ -652,3 +652,27 @@ accuracy, Brier, log loss, city-hour-balanced metrics, per-fold group
 choices and earliest qualifying single decisions. No new downloads,
 dependencies, GPU training or changes to live predictions or trading.
 The already examined historical windows are exploratory.
+
+
+## V41.1: resumable offline research scoring
+
+The offline walk-forward command now prints feature-cache status before
+training begins, progress for each city/horizon score and each fold,
+and separate V40/V41 challenger stages. Completed upstream scores are
+saved atomically under `v19_archive_cache/score_cache_v41`. Each entry
+is bound to the exact pair data, donor pool, chronological cutoffs,
+scorer and upstream model source fingerprints, Python and NumPy
+versions. Corrupt entries are recomputed. Interrupted groups are not
+saved; already completed groups can be reused after restarting the
+command. No fitting algorithm or validation gate is changed.
+
+The first run after the update must populate the score cache; the
+previous aggregate JSON report lacks sufficient intermediate rows to
+seed it. Subsequent runs can reuse matching upstream scores, including
+when adding independent challengers without changing those inputs.
+Challenger fitting itself still runs. Runtime on Windows is not yet
+benchmarked. If numerical-library thread contention is suspected,
+run the offline command from a separate PowerShell with
+OPENBLAS_NUM_THREADS, MKL_NUM_THREADS and OMP_NUM_THREADS set to 1
+before starting Python. These environment settings are process-local
+and not needed by the live application.

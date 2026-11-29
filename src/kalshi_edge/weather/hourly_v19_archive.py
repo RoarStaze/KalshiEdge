@@ -488,8 +488,29 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
     if fast and pair_path.is_file():
         payload=read_pairs(pair_path,identity)
         report=payload["metadata"]
+        print("V23: loaded frozen historical features; no network requests.",flush=True)
+        scorer=score_group
+        if walkforward_audit:
+            import inspect
+            import sys
+            import numpy as np
+            from .hourly_score_cache import CachedScorer, digest
+            # Fingerprint the scorer and its upstream model code, not the
+            # report formatter or future independent research challengers.
+            modules=("hourly_v19","hourly_physics","hourly_ensemble_challenger",
+                "hourly_v20_regime","hourly_v21_tendency","hourly_v22_nwp",
+                "hourly_v23_fast","hourly_v24_residual","hourly_v25_distribution",
+                "hourly_v26_pooled","hourly_v27_nonlinear","hourly_v28_direct",
+                "hourly_v30_coverage","hourly_score_cache")
+            root=Path(__file__).parent
+            revision=digest(dict(python=sys.version,numpy=np.__version__,
+                functions=[inspect.getsource(fn) for fn in (score_group,mixture,probability)],
+                modules={name:hashlib.sha256((root/(name+".py")).read_bytes()).hexdigest()
+                         for name in modules}))
+            scorer=CachedScorer(cache_dir/"score_cache_v41",revision,score_group,
+                                progress=lambda message:print(message,flush=True))
         pool=training_pool(payload["groups"])
-        report["groups"]=[dict(**group["meta"],**score_group(group["pairs"],pool=pool,
+        report["groups"]=[dict(**group["meta"],**scorer(group["pairs"],pool=pool,
                             city=group["meta"]["city"],lead=group["meta"]["lead_minutes"]))
                           for group in payload["groups"]]
         report["v27_settlement_balanced"]=balanced_metrics([
@@ -499,12 +520,12 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
             row for g in report["groups"] for row in
             g.get("v28_direct",{}).get("paired_settlement_rows",[])])
         if walkforward_audit:
-            report["v29_walkforward"]=walkforward(payload["groups"],score_group,full_coverage=True,analogue=True,boosted=True)
+            report["v29_walkforward"]=walkforward(payload["groups"],scorer,full_coverage=True,analogue=True,boosted=True,
+                progress=lambda message:print(message,flush=True))
         report["pair_cache"]="HIT"
         report["matched_hours"]=sum(g["matched_hours"] for g in report["groups"])
         report["status"]=("RESEARCH_SCORED" if any(g["status"]=="RESEARCH_SCORED" for g in report["groups"])
             else "DESCRIPTIVE_ONLY" if report["matched_hours"] else "NO_ELIGIBLE_STATION_PAIRS")
-        print("V23: loaded frozen historical features; no network requests.",flush=True)
         return report
     if offline:
         raise ValueError("OFFLINE_FEATURE_CACHE_MISS: "+str(pair_path))
