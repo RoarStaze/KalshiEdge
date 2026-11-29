@@ -291,3 +291,28 @@ each V29 window; later challengers are refitted within each window.
 All dates have already been explored, and historical receipt delays
 remain assumptions. This audit improves retrospective robustness but
 is not a new independent lockbox or live certification.
+
+
+## V30: coverage-complete adaptive policy
+
+The existing `--offline --walkforward` command retains the original V29
+matched-only comparison and adds V30 on the entire planned historical test
+cohort. For sufficiently trained groups, V30 uses V24 unless the fixed
+equal mixture of V24 and V28 reduces validation Brier by at least 0.002,
+improves log loss and does not reduce validation accuracy.
+
+For groups that cannot satisfy the original training/validation minimums,
+all existing versions are evaluated with a V14 fallback rather than
+dropping their test rows. V30 additionally evaluates a V26 pooled ridge
+fallback trained on the same globally protected donor pool. It is accepted
+only if earlier settled validation rows from sparse groups contain at
+least 24 distinct city-hours and the settlement-balanced Brier/log-loss/
+accuracy gate passes. Missing features retain V14. No test outcomes
+choose either policy. The sparse validation metrics use the V24 column
+as a temporary label for the candidate pooled fallback, not a V24 model.
+V30 reports restored counts and the chosen sparse policy for each fold.
+
+This is full coverage of the planned **cached** test cohort, not all
+historical markets or a live coverage guarantee. The dates have already
+been examined; these results remain exploratory. Historical receipt
+delays are assumed. No new network requests or production changes.

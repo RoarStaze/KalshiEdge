@@ -14,7 +14,7 @@ def stamp(value):
     return dt.astimezone(timezone.utc)
 
 
-def summarize(rows):
+def summarize(rows, versions=VERSIONS):
     events=defaultdict(list)
     seen=set()
     for r in rows:
@@ -23,7 +23,7 @@ def summarize(rows):
         if pair in seen:
             raise ValueError('DUPLICATE_WALKFORWARD_PAIR')
         seen.add(pair)
-        if r['outcome'] not in (0,1) or set(r['probabilities'])!=set(VERSIONS):
+        if r['outcome'] not in (0,1) or set(r['probabilities'])!=set(versions):
             raise ValueError('INVALID_WALKFORWARD_ROW')
         for p in r['probabilities'].values():
             if type(p) not in (int,float) or not math.isfinite(p) or not 0<=p<=1:
@@ -32,7 +32,7 @@ def summarize(rows):
     if not rows:
         return dict(status='INSUFFICIENT_EVIDENCE',pairs=0,unique_city_hours=0,models={})
     models={}
-    for version in VERSIONS:
+    for version in versions:
         def values(r):
             p=r['probabilities'][version];y=r['outcome']
             q=max(1e-6,min(1-1e-6,p))
@@ -45,7 +45,7 @@ def summarize(rows):
     return dict(status='RESEARCH_SCORED',pairs=len(rows),unique_city_hours=len(events),models=models)
 
 
-def walkforward(groups, scorer):
+def walkforward(groups, scorer, *, full_coverage=False):
     tagged=[];seen=set()
     for g in groups:
         city,lead=g['meta']['city'],g['meta']['lead_minutes']
@@ -55,7 +55,7 @@ def walkforward(groups, scorer):
                 raise ValueError('DUPLICATE_OR_INVALID_WALKFORWARD_PAIR')
             seen.add(key);tagged.append((city,lead,r,p))
     times=sorted({stamp(r['target_utc']) for _,_,r,_ in tagged})
-    folds=[];all_rows=[];planned=0
+    folds=[];all_rows=[];planned=0;complete=[]
     if len(times)>=20:
         for v,s,e in WINDOWS:
             vs,ts=times[int(v*len(times))],times[int(s*len(times))]
@@ -80,4 +80,15 @@ def walkforward(groups, scorer):
                 coverage.append(dict(city=city,lead_minutes=lead,planned=len(expected),scored=len(scored),status=result.get('status','INSUFFICIENT_EVIDENCE')))
             folds.append(dict(validation_start=vs.isoformat(),test_start=ts.isoformat(),test_end_exclusive=stop.isoformat() if stop else None,train_label_cutoff=tc.isoformat(),validation_label_cutoff=sc.isoformat(),planned_pairs=len(test),metrics=summarize(rows),coverage=coverage))
             all_rows.extend(rows)
-    return dict(mode='EXPLORATORY_CACHED_WALKFORWARD',eligible_for_live_promotion=False,real_orders_enabled=False,planned_pairs=planned,scored_pairs=len(all_rows),folds=folds,metrics=summarize(all_rows))
+            if full_coverage:
+                from .hourly_v30_coverage import complete_rows
+                filled, audit=complete_rows(groups,pool,(vs,ts,tc,sc),stop,rows,VERSIONS,summarize)
+                if len(filled)!=len(test):
+                    raise ValueError('INCOMPLETE_COVERAGE')
+                folds[-1]['coverage_complete']=dict(audit,metrics=summarize(filled,(*VERSIONS,'V30')))
+                complete.extend(filled)
+    report=dict(mode='EXPLORATORY_CACHED_WALKFORWARD',eligible_for_live_promotion=False,real_orders_enabled=False,planned_pairs=planned,scored_pairs=len(all_rows),folds=folds,metrics=summarize(all_rows))
+    if full_coverage:
+        report['coverage_complete']=dict(planned_pairs=planned,scored_pairs=len(complete),
+            fallback_pairs=len(complete)-len(all_rows),metrics=summarize(complete,(*VERSIONS,'V30')))
+    return report
