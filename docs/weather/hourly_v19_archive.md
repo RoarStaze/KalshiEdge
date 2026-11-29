@@ -755,3 +755,35 @@ Run with the same cached date range and single-thread settings as V42:
 ```
 
 No live collection, downloads, new dependencies or production changes.
+
+
+## V44: causal recent-error adaptation
+
+The existing --model-lab command also evaluates V44A and V44B,
+using exponential half-lives of two and six hours respectively.
+For each decision, only the preceding 12 hours of baseline
+temperature errors in the same city, nominal horizon and calibration
+configuration are eligible. Their settlement/index label timestamps
+must be no later than the forecast decision. At least three prior
+errors and one effective weight unit are required; two zero-bias
+prior weight units shrink the estimate. Errors are clipped to +/-4 F
+and bias to +/-3 F. The correction shifts the equivalent Gaussian
+latent V30 probability by the estimated bias divided by baseline
+sigma (bounded +/-2), then mixes equally with V30. This is a
+heuristic latent-probability correction, not a refitted physical
+temperature distribution or independently calibrated probability.
+
+Unlike the fixed-fit V43 challengers, the V44 simulation updates its
+error history during the test interval, using only preceding
+outcomes whose cached checked_at times precede the new forecast.
+The validation choice is frozen for the fold. Both candidates use
+the prior validation gate (24 covered rows, Brier gain >= .001,
+log loss improvement and nondecreased directional accuracy).
+Rejected or unsupported groups retain V30. All planned test pairs
+remain in the comparison. The V43 results are still reported,
+and upstream score-cache fingerprints are unchanged.
+
+Archive checked_at times are historical receipt assumptions rather
+than verified real-time label delivery. Results are exploratory;
+this is not live deployment, and neither new data nor orders are
+required.
