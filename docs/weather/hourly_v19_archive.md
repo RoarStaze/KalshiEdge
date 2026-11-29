@@ -809,3 +809,25 @@ in the comparison. V43 and V44 are still reported. The cached upstream
 scoring functions and fingerprinted dependencies are unchanged.
 Historical receipt times remain assumed, and repeated evaluation
 windows are exploratory. No live activation or new downloads.
+
+
+## V46: constrained direct temperature ensemble
+
+The existing --model-lab command additionally evaluates V46A and V46B.
+The five temperature estimates are baseline mean, index persistence,
+current index plus LAMP tendency, current index plus observed station
+tendency, and the station physical mean. Missing observed tendency
+uses the baseline mean; missing required inputs retain V30. A fixed
+grid of 70 convex weight vectors (quarter-unit weights summing to one)
+is scored by settlement-balanced Huber temperature loss with shrinkage
+towards baseline. V46A fits a single pooled vector. V46B fits short
+(5/15 minute) and longer (30/45/60 minute) horizon vectors with
+shrinkage towards the pooled fit and a minimum of 48 distinct city-hours.
+The residual scale is shrunk toward baseline uncertainty using in-fit
+errors, not independent calibration. The resulting Gaussian contract
+probability is blended equally with V30 and subjected to the same
+earlier validation gate as V43. Unsupported groups retain V30; all
+planned test rows remain included. No upstream scoring fingerprints
+are changed. No live activation or additional data collection. These
+repeated archive windows remain exploratory and cannot establish
+prospective accuracy.
