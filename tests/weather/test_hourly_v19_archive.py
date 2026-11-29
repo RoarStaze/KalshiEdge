@@ -39,3 +39,27 @@ def test_fixed_and_selected_models_use_same_final_rows():
     assert result["incumbent"]["hours"]==result["fixed_v19"]["hours"]==result["selected_blend"]["hours"]==30
     assert result["selected_blend"]["brier"]<result["incumbent"]["brier"]
     assert result["eligible_for_live_promotion"] is False
+
+
+def test_v20_selection_never_uses_final_labels():
+    pairs=[]
+    for i in range(180):
+        r=row(T+timedelta(hours=i))
+        # Both agreement and disagreement occur before every cutoff.
+        r.update(current=50.,mean=51.,sigma=1.,p=.5,strike=51.,
+                 actual=52.,outcome=1)
+        pred=dict(mean_f=52. if i%2==0 else 48.,sigma_f=.5,observed_weight=1.)
+        pairs.append((r,pred))
+    first=score_group(pairs)
+    assert first["v20_regime"]["selected_final"]["hours"]==36
+    assert first["v20_regime"]["selected"]=="REGIME"
+    changed=[]
+    for i,(r,pred) in enumerate(pairs):
+        changed.append((dict(r,actual=49.,outcome=0) if i>=144 else r,pred))
+    second=score_group(changed)
+    a,b=first["v20_regime"],second["v20_regime"]
+    assert a["fit"]==b["fit"]
+    assert a["selected"]==b["selected"]
+    assert a["validation_regime"]==b["validation_regime"]
+    assert a["selected_final"]["brier"]!=b["selected_final"]["brier"]
+    assert a["eligible_for_live_promotion"] is False
