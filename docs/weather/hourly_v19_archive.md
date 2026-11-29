@@ -963,3 +963,32 @@ formal guarantee of future error rates. Small selection samples,
 historical receipt assumptions, upstream selection overlap and repeated
 test-window examination limit inference. The cache fingerprint and
 live forecast/trading behavior are unchanged.
+
+
+## V52: pooled residual and calibration stack
+
+The existing --model-lab command additionally compares V52A and V52.
+A V43A raw Fahrenheit residual model is fitted only on the existing
+protected donor pool. On the first 60% of distinct validation target
+timestamps (with labels available before the first later decision),
+V52A chooses a single pooled blend weight from zero, .25 and .5 for
+the raw residual model, using V30 for the remaining weight. At least
+48 supported city-hours are required. A nonzero blend must improve
+settlement-balanced Brier by .001, improve log loss and not decrease
+settlement-balanced directional accuracy relative to V30. Missing
+residual features fall back to V30 before calibration.
+
+The remaining validation timestamps fit the unchanged V50 calibration
+routine on the selected blended probabilities. The blend weight and
+calibration parameters are frozen before test forecasts. The report
+includes both the uncalibrated blend (V52A) and the calibrated stack
+(V52), with all planned forecast pairs and the original earliest
+90% qualification comparison. If evidence is sparse, the individual
+stages retain their identity transformations.
+
+Upstream V30 selection still uses the original full validation interval;
+the split is not an independent upstream validation dataset. The same
+historical test windows have been examined many times. Results are
+exploratory and cannot establish prospective accuracy or profitability.
+No upstream score-cache fingerprints or live model/order behavior
+change. No additional data collection or dependencies are required.
