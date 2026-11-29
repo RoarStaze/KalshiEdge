@@ -129,3 +129,23 @@ dates, cities and horizons load the saved rows directly and make no network
 requests. Delete the specific feature-cache file only when deliberately
 rebuilding the historical cohort. This is research on previously explored
 dates, not independent validation or a production model update.
+
+
+### V23 fast-cache recovery
+
+An earlier successful replay's `v*-historical*.json` report in the weather
+data directory may identify a compatible cached ASOS response. Fast mode
+first tries the original exact request key, then checks previous source
+manifests for a station superset with identical non-station query
+parameters and a matching SHA-256 of the original response. Extra stations
+are excluded after validating the original response's station identities.
+No additional ASOS download is triggered. Keep the earlier reports and
+station cache together.
+
+The first feature-cache build now saves each successfully reconstructed
+city baseline separately under `fast_baseline_v23`. If the bounded
+metadata retrieval cannot finish every city, the report exposes the
+underlying error and marks the run `FAST_REPLAY_INCOMPLETE`. Partial
+results are not comparable to the complete earlier benchmark. Retry the
+same command to reuse completed cities; the original metadata request
+budget and bulk-download restrictions are maintained.
