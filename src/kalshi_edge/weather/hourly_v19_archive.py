@@ -26,6 +26,7 @@ from .hourly_v26_pooled import training_pool, fit_pooled, forecast_pooled, featu
 from .hourly_v27_nonlinear import fit_nonlinear, forecast_nonlinear, balanced_metrics
 from .hourly_v28_direct import fit_direct, forecast_direct, features as direct_features
 from .hourly_v29_walkforward import walkforward, VERSIONS
+from .hourly_v30_coverage import choose_blend
 from .hourly_v23_fast import (observed_delta, fit_fast, forecast_fast,
     coverage as fast_coverage, write_pairs, read_pairs, canonical as fast_canonical)
 from .hourly_v22_nwp import FieldArchive, nwp_delta, fit_nwp, forecast_nwp, family_delta
@@ -370,8 +371,20 @@ def score_group(pairs, *, pool=None, city=None, lead=None, boundaries=None, audi
                     for (r,p),old,new in zip(final,selected27,chosen28)],
                 "eligible_for_live_promotion":False,"real_orders_enabled":False}
             if audit:
+                def base28(r,p):
+                    return candidate28(r,p) if accept28 else base27(r,p)
+                def blend30(r,p):
+                    baseline=base24(r,p)
+                    return dict(baseline,p=.5*baseline["p"]+.5*base28(r,p)["p"])
+                val30=scores([blend30(r,p) for r,p in validation])
+                use30=choose_blend(val_base24,val30)
+                result["v30_validation_policy"]={
+                    "selected":"V24_V28_EQUAL_BLEND" if use30 else "V24",
+                    "validation_v24":val_base24,"validation_blend":val30,
+                    "eligible_for_live_promotion":False}
                 result["walkforward_rows"]=[
                     dict(city=city,lead_minutes=lead,target_utc=r["target_utc"],outcome=r["outcome"],
+                         v30_probability=(blend30(r,p)["p"] if use30 else base24(r,p)["p"]),
                          probabilities={"V14":r["p"],"V19":mixture(r,p,selected)["p"],
                             "V20":v20_forecast(r,p)["p"],"V21":base21(r,p)["p"],
                             "V23":base23(r,p)["p"],"V24":base24(r,p)["p"],
@@ -481,7 +494,7 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
             row for g in report["groups"] for row in
             g.get("v28_direct",{}).get("paired_settlement_rows",[])])
         if walkforward_audit:
-            report["v29_walkforward"]=walkforward(payload["groups"],score_group)
+            report["v29_walkforward"]=walkforward(payload["groups"],score_group,full_coverage=True)
         report["pair_cache"]="HIT"
         report["matched_hours"]=sum(g["matched_hours"] for g in report["groups"])
         report["status"]=("RESEARCH_SCORED" if any(g["status"]=="RESEARCH_SCORED" for g in report["groups"])
@@ -903,6 +916,22 @@ def main():
                           f'{v["balanced_accuracy"]:>12.4f}  {v["balanced_brier"]:>14.4f}  {v["balanced_log_loss"]:>16.4f}')
             else:
                 print("V29: INSUFFICIENT_EVIDENCE")
+            full=wf["coverage_complete"]
+            fm=full["metrics"]
+            print("V30 coverage-complete chronological comparison")
+            for i,fold in enumerate(wf["folds"],1):
+                extra=fold["coverage_complete"]
+                print(f'V30 fold {i}: {extra["fallback_pairs"]} restored pairs; sparse policy {extra["sparse_selected"]}')
+            print(f'V30 coverage: {full["scored_pairs"]}/{full["planned_pairs"]} planned pairs; '
+                  f'{fm["unique_city_hours"]} unique city-hours; {full["fallback_pairs"]} restored pairs')
+            if fm["models"]:
+                print("Model     Accuracy  Brier     Balanced Acc  Balanced Brier  Balanced LogLoss")
+                for version in (*VERSIONS,"V30"):
+                    v=fm["models"][version]
+                    print(f'{version:<9} {v["accuracy"]:>8.4f}  {v["brier"]:>8.4f}  '
+                          f'{v["balanced_accuracy"]:>12.4f}  {v["balanced_brier"]:>14.4f}  {v["balanced_log_loss"]:>16.4f}')
+            else:
+                print("V30: INSUFFICIENT_EVIDENCE")
         print("Feature cache:",result["pair_cache"])
         if result["status"]=="FAST_REPLAY_INCOMPLETE":
             print("Incomplete source coverage; do not compare partial totals with V21.")
