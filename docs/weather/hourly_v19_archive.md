@@ -426,3 +426,52 @@ The command is diagnostic only. Its 90% qualification flag is descriptive,
 not a validated live threshold or order instruction. It does not alter
 the application, save a new journal, or enable trading. No bulk
 downloads or new training-data collection are initiated.
+
+
+## V35: offline pretrained V14 baseline pack
+
+The V34 diagnostic requires 72 contiguous locally received training
+hours when it has no pretrained V14 model. V35 adds a separate offline
+export that uses the already downloaded V14 index windows and the
+station calibration response, bound to V33's exact source cache SHA-256.
+Window bodies must pass their original manifest digests and calibration
+identity checks. The original feature cache and V33 artifact are not
+modified.
+
+```powershell
+& .\.venv\Scripts\python.exe -m kalshi_edge.weather.hourly_v35_archive_baseline `
+  --days 90 --end-utc 2026-11-28T02:00:00Z
+& .\.venv\Scripts\python.exe -m kalshi_edge.weather.hourly_v34_live_bridge
+```
+
+The exporter reads up to 11 days of existing cached index history,
+reconstructs V14's index cases, then fits per city, exact configuration
+and nominal horizon using at least 72 eligible labels within the last
+eight days. It prefers the newest sufficiently long contiguous segment.
+If that is unavailable, a gapped sample of at least 72 cases is allowed
+for **research only** and labeled GAPPED_ARCHIVE. These fits can use the
+previous historical test period, so no historical performance claim
+transfers to the refitted baseline. Future or late labels relative to
+the archive cutoff are excluded. Original archive receipts are assumed,
+not recovered. A checksum-protected pack is saved only if at least one
+model was fitted. Missing windows or calibrations are reported per city;
+nothing is downloaded. The default index cache directory is
+data/weather/historical_archive_cache_v14; override with
+--index-cache-dir if the original cache was elsewhere.
+
+The V34 diagnostic now automatically loads data/weather/v35-archive-baseline.json
+when available (override --baseline-pack). It accepts a matching exact
+city/config/horizon entry for up to eight days after the archive cutoff;
+otherwise it retains the strict local history requirement. Current
+index and trend features still require actual local receipt evidence.
+For a missing live prior-day analogue only, it may consult the separate
+three-day archived analogue points, never replacing local records or
+using archive points as the current index. The output identifies the
+baseline and analogue sources. Missing V30 horizon policies receive an
+explicit V14-only fallback; no neighboring model is silently borrowed.
+
+This addresses a baseline training dependency, not all possible live
+input gaps. Fresh live slopes, current configuration, market metadata,
+LAMP anchor fields and ASOS observations may still be unavailable.
+V33's historical parity does not establish parity for these refitted
+baselines. The dashboard and trading behavior remain unchanged.
