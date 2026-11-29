@@ -69,12 +69,12 @@ def features(city, lead, row, pred):
             *(float(lead==l) for l in LEADS))
 
 
-def fit_pooled(pool, cutoff):
+def fit_pooled(pool, cutoff, *, feature_fn=features):
     samples = []
     for city,lead,row,pred in pool:
         if stamp(row['checked_at']) > cutoff:
             continue
-        x = features(city,lead,row,pred)
+        x = feature_fn(city,lead,row,pred)
         if x is None or not finite(row.get('actual'),-129,159):
             continue
         event = (city,stamp(row['target_utc']))
@@ -98,10 +98,10 @@ def fit_pooled(pool, cutoff):
     return dict(result,status='FITTED',coefficients=beta.tolist(),sigma_scale=scale)
 
 
-def forecast_pooled(city,lead,row,pred,base,fit):
+def forecast_pooled(city,lead,row,pred,base,fit, *, feature_fn=features):
     if fit.get('status')!='FITTED':
         return dict(base)
-    x=features(city,lead,row,pred)
+    x=feature_fn(city,lead,row,pred)
     if x is None or not finite(row.get('strike'),-129,159):
         return dict(base)
     beta=fit['coefficients']
