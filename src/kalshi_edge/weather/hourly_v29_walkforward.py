@@ -59,7 +59,7 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
             seen.add(key);tagged.append((city,lead,r,p))
     times=sorted({stamp(r['target_utc']) for _,_,r,_ in tagged})
     decision_times={(city,lead,stamp(r['target_utc'])):r['asof'] for city,lead,r,p in tagged}
-    folds=[];all_rows=[];planned=0;complete=[];analogue_rows=[];boosted_rows=[];lab_rows=[];temporal_rows=[]
+    folds=[];all_rows=[];planned=0;complete=[];analogue_rows=[];boosted_rows=[];lab_rows=[];temporal_rows=[];pooled_temporal_rows=[]
     if len(times)>=20:
         for fold_number,(v,s,e) in enumerate(WINDOWS,1):
             started=time.perf_counter()
@@ -106,6 +106,11 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
                     candidate,details=evaluate_temporal(groups,sc,analogue_validation,filled)
                     folds[-1]['v44_temporal']=dict(details,metrics=summarize(candidate,(*VERSIONS,'V30',*TEMPORAL_MODELS,'V44')))
                     temporal_rows.extend(candidate)
+                    progress(f'Fold {fold_number}: V45 pooled recent-error lab')
+                    from .hourly_v45_pooled_temporal import evaluate_pooled, MODELS as POOLED_TEMPORAL_MODELS
+                    candidate,details=evaluate_pooled(groups,sc,analogue_validation,filled)
+                    folds[-1]['v45_pooled_temporal']=dict(details,metrics=summarize(candidate,(*VERSIONS,'V30',*POOLED_TEMPORAL_MODELS,'V45')))
+                    pooled_temporal_rows.extend(candidate)
                 if selective:
                     from .hourly_v42_selective import select_policy, evaluate
                     selection=select_policy(analogue_validation,sc)
@@ -187,5 +192,15 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
             single_decision=decision_audit([
                 dict(r,asof=decision_times[(r['city'],r['lead_minutes'],stamp(r['target_utc']))])
                 for r in temporal_rows],models=('V24','V30',*TEMPORAL_MODELS,'V44')),
+            eligible_for_live_promotion=False,real_orders_enabled=False)
+    if lab:
+        from .hourly_v45_pooled_temporal import MODELS as POOLED_TEMPORAL_MODELS
+        if len(pooled_temporal_rows)!=planned:raise ValueError('POOLED_TEMPORAL_INCOMPLETE_COHORT')
+        report['v45_pooled_temporal']=dict(metrics=summarize(pooled_temporal_rows,(*VERSIONS,'V30',*POOLED_TEMPORAL_MODELS,'V45')),
+            selected_groups=sum(f['v45_pooled_temporal']['selected_groups'] for f in folds),
+            applied_pairs={v:sum(f['v45_pooled_temporal']['applied_pairs'][v] for f in folds) for v in (*POOLED_TEMPORAL_MODELS,'V45')},
+            single_decision=decision_audit([
+                dict(r,asof=decision_times[(r['city'],r['lead_minutes'],stamp(r['target_utc']))])
+                for r in pooled_temporal_rows],models=('V24','V30',*POOLED_TEMPORAL_MODELS,'V45')),
             eligible_for_live_promotion=False,real_orders_enabled=False)
     return report
