@@ -904,3 +904,31 @@ interval for prospective improvement, a promotion gate, or a trading
 decision. Do not tune specifically to the identified historical mistakes.
 No model, upstream score-cache fingerprint, data collection or order
 behavior changes.
+
+
+## V50: validation-fitted probability calibration
+
+The existing --model-lab command also evaluates V50A (pooled
+calibration) and V50 (short/long horizon calibration shrunk toward
+the pooled fit). A fixed 45-candidate grid of logit slopes, offsets
+and symmetric probability floors is scored on the earlier V30
+validation forecasts with labels known by the selection cutoff.
+Each city-hour receives total weight one. The grid includes the
+identity transformation; that transformation preserves exact
+incumbent probabilities. A fit requires 48 distinct city-hours.
+The objective is log loss plus a quadratic parameter penalty
+(8 pooled, 24 horizon-band), subject to improved Brier score and
+nondecreased directional accuracy relative to the prior. The
+horizon bands are 5/15 and 30/45/60 minutes. Sparse bands retain
+the pooled fit. Parameters are frozen before test predictions.
+
+This calibrator is fitted using the same earlier validation rows
+used for upstream model selection, not a separately reserved
+calibration dataset. The validation scores are therefore not
+independent evidence. The complete subsequent chronological test
+cohort is scored unchanged, including sparse incumbent fallbacks.
+The original 90% earliest-qualification audit reports accuracy and
+coverage, so a reduction in errors caused by abstaining is visible.
+The calibration is general rather than tuned to particular Miami
+errors. Repeated historical tests remain exploratory. No upstream
+score-cache fingerprint, live prediction or order behavior changes.
