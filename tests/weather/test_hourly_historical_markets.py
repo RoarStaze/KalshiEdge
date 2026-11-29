@@ -203,3 +203,33 @@ def test_replay_reports_explicit_insufficient_market_coverage_not_invented_metri
     assert result["v17_selective_calibration"]["mode"] == (
         "WEATHEREDGE_V17_SELECTIVE_SEALED_FINAL_MARKET_BACKTEST")
     assert result["v17_selective_calibration"]["real_orders_enabled"] is False
+    v18=result["v18_retrospective_ensemble"]
+    assert v18["original_publication_times_verified"] is False
+    assert v18["eligible_for_live_promotion"] is False
+    assert v18["groups"][0]["hours"]==1
+    assert v18["groups"][0]["status"]=="INSUFFICIENT_EVIDENCE"
+
+
+def test_v18_archive_rows_use_only_held_out_forecasts_and_settled_contracts():
+    cases=archive_index_cases(_fixture_points(days=12),
+                              START+timedelta(days=12),lead_minutes=30)
+    markets=[contract(target=datetime.fromisoformat(r["target_utc"]),
+                      threshold=60.,yes=r["observed_index_f"]>=60.)
+             for r in cases]
+    labeled,_=match_historical_markets(cases,markets,"chicago")
+    ensemble=[]
+    result=compare_archived_models(labeled,challenger="v14",
+                                  oof_ensemble_rows=ensemble)
+    assert len(ensemble)==result["candidate"]["market_hours"]>0
+    by_target={r["target_utc"]:r for r in labeled}
+    for r in ensemble:
+        original=by_target[r["target_utc"]]
+        assert r["current"]==original["current_index_f"]
+        assert r["actual"]==original["observed_index_f"]
+        assert r["checked_at"]==max(
+            datetime.fromisoformat(original["label_received_at"]),
+            datetime.fromisoformat(original["market_settlement_ts"])).isoformat()
+        assert r["source_config_version"]==original["source_config_version"]
+        assert r["physical"] is None
+    assert min(r["target_utc"] for r in ensemble)==result["folds"][0]["start_target_utc"]
+
