@@ -20,7 +20,8 @@ from .hourly_physics import API, parse_calibrations, select_calibration
 from .hourly_ensemble_challenger import scores
 from .hourly_v20_regime import fit_weights, weight_for
 from .hourly_v21_tendency import tendency, tendency_forecast, fit_tendency
-from .hourly_v24_residual import fit_residual, forecast_residual, features as residual_features
+from .hourly_v24_residual import fit_residual, forecast_residual, predict_residual, features as residual_features
+from .hourly_v25_distribution import fit_distribution, calibrated_forecast
 from .hourly_v23_fast import (observed_delta, fit_fast, forecast_fast,
     coverage as fast_coverage, write_pairs, read_pairs, canonical as fast_canonical)
 from .hourly_v22_nwp import FieldArchive, nwp_delta, fit_nwp, forecast_nwp, family_delta
@@ -259,6 +260,26 @@ def score_group(pairs):
             "validation_v23":val_base23,"validation_residual":val24,
             "raw_final":raw24,"selected_final":raw24 if accepted24 else result["v23_fast"]["selected_final"],
             "validation_available":covered24(validation),"final_available":covered24(final),
+            "eligible_for_live_promotion":False,"real_orders_enabled":False}
+        # Probability calibration uses only earlier out-of-fit temperature
+        # residuals from the training partition, never validation/final labels.
+        fit25=fit_distribution(train,fit_residual,predict_residual)
+        def base24(r,p):
+            base=base23(r,p)
+            return forecast_residual(r,p,base,fit24) if accepted24 else base
+        def score25(data):
+            return scores([calibrated_forecast(r,predict_residual(r,p,fit24),base24(r,p),fit25)
+                           for r,p in data])
+        val_base24=val24 if accepted24 else val_base23
+        val25=score25(validation)
+        accept25=(fit25["status"]=="FITTED" and covered24(validation)>=24 and
+            val25["brier"]<val_base24["brier"] and val25["log_loss"]<val_base24["log_loss"]
+            and val25["accuracy"]>=val_base24["accuracy"])
+        raw25=score25(final)
+        result["v25_distribution"]={
+            "fit":fit25,"selected":"EMPIRICAL_ERRORS" if accept25 else "V24",
+            "validation_v24":val_base24,"validation_distribution":val25,
+            "raw_final":raw25,"selected_final":raw25 if accept25 else result["v24_residual"]["selected_final"],
             "eligible_for_live_promotion":False,"real_orders_enabled":False}
     if any("v22_deltas" in p for _,p in pairs):
         fit22=fit_nwp(triples(train))
@@ -672,6 +693,24 @@ def main():
                   f"Brier {bo/n24:.6f} -> {bn/n24:.6f}")
         else:
             print("V24: INSUFFICIENT_EVIDENCE")
+        print("V25 offline walk-forward error distribution research")
+        print("City          Lead Final Errors  V24 Brier  V25 Brier  V24 Acc  V25 Acc  Selected")
+        n25=0; ao=an=bo=bn=0.
+        for g in result["groups"]:
+            v=g.get("v25_distribution")
+            if not v:
+                continue
+            old=g["v24_residual"]["selected_final"];new=v["selected_final"];n=old["hours"]
+            n25+=n;ao+=n*old["accuracy"];an+=n*new["accuracy"]
+            bo+=n*old["brier"];bn+=n*new["brier"]
+            print(f'{g["city"]:<13} {g["lead_minutes"]:>3}m {n:>5} {v["fit"]["n"]:>6}'
+                  f' {old["brier"]:>10.4f} {new["brier"]:>10.4f}'
+                  f' {old["accuracy"]:>8.4f} {new["accuracy"]:>8.4f}  {v["selected"]}')
+        if n25:
+            print(f"V25 paired final total: {n25}; accuracy {ao/n25:.6f} -> {an/n25:.6f}; "
+                  f"Brier {bo/n25:.6f} -> {bn/n25:.6f}")
+        else:
+            print("V25: INSUFFICIENT_EVIDENCE")
         print("Feature cache:",result["pair_cache"])
         if result["status"]=="FAST_REPLAY_INCOMPLETE":
             print("Incomplete source coverage; do not compare partial totals with V21.")
