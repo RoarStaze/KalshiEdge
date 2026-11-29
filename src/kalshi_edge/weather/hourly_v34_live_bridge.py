@@ -157,20 +157,37 @@ def shadow_city(conn,city,asof,artifact,*,pack=None):
 
 def main():
     from .hourly_v33_shadow_policy import load_policy
+    from .hourly_v35_archive_baseline import load_pack
+    from .hourly_v37_refresh import CITIES,index_status,refresh_index
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--db',type=Path,default=Path('data/weather/weatheredge.sqlite3'))
     p.add_argument('--policy',type=Path,default=Path('data/weather/v33-shadow-policy.json'))
     p.add_argument('--baseline-pack',type=Path,default=Path('data/weather/v35-archive-baseline.json'))
-    a=p.parse_args();artifact=load_policy(a.policy);asof=datetime.now(timezone.utc)
-    from .hourly_v35_archive_baseline import load_pack
+    p.add_argument('--refresh',action='store_true',
+                   help='Fetch one fresh official live index and market listing batch before read-only inference')
+    a=p.parse_args()
+    artifact=load_policy(a.policy)
     pack=load_pack(a.baseline_pack,artifact) if a.baseline_pack.is_file() else None
+    refresh=None
+    if a.refresh:
+        import asyncio
+        refresh=asyncio.run(refresh_index(a.db))
+    asof=datetime.now(timezone.utc)
+    inputs={city:index_status(a.db,city,asof) for city in CITIES}
     rows=[]
-    with closing(sqlite3.connect(a.db.resolve().as_uri()+'?mode=ro',uri=True,timeout=3)) as conn:
-        conn.execute('PRAGMA query_only=ON')
-        for city in ('chicago','nyc','la-coastal','miami'):
-            try:rows.append(shadow_city(conn,city,asof,artifact,pack=pack))
-            except (ValueError,KeyError,TypeError,OverflowError,sqlite3.Error,AttributeError) as exc:rows.append(dict(city=city,status='UNAVAILABLE',reason=str(exc)[:200]))
-    print(json.dumps(dict(mode='V36_READ_ONLY_SHADOW_DIAGNOSTIC',archive_baseline_loaded=pack is not None,asof=asof.isoformat(),forecasts=rows,live_ready=False,real_orders_enabled=False),indent=2,allow_nan=False))
+    try:
+        with closing(sqlite3.connect(a.db.resolve().as_uri()+'?mode=ro',uri=True,timeout=3)) as conn:
+            conn.execute('PRAGMA query_only=ON')
+            for city in CITIES:
+                try:
+                    rows.append(shadow_city(conn,city,asof,artifact,pack=pack))
+                except (ValueError,KeyError,TypeError,OverflowError,sqlite3.Error,AttributeError) as exc:
+                    rows.append(dict(city=city,status='UNAVAILABLE',reason=str(exc)[:200]))
+    except (sqlite3.Error,OSError) as exc:
+        rows=[dict(city=city,status='UNAVAILABLE',reason='INDEX_DATABASE_UNAVAILABLE: '+str(exc)[:160]) for city in CITIES]
+    print(json.dumps(dict(mode='V37_SHADOW_DIAGNOSTIC',archive_baseline_loaded=pack is not None,
+        database=str(a.db.resolve()),refresh_requested=a.refresh,refresh=refresh,index_inputs=inputs,
+        asof=asof.isoformat(),forecasts=rows,live_ready=False,real_orders_enabled=False),indent=2,allow_nan=False))
 
 
 if __name__=='__main__':
