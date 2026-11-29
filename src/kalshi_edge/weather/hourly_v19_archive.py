@@ -24,6 +24,7 @@ from .hourly_v24_residual import fit_residual, forecast_residual, predict_residu
 from .hourly_v25_distribution import fit_distribution, calibrated_forecast
 from .hourly_v26_pooled import training_pool, fit_pooled, forecast_pooled, features as pooled_features
 from .hourly_v27_nonlinear import fit_nonlinear, forecast_nonlinear, balanced_metrics
+from .hourly_v28_direct import fit_direct, forecast_direct, features as direct_features
 from .hourly_v23_fast import (observed_delta, fit_fast, forecast_fast,
     coverage as fast_coverage, write_pairs, read_pairs, canonical as fast_canonical)
 from .hourly_v22_nwp import FieldArchive, nwp_delta, fit_nwp, forecast_nwp, family_delta
@@ -330,6 +331,30 @@ def score_group(pairs, *, pool=None, city=None, lead=None):
                     old_p=old["p"],new_p=new["p"])
                     for (r,p),old,new in zip(final,old27,selected27)],
                 "eligible_for_live_promotion":False,"real_orders_enabled":False}
+            # Direct contract probability model, fitted on protected donor
+            # labels at the original cutoff. No temperature-distribution fit.
+            fit28=fit_direct(pool,utc(pairs[i][0]["asof"]))
+            def base27(r,p):
+                return candidate27(r,p) if accept27 else base26(r,p)
+            def candidate28(r,p):
+                return forecast_direct(city,lead,r,p,base27(r,p),fit28)
+            val_base27=val27 if accept27 else val_base26
+            val28=scores([candidate28(r,p) for r,p in validation])
+            covered28=sum(direct_features(city,lead,r,p) is not None for r,p in validation)
+            accept28=(fit28["status"]=="FITTED" and covered28>=24 and
+                val28["brier"]<val_base27["brier"] and val28["log_loss"]<val_base27["log_loss"]
+                and val28["accuracy"]>=val_base27["accuracy"])
+            raw28=[candidate28(r,p) for r,p in final]
+            chosen28=raw28 if accept28 else selected27
+            result["v28_direct"]={
+                "fit":fit28,"selected":"DIRECT_LOGISTIC" if accept28 else "V27",
+                "validation_v27":val_base27,"validation_direct":val28,
+                "raw_final":scores(raw28),"selected_final":scores(chosen28),
+                "paired_settlement_rows":[dict(city=city,lead_minutes=lead,
+                    target_utc=r["target_utc"],outcome=r["outcome"],
+                    old_p=old["p"],new_p=new["p"])
+                    for (r,p),old,new in zip(final,selected27,chosen28)],
+                "eligible_for_live_promotion":False,"real_orders_enabled":False}
     if any("v22_deltas" in p for _,p in pairs):
         fit22=fit_nwp(triples(train))
         def covered(data):
@@ -428,6 +453,9 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
         report["v27_settlement_balanced"]=balanced_metrics([
             row for g in report["groups"] for row in
             g.get("v27_nonlinear",{}).get("paired_settlement_rows",[])])
+        report["v28_settlement_balanced"]=balanced_metrics([
+            row for g in report["groups"] for row in
+            g.get("v28_direct",{}).get("paired_settlement_rows",[])])
         report["pair_cache"]="HIT"
         report["matched_hours"]=sum(g["matched_hours"] for g in report["groups"])
         report["status"]=("RESEARCH_SCORED" if any(g["status"]=="RESEARCH_SCORED" for g in report["groups"])
@@ -804,6 +832,29 @@ def main():
         audit=result.get("v27_settlement_balanced",{})
         if audit.get("status")=="RESEARCH_SCORED":
             print(f'V27 settlement-balanced: {audit["unique_settlements"]} city-hours; '
+                  f'accuracy {audit["old"]["accuracy"]:.6f} -> {audit["new"]["accuracy"]:.6f}; '
+                  f'Brier {audit["old"]["brier"]:.6f} -> {audit["new"]["brier"]:.6f}')
+        print("V28 offline direct contract probability research")
+        print("City          Lead Final  V27 Brier  V28 Brier  V27 Acc  V28 Acc  Selected")
+        n28=0; ao=an=bo=bn=0.
+        for g in result["groups"]:
+            v=g.get("v28_direct")
+            if not v:
+                continue
+            old=g["v27_nonlinear"]["selected_final"];new=v["selected_final"];n=old["hours"]
+            n28+=n;ao+=n*old["accuracy"];an+=n*new["accuracy"]
+            bo+=n*old["brier"];bn+=n*new["brier"]
+            print(f'{g["city"]:<13} {g["lead_minutes"]:>3}m {n:>5}'
+                  f' {old["brier"]:>10.4f} {new["brier"]:>10.4f}'
+                  f' {old["accuracy"]:>8.4f} {new["accuracy"]:>8.4f}  {v["selected"]}')
+        if n28:
+            print(f"V28 paired final total: {n28}; accuracy {ao/n28:.6f} -> {an/n28:.6f}; "
+                  f"Brier {bo/n28:.6f} -> {bn/n28:.6f}")
+        else:
+            print("V28: INSUFFICIENT_EVIDENCE_OR_FEATURE_CACHE_NOT_LOADED")
+        audit=result.get("v28_settlement_balanced",{})
+        if audit.get("status")=="RESEARCH_SCORED":
+            print(f'V28 settlement-balanced: {audit["unique_settlements"]} city-hours; '
                   f'accuracy {audit["old"]["accuracy"]:.6f} -> {audit["new"]["accuracy"]:.6f}; '
                   f'Brier {audit["old"]["brier"]:.6f} -> {audit["new"]["brier"]:.6f}')
         print("Feature cache:",result["pair_cache"])
