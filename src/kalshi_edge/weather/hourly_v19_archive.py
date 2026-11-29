@@ -1,0 +1,308 @@
+"""Historical V19 LAMP + ASOS replay, separate from prospective evidence."""
+from __future__ import annotations
+
+import argparse
+import bisect
+import csv
+import hashlib
+import io
+import json
+import math
+import time
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import httpx
+
+from .hourly_v19 import config_members, station_prediction, utc
+from .hourly_physics import API, parse_calibrations, select_calibration
+from .hourly_ensemble_challenger import scores
+from .hourly import CITIES
+from .hourly_historical_backtest import LEAD_MINUTES
+from .hourly_historical_markets import run_market_backtest
+
+IEM="https://mesonet.agron.iastate.edu/cgi-bin/request"
+MOS_DELAY=timedelta(minutes=90)
+ASOS_DELAY=timedelta(minutes=10)
+MAX_BYTES=40_000_000
+UTC=timezone.utc
+
+
+def archive_time(s):
+    # Both IEM CSV endpoints document UTC for the requested fields.
+    d=datetime.fromisoformat(s.replace("Z","+00:00"))
+    return d.replace(tzinfo=UTC) if d.utcoffset() is None else d.astimezone(UTC)
+
+
+def temperature(s):
+    try:
+        x=float(s)
+        return x if math.isfinite(x) and -129<=x<=140 else None
+    except (ValueError,TypeError):
+        return None
+
+
+def parse_mos(raw, station):
+    reader=csv.DictReader(io.StringIO(raw.lstrip("\ufeff")))
+    if not {"station","model","runtime","ftime","tmp"}<=set(reader.fieldnames or []):
+        raise ValueError("IEM_MOS_SCHEMA")
+    by_target=defaultdict(dict)
+    conflicts=set()
+    for r in reader:
+        if r["station"]!=station or r["model"]!="LAV":
+            raise ValueError("IEM_MOS_IDENTITY")
+        x=temperature(r["tmp"])
+        if x is None:
+            continue
+        run,target=archive_time(r["runtime"]),archive_time(r["ftime"])
+        if not run<target<=run+timedelta(hours=40) or target.minute or target.second or target.microsecond:
+            continue
+        old=by_target[target].get(run)
+        if old is not None and old!=x:
+            conflicts.add((target,run))
+        by_target[target][run]=x
+    for target,run in conflicts:
+        by_target[target].pop(run,None)
+    return dict(by_target)
+
+
+def parse_asos(raw, stations):
+    reader=csv.DictReader(io.StringIO(raw.lstrip("\ufeff")))
+    if not {"station","valid","tmpf"}<=set(reader.fieldnames or []):
+        raise ValueError("IEM_ASOS_SCHEMA")
+    observed=defaultdict(dict)
+    conflicts=set()
+    for r in reader:
+        sid=r["station"]
+        if len(sid)==3:
+            sid="K"+sid
+        if sid not in stations:
+            raise ValueError("IEM_ASOS_IDENTITY")
+        x=temperature(r["tmpf"])
+        if x is None:
+            continue
+        event=archive_time(r["valid"])
+        if event in observed[sid] and observed[sid][event]!=x:
+            conflicts.add((sid,event))
+        observed[sid][event]=x
+    for sid,event in conflicts:
+        observed[sid].pop(event,None)
+    return {sid:sorted(v.items()) for sid,v in observed.items()}
+
+
+def make_evidence(row,timeline,mos,obs,*,mos_delay=MOS_DELAY,asos_delay=ASOS_DELAY):
+    asof,target=utc(row["asof"]),utc(row["target_utc"])
+    cfg=select_calibration(timeline,target,asof)
+    if cfg is None or cfg["version"]!=row["source_config_version"]:
+        raise ValueError("NO_MATCHING_HISTORICAL_CONFIGURATION")
+    members,_,_=config_members(cfg)
+    available=[mos.get(s[:-2],{}).get(target,{}) for s in members]
+    common=set.intersection(*(set(x) for x in available))
+    valid=[run for run in common if run+mos_delay<=asof and asof-run<=timedelta(hours=6)
+           and asof-(run+mos_delay)<=timedelta(hours=3)]
+    if not valid:
+        raise ValueError("NO_COMPLETE_LAMP_CYCLE")
+    run=max(valid)
+    kelvin={s:(mos[s[:-2]][target][run]-32.)/1.8+273.15 for s in members}
+    observations={}
+    for s in members:
+        history=obs.get(s[:-2],[])
+        end=bisect.bisect_right(history,(asof-asos_delay,math.inf))
+        start=bisect.bisect_left(history,(asof-timedelta(hours=3,minutes=30),-math.inf))
+        observations[s]=[dict(event=t.isoformat(),received=(t+asos_delay).isoformat(),temp_f=v)
+                         for t,v in history[start:end]]
+    return dict(config=cfg,fields={"LAMP":dict(run=run.isoformat(),
+        received=(run+mos_delay).isoformat(),kelvin=kelvin)},observations=observations,
+        asof=row["asof"],target=row["target_utc"],current_index_f=row["current"],
+        incumbent_sigma_f=row["sigma"])
+
+
+def probability(mean,sigma,strike):
+    return .5*math.erfc((strike-mean)/(math.sqrt(2)*sigma))
+
+
+def mixture(row,pred,w):
+    mu=(1-w)*row["mean"]+w*pred["mean_f"]
+    variance=(1-w)*(row["sigma"]**2+(row["mean"]-mu)**2)+w*(pred["sigma_f"]**2+(pred["mean_f"]-mu)**2)
+    return dict(row,mean=mu,sigma=math.sqrt(variance),
+        p=(1-w)*row["p"]+w*probability(pred["mean_f"],pred["sigma_f"],row["strike"]))
+
+
+def score_group(pairs):
+    pairs=sorted(pairs,key=lambda pair:utc(pair[0]["target_utc"]))
+    result=dict(status="INSUFFICIENT_EVIDENCE",matched_hours=len(pairs),
+                eligible_for_live_promotion=False,real_orders_enabled=False)
+    if not pairs:
+        return result
+    times=[utc(r["target_utc"]) for r,_ in pairs]
+    if len(set(times))!=len(times) or any(not utc(r["asof"])<utc(r["target_utc"])<=utc(r["checked_at"]) or
+        r["outcome"]!=int(r["actual"]>=r["strike"]) for r,_ in pairs):
+        raise ValueError("INVALID_HISTORICAL_PAIR")
+    result["all_matched_descriptive"]={
+        "incumbent":scores([r for r,_ in pairs]),
+        "fixed_v19":scores([mixture(r,p,1.) for r,p in pairs])}
+    n=len(pairs);i=int(.6*n);j=int(.8*n)
+    if i<48 or j-i<24 or n-j<24:
+        return result
+    train=[(r,p) for r,p in pairs[:i] if utc(r["checked_at"])<=utc(pairs[i][0]["asof"])]
+    validation=[(r,p) for r,p in pairs[i:j] if utc(r["checked_at"])<=utc(pairs[j][0]["asof"])]
+    final=pairs[j:]
+    if len(train)<48 or len(validation)<24:
+        return result
+    def metric_set(data,w):
+        return scores([mixture(r,p,w) for r,p in data])
+    # Train a conservative blend weight; validation can only accept or reject it.
+    weights=(0.,.1,.25,.5,.75,1.)
+    fitted=min(weights,key=lambda w:(metric_set(train,w)["brier"],w))
+    v0,v1=metric_set(validation,0.),metric_set(validation,fitted)
+    selected=fitted if v1["brier"]<v0["brier"] and v1["log_loss"]<v0["log_loss"] else 0.
+    old,fixed,blend=(metric_set(final,w) for w in (0.,1.,selected))
+    result.update(status="RESEARCH_SCORED",train_hours=len(train),validation_hours=len(validation),
+        final_start=final[0][0]["target_utc"],fitted_weight=fitted,selected_weight=selected,
+        incumbent=old,fixed_v19=fixed,selected_blend=blend,
+        verdict="BLEND_IMPROVED" if blend["brier"]<old["brier"] and blend["log_loss"]<old["log_loss"]
+            and blend["accuracy"]>=old["accuracy"] else "NO_CLEAR_IMPROVEMENT",
+        final_configuration_counts=dict(Counter(r["source_config_version"] for r,_ in final)))
+    return result
+
+
+class Archive:
+    def __init__(self,client,cache,interval):
+        self.client=client;self.cache=cache;self.interval=max(1.1,interval)
+        self.last=0.;self.sources=[]
+        cache.mkdir(parents=True,exist_ok=True)
+
+    def get(self,url,params):
+        key=hashlib.sha256(json.dumps([url,params],sort_keys=True).encode()).hexdigest()
+        file=self.cache/(key+".raw")
+        if file.is_file():
+            raw=file.read_bytes()
+            cached=True
+        else:
+            time.sleep(max(0.,self.interval-(time.monotonic()-self.last)))
+            self.last=time.monotonic()
+            response=self.client.get(url,params=params)
+            response.raise_for_status()
+            raw=response.content
+            if not raw or len(raw)>MAX_BYTES:
+                raise ValueError("ARCHIVE_RESPONSE_SIZE")
+            # Cache only successful non-HTML payloads; invalid schema is
+            # rejected below, and the user may clear this research cache.
+            if raw.lstrip().startswith(b"<"):
+                raise ValueError("ARCHIVE_HTML_RESPONSE")
+            temp=file.with_suffix(".tmp");temp.write_bytes(raw);temp.replace(file)
+            cached=False
+        if not raw or len(raw)>MAX_BYTES:
+            raise ValueError("ARCHIVE_RESPONSE_SIZE")
+        self.sources.append(dict(url=url,params=params,sha256=hashlib.sha256(raw).hexdigest(),cached=cached))
+        return raw.decode("utf-8-sig")
+
+
+def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=None):
+    archive=Archive(client,cache_dir/"station",interval)
+    oof={}
+    baseline=run_market_backtest(client,cities=cities,start=start,end=end,leads=leads,
+        challenger="v14",cache_dir=index_cache_dir or cache_dir/"index",request_interval_seconds=interval,
+        archive_ensemble_rows=oof)
+    timelines={};errors={}
+    for city in cities:
+        try:
+            # Fetch current public history (not current weather); effective
+            # and published timestamps are checked per replay cutoff.
+            timelines[city]=parse_calibrations(json.loads(archive.get(
+                f"{API}/live_data/weather/{city}/calibrations",{})),city)
+        except (httpx.HTTPError,ValueError,KeyError,TypeError,OSError) as exc:
+            errors[city]=str(exc)[:200]
+    configs={(city,r["source_config_version"]) for (city,lead),rows in oof.items() for r in rows}
+    stations=sorted({s["station_id"][:-2] for city,tl in timelines.items() for c in tl
+                     if (city,c["version"]) in configs for s in c["stations"]})
+    mos={};obs={}
+    first=start-timedelta(hours=12)
+    if stations:
+        # The IEM bulk MOS API supports one station per request.
+        for station in stations:
+            try:
+                raw=archive.get(IEM+"/mos.py",dict(station=station,model="LAV",
+                    sts=first.isoformat(),ets=end.isoformat(),format="csv"))
+                mos[station]=parse_mos(raw,station)
+            except (httpx.HTTPError,ValueError,KeyError,TypeError,OSError) as exc:
+                errors["LAMP:"+station]=str(exc)[:200]
+        # One batched ASOS request; three-letter US network IDs.
+        try:
+            stop=end.date()+timedelta(days=1)
+            params=[("station",s[1:]) for s in stations]+[
+                ("data","tmpf"),("year1",str(first.year)),("month1",str(first.month)),
+                ("day1",str(first.day)),("year2",str(stop.year)),("month2",str(stop.month)),
+                ("day2",str(stop.day)),("tz","Etc/UTC"),("format","onlycomma"),
+                ("latlon","no"),("elev","no"),("missing","M"),("trace","T"),("direct","no"),
+                ("report_type","1"),("report_type","3"),("report_type","4")]
+            obs=parse_asos(archive.get(IEM+"/asos.py",params),set(stations))
+        except (httpx.HTTPError,ValueError,KeyError,TypeError,OSError) as exc:
+            errors["ASOS"]=str(exc)[:200]
+    report=dict(status="NO_ELIGIBLE_STATION_PAIRS",mode="V19_ARCHIVED_LAMP_ASOS_RESEARCH",
+        original_publication_times_verified=False,real_orders_enabled=False,
+        eligible_for_live_promotion=False,mos_delay_minutes=90,asos_delay_minutes=10,
+        index_delay_assumption=baseline.get("receipt_assumption"),
+        baseline_identity="RECONSTRUCTED_V14",groups=[],source_errors=errors,
+        sources=archive.sources,station_counts={s:dict(lamp_targets=len(mos.get(s,{})),
+                asos_observations=len(obs.get(s,[]))) for s in stations})
+    for city in cities:
+        for lead in leads:
+            rows=oof.get((city,lead),[])
+            pairs=[];reasons=Counter()
+            for row in rows:
+                try:
+                    e=make_evidence(row,timelines.get(city,[]),mos,obs)
+                    p=station_prediction(e)
+                    pairs.append((row,p))
+                except (ValueError,KeyError,TypeError,OverflowError) as exc:
+                    reasons[str(exc)]+=1
+            group=score_group(pairs)
+            report["groups"].append(dict(city=city,lead_minutes=lead,
+                baseline_hours=len(rows),unavailable=dict(reasons),**group))
+    report["matched_hours"]=sum(g["matched_hours"] for g in report["groups"])
+    report["status"]=("RESEARCH_SCORED" if any(g["status"]=="RESEARCH_SCORED" for g in report["groups"])
+        else "DESCRIPTIVE_ONLY" if report["matched_hours"] else "NO_ELIGIBLE_STATION_PAIRS")
+    return report
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--days",type=int,default=90)
+    p.add_argument("--end-utc",required=True)
+    p.add_argument("--city",action="append",choices=tuple(CITIES))
+    p.add_argument("--lead",action="append",type=int,choices=LEAD_MINUTES)
+    p.add_argument("--cache-dir",type=Path,default=Path("data/weather/v19_archive_cache"))
+    p.add_argument("--index-cache-dir",type=Path,default=None)
+    p.add_argument("--request-interval-seconds",type=float,default=2.)
+    p.add_argument("--output",type=Path,default=Path("data/weather/v19-historical.json"))
+    a=p.parse_args()
+    if not 1<=a.days<=90 or a.request_interval_seconds<0:
+        p.error("days must be 1..90; interval must be nonnegative")
+    end=utc(a.end_utc);start=end-timedelta(days=a.days)
+    if end>datetime.now(UTC):
+        p.error("historical end must not be in the future")
+    with httpx.Client(timeout=90,follow_redirects=False,
+                      headers={"User-Agent":"KalshiEdge-V19-Historical-Research/1.0"}) as client:
+        result=run(client,cities=tuple(dict.fromkeys(a.city or CITIES)),
+            start=start,end=end,leads=tuple(dict.fromkeys(a.lead or LEAD_MINUTES)),
+            cache_dir=a.cache_dir,interval=a.request_interval_seconds,index_cache_dir=a.index_cache_dir)
+    a.output.parent.mkdir(parents=True,exist_ok=True)
+    a.output.write_text(json.dumps(result,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+    print("V19 station historical replay | "+result["status"])
+    print("City          Lead   Pairs  Final  V14 Brier  V19 Brier  Blend Brier  V14 Acc  V19 Acc  Blend Acc")
+    for g in result["groups"]:
+        o,v,b=(g.get(k,{}) for k in ("incumbent","fixed_v19","selected_blend"))
+        f=lambda x:f"{x:.4f}" if isinstance(x,(int,float)) else "N/A"
+        print(f'{g["city"]:<13} {g["lead_minutes"]:>3}m {g["matched_hours"]:>6} {o.get("hours",0):>6}'
+              f' {f(o.get("brier")):>10} {f(v.get("brier")):>10} {f(b.get("brier")):>12}'
+              f' {f(o.get("accuracy")):>8} {f(v.get("accuracy")):>8} {f(b.get("accuracy")):>10}')
+    print("Source errors:",json.dumps(result["source_errors"]))
+    print("Matched market/horizon pairs:",result["matched_hours"])
+    print("Historical assumed receipt delays; no live certification. JSON:",a.output)
+    return 0 if result["matched_hours"] else 2
+
+
+if __name__=="__main__":
+    raise SystemExit(main())
