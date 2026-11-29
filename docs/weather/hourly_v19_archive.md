@@ -238,3 +238,23 @@ weight each city/hour equally). Different cities/hours may still be
 correlated; the audit is not a significance test. The same historical
 dates have been examined repeatedly and should not be treated as an
 independent holdout. No live deployment, new downloads or order changes.
+
+
+## V28: offline direct contract probability correction
+
+V28 fits a regularized logistic outcome model with the original V14
+probability logit as a fixed offset, and normalized historical
+temperature movement, physical discrepancy, city, horizon and time
+features. It uses the V26 protected donor pool, settlement-balanced
+training weights, and target-group label availability cutoff. Eight
+bounded Newton iterations with backtracking fit the correction using
+training labels alone. Sparse classes or missing inputs retain V27.
+The probability is mixed with the selected V27 probability at a fixed
+75% challenger weight; temperature mean and sigma are unchanged.
+
+The validation gate requires better Brier score and log loss without
+lower accuracy. Final rows are identical, with pair-weighted and
+city-hour-balanced comparisons reported. This is a probability-only
+research challenger, not a coherent fitted temperature distribution.
+The historical period has been repeatedly examined and is not a new
+independent holdout. No network requests or live predictor changes.
