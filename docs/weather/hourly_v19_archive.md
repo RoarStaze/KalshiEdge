@@ -509,3 +509,32 @@ This does not fetch new index history or synthesize current data.
 The live database may genuinely lack recent readings, usable market
 metadata or same-cycle LAMP fields. The diagnostic still returns an
 explicit reason in such cases. No production model or order changes.
+
+
+## V37: one-shot live index refresh and freshness diagnostics
+
+When all V36 forecasts return STALE_CURRENT_INDEX, run:
+
+```powershell
+& .\.venv\Scripts\python.exe -m kalshi_edge.weather.hourly_v34_live_bridge --refresh
+```
+
+The opt-in flag runs the existing official hourly collector once on the
+selected local database (live index and current market listings), then
+reopens SQLite in read-only/query-only mode for inference at a newly
+sampled UTC cutoff. The collector retains first receipt timestamps and
+existing collection rules. Without the flag the diagnostic remains
+read-only and does not access the network.
+
+The JSON includes the resolved database path, collector result, before
+and after index freshness, event and receipt timestamps and their ages,
+and per-city forecast availability. A recently received old observation
+is not a fresh measurement. No freshness threshold is relaxed and no
+archive temperatures are substituted for current readings. Diagnostic
+freshness does not imply complete slope, LAMP or contract evidence.
+If refresh succeeds but the index remains stale, inspect the actual
+collector response and source observation timestamps before diagnosing
+an upstream outage. Missing/stale input and invalid provenance still
+block inference. No historical download, model retraining, dashboard
+changes or trading is performed. Use the already exported V33 and V35
+artifacts.
