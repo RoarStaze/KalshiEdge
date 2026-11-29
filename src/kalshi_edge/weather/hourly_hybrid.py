@@ -102,15 +102,16 @@ def _crps(mean: float,sigma: float,actual: float) -> float:
                   1./math.sqrt(math.pi))
 
 
-def fit_hybrid(rows: list[dict]) -> dict:
+def fit_hybrid(rows: list[dict], *, use_diurnal: bool = True) -> dict:
     # The first 1–2 days of an eight-day receipt-safe history may not
     # contain a complete prior-day analogue. Exclude only genuinely absent
     # features; a present malformed/nonfinite value must still fail closed.
-    eligible=[r for r in rows if r.get("diurnal_delta_f") is not None]
+    eligible=([r for r in rows if r.get("diurnal_delta_f") is not None]
+              if use_diurnal else [dict(r,diurnal_delta_f=0.) for r in rows])
     if len(eligible)<MIN_TRAIN:
         raise ValueError("INSUFFICIENT_HYBRID_TRAINING")
     samples=[_features(row,training=True) for row in eligible]
-    if sum(abs(x[2])>=.35 for x,_,_ in samples)<24:
+    if use_diurnal and sum(abs(x[2])>=.35 for x,_,_ in samples)<24:
         raise ValueError("INSUFFICIENT_DIURNAL_DIVERSITY")
     beta=list(PRIOR)
     for _ in range(6):

@@ -62,7 +62,8 @@ def admissible_training(rows,asof):
 
 
 def baseline(conn,city,cfg,asof,target,lead,*,pack=None):
-    from .hourly_nowcast import _load_points,_cases_from_points,_select_before,_slopes_from_points,_diurnal_delta
+    from .hourly_nowcast import _load_points,_cases_from_points,_diurnal_delta
+    from .hourly_v36_received_index import received_features
     from .hourly_v14 import fit_v14,predict_v14
     points,error=_load_points(conn,city,asof,cfg)
     if error:raise ValueError(error)
@@ -71,16 +72,12 @@ def baseline(conn,city,cfg,asof,target,lead,*,pack=None):
     if entry is None:
         training=admissible_training(_cases_from_points(points,asof,lead),asof)
         if len(training)<72:raise ValueError('INSUFFICIENT_V14_HISTORY_AND_NO_MATCHING_ARCHIVE_BASELINE')
-        params=fit_v14(training);n=len(training);source='LOCAL_CONTIGUOUS'
+        params=fit_v14(training);n=len(training);source='LOCAL_CONTIGUOUS';use_diurnal=True
     else:
-        params=entry['parameters'];n=entry['train_hours'];source=entry['mode']
+        params=entry['parameters'];n=entry['train_hours'];source=entry['mode'];use_diurnal=entry.get('use_diurnal',True)
     times=[p[0] for p in points]; ms=int(asof.timestamp()*1000)
-    past=_select_before(points,times,ms)
-    slopes=_slopes_from_points(points,asof)
-    if not past or slopes is None:raise ValueError('MISSING_INDEX_SLOPES')
-    event,receipt,current,status=past[0]
-    older=[p for p in past[1:] if 10<=(event-p[0])/60000<=50]
-    if not older:raise ValueError('MISSING_BASELINE_SLOPE')
+    recent=received_features(conn,city,cfg,asof)
+    event,current,status=recent['event_ms'],recent['current'],recent['status']
     hours=(target.timestamp()*1000-event)/3600000
     sigma=.8+.85*math.sqrt(hours)+(.3 if status=='degraded' else 0.)
     diurnal=_diurnal_delta(points,times,ms,int(target.timestamp()*1000))
@@ -89,10 +86,13 @@ def baseline(conn,city,cfg,asof,target,lead,*,pack=None):
         analogue=merge_diurnal(points,archived,asof)
         diurnal=_diurnal_delta(analogue,[p[0] for p in analogue],ms,int(target.timestamp()*1000))
         analogue_source='ARCHIVED_ASSUMED_RECEIPTS'
+    if not use_diurnal:
+        diurnal=0.
+        analogue_source='DISABLED_IN_FITTED_BASELINE'
     if diurnal is None:raise ValueError('MISSING_DIURNAL_FEATURE')
-    row=dict(current_index_f=current,baseline_sigma_f=sigma,fast_slope=slopes[0],slow_slope=slopes[1],hours_ahead=hours,diurnal_delta_f=diurnal)
+    row=dict(current_index_f=current,baseline_sigma_f=sigma,fast_slope=recent['fast_slope'],slow_slope=recent['slow_slope'],hours_ahead=hours,diurnal_delta_f=diurnal)
     mean,sigma=predict_v14(row,params)
-    return dict(current=current,mean=mean,sigma=sigma,asof=asof.isoformat(),target_utc=target.isoformat(),baseline_source=source,analogue_source=analogue_source),datetime.fromtimestamp(event/1000,tz=timezone.utc),n
+    return dict(current=current,mean=mean,sigma=sigma,asof=asof.isoformat(),target_utc=target.isoformat(),baseline_source=source,analogue_source=analogue_source,use_diurnal=use_diurnal,max_receipt_delay_minutes=recent['max_receipt_delay_minutes']),datetime.fromtimestamp(event/1000,tz=timezone.utc),n
 
 
 def station_features(conn,city,cfg,row,anchor):
@@ -137,6 +137,10 @@ def shadow_city(conn,city,asof,artifact,*,pack=None):
     latest=conn.execute('SELECT config_version FROM weather_hourly_index WHERE city=? AND received_at<=? AND event_ms<=? ORDER BY event_ms DESC LIMIT 1',(city,asof.isoformat(),int(asof.timestamp()*1000))).fetchone()
     if not latest:raise ValueError('NO_RECEIVED_INDEX')
     row,anchor,n=baseline(conn,city,latest[0],asof,target,lead,pack=pack)
+    if not row['use_diurnal']:
+        # A reduced feature fit has not been evaluated with the V30 correction.
+        policy=dict(kind='V14',selection_cutoff=artifact['selection_label_cutoff'])
+        policy_source='V14_ONLY_NO_DIURNAL'
     markets=[]
     for ticker,strike,raw in conn.execute('SELECT ticker,threshold_f,metadata FROM weather_hourly_markets WHERE city=? AND event_ticker=? AND target_utc=? AND received_at>=? AND received_at<=?',(city,event,target.isoformat(),(asof-timedelta(minutes=5)).isoformat(),asof.isoformat())):
         m=json.loads(raw)
@@ -148,7 +152,7 @@ def shadow_city(conn,city,asof,artifact,*,pack=None):
     row['p']=max(1e-8,min(1-1e-8,.5*math.erfc((row['strike']-row['mean'])/(math.sqrt(2)*row['sigma']))))
     pred={} if policy['kind']=='V14' else station_features(conn,city,latest[0],row,anchor)
     p=predict_policy(city,lead,row,pred,policy)
-    return dict(city=city,status='SHADOW_PROBABILITY',policy_kind=policy['kind'],policy_source=policy_source,baseline_source=row['baseline_source'],analogue_source=row['analogue_source'],ticker=chosen['ticker'],target_utc=row['target_utc'],asof=row['asof'],lead_minutes=lead,actual_lead_minutes=minutes,train_hours=n,current_index_f=row['current'],strike_f=row['strike'],baseline_probability_yes=row['p'],shadow_probability_yes=p,confidence=max(p,1-p),qualified=max(p,1-p)>=.9,live_ready=False,real_orders_enabled=False)
+    return dict(city=city,status='SHADOW_PROBABILITY',policy_kind=policy['kind'],policy_source=policy_source,baseline_source=row['baseline_source'],analogue_source=row['analogue_source'],max_receipt_delay_minutes=row['max_receipt_delay_minutes'],ticker=chosen['ticker'],target_utc=row['target_utc'],asof=row['asof'],lead_minutes=lead,actual_lead_minutes=minutes,train_hours=n,current_index_f=row['current'],strike_f=row['strike'],baseline_probability_yes=row['p'],shadow_probability_yes=p,confidence=max(p,1-p),qualified=max(p,1-p)>=.9,live_ready=False,real_orders_enabled=False)
 
 
 def main():
@@ -166,7 +170,7 @@ def main():
         for city in ('chicago','nyc','la-coastal','miami'):
             try:rows.append(shadow_city(conn,city,asof,artifact,pack=pack))
             except (ValueError,KeyError,TypeError,OverflowError,sqlite3.Error,AttributeError) as exc:rows.append(dict(city=city,status='UNAVAILABLE',reason=str(exc)[:200]))
-    print(json.dumps(dict(mode='V35_READ_ONLY_SHADOW_DIAGNOSTIC',archive_baseline_loaded=pack is not None,asof=asof.isoformat(),forecasts=rows,live_ready=False,real_orders_enabled=False),indent=2,allow_nan=False))
+    print(json.dumps(dict(mode='V36_READ_ONLY_SHADOW_DIAGNOSTIC',archive_baseline_loaded=pack is not None,asof=asof.isoformat(),forecasts=rows,live_ready=False,real_orders_enabled=False),indent=2,allow_nan=False))
 
 
 if __name__=='__main__':
