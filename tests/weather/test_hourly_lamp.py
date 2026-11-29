@@ -16,7 +16,8 @@ def test_bulletin_uses_exact_station_cycle_and_next_day_validity():
     t=RUN.replace(minute=0)+timedelta(hours=1)
     assert out["KAAA"][t]==42.
     assert out["KBBB"][t+timedelta(hours=1)]==44.
-    assert "/lmp.20261128/lmp_lavtxt.t2330z" in lamp_url(RUN)
+    assert lamp_url(RUN)==("https://nomads.ncep.noaa.gov/pub/data/nccf/com/lmp/prod/"
+                           "lmp.20261128/lmp.t2330z.lavtxt.ascii")
 
 def test_wrong_cycle_missing_or_inconsistent_temperature_rows_not_accepted():
     assert parse_lamp_bulletin(TEXT,RUN-timedelta(hours=1),{"KAAA"})=={}
