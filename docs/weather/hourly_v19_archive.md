@@ -992,3 +992,42 @@ historical test windows have been examined many times. Results are
 exploratory and cannot establish prospective accuracy or profitability.
 No upstream score-cache fingerprints or live model/order behavior
 change. No additional data collection or dependencies are required.
+
+
+## V53: frozen calibration comparison on existing shadow snapshots
+
+V52's residual blend was zero in all three historical folds. V53
+fixes the last fold's calibration (short: slope 1, offset -0.25,
+floor 0; long: slope 1, offset -0.25, floor .01) as a single
+challenger. It is not a reproduction of all three V52 folds.
+The parameters are chosen from already examined historical evidence;
+do not tune them using this forward comparison.
+
+The fixed prospective start is 2026-11-29 09:00 UTC. Snapshots with
+as-of times from the historical archive end (2026-11-28 02:00 UTC)
+to this start appear only in a separate pre_freeze diagnostic.
+The prospective section uses snapshots whose forecast as-of times
+are at or after the fixed start; both sections require actual V39
+capture and snapshot digest checks. The comparison is a deterministic
+transformation of immutable saved shadow probabilities, not a newly
+captured live V53 prediction. The V30 column denotes the journal's
+shadow pipeline, including its V14 fallbacks; it is not the production
+weather forecast. Each policy/baseline artifact hash pair is scored
+separately, with one earliest captured qualifying decision per
+city-hour per model and artifact pair. Missing or invalid result
+evidence is unresolved and is never replaced with a later decision.
+Accuracy is null when a qualified decision is unresolved; verified-only
+accuracy and pair Brier scores are descriptive.
+
+Run the read-only audit without contacting external services:
+
+```powershell
+& .\.venv\Scripts\python.exe -m kalshi_edge.weather.hourly_v53_frozen
+```
+
+The current local journal may be absent, sparse, unresolved or stop
+receiving snapshots when its existing artifacts expire. No collector,
+forecast, order, or artifact-refresh behavior changes. This audit
+cannot establish profitability or certify a live model. Prospective
+evidence requires future snapshots from the existing capture pipeline;
+the historical 98.71% is not a promised forward accuracy.
