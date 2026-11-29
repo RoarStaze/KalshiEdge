@@ -437,7 +437,8 @@ def archive_index_cases(points: list[dict], end_utc: datetime, *,
 
 
 def compare_archived_models(cases: list[dict], *,
-                            challenger: str = "v13") -> dict:
+                            challenger: str = "v13",
+                            oof_market_rows: list[dict] | None = None) -> dict:
     """Compare unchanged chronological blocks; never score on fit labels."""
     if challenger not in ("v13", "v14"):
         raise ValueError("UNSUPPORTED_HISTORICAL_CHALLENGER")
@@ -514,6 +515,7 @@ def compare_archived_models(cases: list[dict], *,
                             "settlement_ts":row["market_settlement_ts"],
                             "probability_yes":probability,
                             "actual_yes":row["market_outcome_yes"],
+                            "market_ticker":row.get("market_ticker"),
                         })
             except (KeyError, ValueError, TypeError, OverflowError,
                     ZeroDivisionError, IndexError) as exc:
@@ -521,6 +523,11 @@ def compare_archived_models(cases: list[dict], *,
                 continue
             if market_fold:
                 market_probability_folds.append(market_fold)
+                if oof_market_rows is not None:
+                    # Copy only held-out probabilities and exact market
+                    # settlements; never copy target Index observations or
+                    # in-sample model predictions into V17.
+                    oof_market_rows.extend(dict(item) for item in market_fold)
             current_scores = _aggregate(current)
             candidate_scores = _aggregate(candidate)
             report["folds"].append({
