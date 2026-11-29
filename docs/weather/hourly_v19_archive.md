@@ -18,3 +18,27 @@ Sources:
 - https://mesonet.agron.iastate.edu/mos/
 - https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py?help=
 - https://mesonet.agron.iastate.edu/request/download.phtml
+
+
+## V20: regime-conditioned station reliability
+
+The same command now reports V20 alongside the original V19 adaptive blend.
+Within each city and horizon, training rows fit separate bounded station
+weights according to the sign agreement of the predicted temperature changes
+and whether the V14/physical disagreement exceeds the incumbent uncertainty
+(with a 0.5 F floor). A neutral regime includes changes smaller than 0.1 F.
+Each regime needs at least 24 training pairs; sparse or unseen regimes use
+the fitted global V19 weight. A ridge penalty of 4 shrinks fitted weights
+toward that global training weight.
+
+Selection compares V20 with the original validation-selected V19 blend on
+the same validation rows, requiring lower Brier and log loss with no loss
+of directional accuracy. Otherwise it retains V19. Both are compared on
+identical final rows; the original V19 metrics and evidence thresholds
+remain unchanged. The JSON also records raw regime metrics, selected
+metrics, fitted weights and training regime counts.
+
+This experiment reuses historical dates examined in V19 research, so the
+final partition is an exploratory comparison rather than a new independent
+lockbox. No production model, trading behavior or live certification changes.
+No new live collection is required.
