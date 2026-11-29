@@ -390,3 +390,39 @@ same-cycle LAMP anchor reconstruction still need parity verification.
 The artifact has live_ready=false, shadow_only=true, and
 real_orders_enabled=false. Nothing in the application consumes this
 artifact yet, and existing forecasts and orders remain unchanged.
+
+
+## V34: read-only live feature bridge diagnostic
+
+Run while the normal application has recent locally received weather data:
+
+```powershell
+& .\.venv\Scripts\python.exe -m kalshi_edge.weather.hourly_v34_live_bridge
+```
+
+The default database is `data/weather/weatheredge.sqlite3` and default
+policy is `data/weather/v33-shadow-policy.json`. Override using `--db`
+or `--policy`. The command opens SQLite in read-only/query-only mode,
+makes no network requests, and prints per-city shadow probabilities or
+explicit unavailable reasons. It refits a small V14 baseline using up to
+eight days of existing receipt-validated index history, the latest
+contiguous training stretch (at least 72 hours), and no labels received
+after the decision. It chooses the nearest current-index contract with
+recent verified listing metadata and an explicit future close timestamp.
+
+For non-V14 policies it requires a matching calibration, LAMP-only
+station prediction and same-bulletin, same-cycle anchor interpolation,
+with actual receipts no later than the decision. The historical 90-minute
+LAMP and 10-minute ASOS delay assumptions are also enforced as minimum
+age filters. Missing or incomplete required evidence is not imputed.
+The existing collector may not have retained the same-cycle anchor
+fields; this diagnostic exposes that gap. The live METAR proxy,
+actual index receipts, rolling V14 fit, and nearest nominal lead bucket
+are not identical to historical IEM ASOS data, assumed index receipt
+times, historical block fitting, or exact lead cutoffs. Thus V33's
+historical probability parity does not certify live feature parity.
+
+The command is diagnostic only. Its 90% qualification flag is descriptive,
+not a validated live threshold or order instruction. It does not alter
+the application, save a new journal, or enable trading. No bulk
+downloads or new training-data collection are initiated.
