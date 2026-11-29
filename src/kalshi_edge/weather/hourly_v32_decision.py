@@ -14,7 +14,7 @@ def stamp(value):
     return t.astimezone(timezone.utc)
 
 
-def decision_audit(rows):
+def decision_audit(rows, *, models=MODELS):
     events=defaultdict(list); seen=set()
     for r in rows:
         target=stamp(r['target_utc']); asof=stamp(r['asof'])
@@ -26,7 +26,7 @@ def decision_audit(rows):
         seen.add(pair)
         if lead not in (5,15,30,45,60) or r['outcome'] not in (0,1):
             raise ValueError('INVALID_DECISION_ROW')
-        for v in MODELS:
+        for v in models:
             p=r['probabilities'].get(v)
             if type(p) not in (int,float) or not math.isfinite(p) or not 0<=p<=1:
                 raise ValueError('INVALID_DECISION_PROBABILITY')
@@ -38,7 +38,7 @@ def decision_audit(rows):
                 eligible_for_live_promotion=False,real_orders_enabled=False)
     if not n:
         return result
-    for v in MODELS:
+    for v in models:
         thresholds={}
         for threshold in THRESHOLDS:
             chosen=[]
