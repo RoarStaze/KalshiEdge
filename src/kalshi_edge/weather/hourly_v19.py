@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 MODEL = "STATION_PHYSICAL_NOWCAST_V19"
-GRID_MODELS = ("HRRR", "NBM")
+GRID_MODELS = ("HRRR", "NBM", "LAMP")
 MIN_OBSERVED_WEIGHT = .60
 
 
@@ -175,7 +175,8 @@ def read_station_inputs(conn, frozen):
         cycle, received = utc(run), utc(receipt)
         if not cycle<=received<=asof or asof-cycle>timedelta(hours=6) or asof-received>timedelta(hours=3):
             continue
-        if not isinstance(sha,str) or not re.fullmatch(r"[0-9a-f]{64}",sha) or coord!="AWC_ICAO_AIRPORT_PROXY_NOT_HF_SENSOR_LOCATION":
+        expected_coord = ("NOAA_LAMP_ICAO_STATION_PROXY" if model=="LAMP" else "AWC_ICAO_AIRPORT_PROXY_NOT_HF_SENSOR_LOCATION")
+        if not isinstance(sha,str) or not re.fullmatch(r"[0-9a-f]{64}",sha) or coord!=expected_coord:
             raise ValueError("INVALID_GRID_PROVENANCE")
         kelvin = json.loads(raw)
         if set(kelvin)!=set(weights):
