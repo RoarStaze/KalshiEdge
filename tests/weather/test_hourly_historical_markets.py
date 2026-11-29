@@ -208,6 +208,11 @@ def test_replay_reports_explicit_insufficient_market_coverage_not_invented_metri
     assert v18["eligible_for_live_promotion"] is False
     assert v18["groups"][0]["hours"]==1
     assert v18["groups"][0]["status"]=="INSUFFICIENT_EVIDENCE"
+    transfer=result["v18_cross_config_transfer"]
+    assert transfer["original_publication_times_verified"] is False
+    assert transfer["eligible_for_live_promotion"] is False
+    assert transfer["groups"][0]["hours"]==1
+    assert transfer["groups"][0]["status"]=="INSUFFICIENT_EVIDENCE"
 
 
 def test_v18_archive_rows_use_only_held_out_forecasts_and_settled_contracts():
