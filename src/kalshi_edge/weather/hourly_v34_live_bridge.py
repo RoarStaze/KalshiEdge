@@ -100,21 +100,26 @@ def station_features(conn,city,cfg,row,anchor):
     from .hourly_physics import aggregate_index_celsius
     from .hourly_v23_fast import observed_delta
     asof,target=stamp(row['asof']),stamp(row['target_utc'])
-    evidence=read_station_inputs(conn,dict(city=city,source_config_version=cfg,asof=row['asof'],target_utc=row['target_utc'],index_payload=json.dumps({'v':row['current']}),sigma_f=row['sigma']))
+    evidence=read_station_inputs(conn,dict(city=city,source_config_version=cfg,asof=row['asof'],target_utc=row['target_utc'],index_payload=json.dumps({'v':row['current']}),sigma_f=row['sigma']),require_fields=False)
     config=evidence['config'];weights,_,_=config_members(config)
     lo=anchor.replace(minute=0,second=0,microsecond=0);hi=lo if lo==anchor else lo+timedelta(hours=1)
+    from .hourly_v38_lamp_anchor import complete_cycle
     fields={}
-    for valid,run,receipt,index,sha,raw,coord in conn.execute('''SELECT target_utc,model_run_at,received_at,index_f,nwp_field_sha256,sampled_station_kelvin_json,coordinate_source FROM weather_hourly_physics_forecasts WHERE city=? AND model='LAMP' AND config_version=? AND config_sha256=? AND target_utc IN (?,?,?) AND received_at<=? ORDER BY model_run_at DESC,received_at DESC''',(city,cfg,config['config_sha256'],lo.isoformat(),hi.isoformat(),target.isoformat(),asof.isoformat())):
-        t,cycle,received=stamp(valid),stamp(run),stamp(receipt)
-        if not cycle<=received<=asof or cycle+timedelta(minutes=90)>asof or asof-cycle>timedelta(hours=4,minutes=30) or asof-received>timedelta(hours=3):continue
-        if coord!='NOAA_LAMP_ICAO_STATION_PROXY' or not isinstance(sha,str) or not re.fullmatch('[0-9a-f]{64}',sha):raise ValueError('INVALID_LAMP_PROVENANCE')
-        values=json.loads(raw)
-        if set(values)!=set(weights) or any(type(k) not in (int,float) or not math.isfinite(k) or not 150<=k<=350 for k in values.values()):raise ValueError('INVALID_LAMP_MEMBERS')
-        if abs(32+1.8*aggregate_index_celsius(config,{s:k-273.15 for s,k in values.items()})-index)>.001:raise ValueError('LAMP_INDEX_MISMATCH')
-        fields.setdefault((cycle,sha),{}).setdefault(t,dict(run=run,received=receipt,kelvin=values))
-    target_cycles=[(k,v) for k,v in fields.items() if target in v]
-    if not target_cycles:raise ValueError('NO_RECEIVED_LAMP_TARGET')
-    (cycle,sha),valids=max(target_cycles,key=lambda x:x[0][0])
+    tables=['weather_hourly_physics_forecasts']
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='weather_hourly_shadow_lamp'").fetchone():
+        tables.append('weather_hourly_shadow_lamp')
+    for table in tables:
+        for valid,run,receipt,index,sha,raw,coord in conn.execute(f'''SELECT target_utc,model_run_at,received_at,index_f,nwp_field_sha256,sampled_station_kelvin_json,coordinate_source FROM {table} WHERE city=? AND model='LAMP' AND config_version=? AND config_sha256=? AND target_utc IN (?,?,?) AND received_at<=? ORDER BY model_run_at DESC,received_at DESC''',(city,cfg,config['config_sha256'],lo.isoformat(),hi.isoformat(),target.isoformat(),asof.isoformat())):
+            t,cycle,received=stamp(valid),stamp(run),stamp(receipt)
+            if not cycle<=received<=asof or cycle+timedelta(minutes=90)>asof or asof-cycle>timedelta(hours=4,minutes=30) or asof-received>timedelta(hours=3):continue
+            if coord!='NOAA_LAMP_ICAO_STATION_PROXY' or not isinstance(sha,str) or not re.fullmatch('[0-9a-f]{64}',sha):raise ValueError('INVALID_LAMP_PROVENANCE')
+            values=json.loads(raw)
+            if set(values)!=set(weights) or any(type(k) not in (int,float) or not math.isfinite(k) or not 150<=k<=350 for k in values.values()):raise ValueError('INVALID_LAMP_MEMBERS')
+            if abs(32+1.8*aggregate_index_celsius(config,{s:k-273.15 for s,k in values.items()})-index)>.001:raise ValueError('LAMP_INDEX_MISMATCH')
+            fields.setdefault((cycle,sha),{}).setdefault(t,dict(run=run,received=receipt,kelvin=values))
+    selected=complete_cycle(fields,{lo,hi,target},asof)
+    if selected is None:raise ValueError('NO_COMPLETE_RECEIVED_LAMP_CYCLE')
+    (cycle,sha),valids=selected
     evidence['fields']={'LAMP':valids[target]}
     evidence['observations']={sid:[o for o in values if stamp(o['event'])+timedelta(minutes=10)<=asof] for sid,values in evidence['observations'].items()}
     prediction=station_prediction(evidence)
@@ -133,7 +138,7 @@ def shadow_city(conn,city,asof,artifact,*,pack=None):
     if not 0<minutes<=60:raise ValueError('UNSUPPORTED_SHADOW_HORIZON')
     from .hourly_v35_archive_baseline import resolve_policy
     policy=resolve_policy(artifact,city,lead)
-    policy_source='FROZEN_V30' if f'{city}:{lead}' in artifact['policies'] else 'V14_ONLY_MISSING_POLICY'
+    policy_source=('FROZEN_V30_BASELINE' if policy['kind']=='V14' else 'FROZEN_V30') if f'{city}:{lead}' in artifact['policies'] else 'V14_ONLY_MISSING_POLICY'
     latest=conn.execute('SELECT config_version FROM weather_hourly_index WHERE city=? AND received_at<=? AND event_ms<=? ORDER BY event_ms DESC LIMIT 1',(city,asof.isoformat(),int(asof.timestamp()*1000))).fetchone()
     if not latest:raise ValueError('NO_RECEIVED_INDEX')
     row,anchor,n=baseline(conn,city,latest[0],asof,target,lead,pack=pack)
@@ -165,11 +170,18 @@ def main():
     p.add_argument('--baseline-pack',type=Path,default=Path('data/weather/v35-archive-baseline.json'))
     p.add_argument('--refresh',action='store_true',
                    help='Fetch one fresh official live index and market listing batch before read-only inference')
+    p.add_argument('--refresh-stations',action='store_true',
+                   help='Collect shadow LAMP anchors and constituent METAR, then refresh index and listings')
     a=p.parse_args()
     artifact=load_policy(a.policy)
     pack=load_pack(a.baseline_pack,artifact) if a.baseline_pack.is_file() else None
     refresh=None
-    if a.refresh:
+    station_refresh=None
+    if a.refresh_stations:
+        import asyncio
+        from .hourly_v38_station_refresh import refresh_station_inputs
+        station_refresh=asyncio.run(refresh_station_inputs(a.db))
+    if a.refresh or a.refresh_stations:
         import asyncio
         refresh=asyncio.run(refresh_index(a.db))
     asof=datetime.now(timezone.utc)
@@ -185,8 +197,8 @@ def main():
                     rows.append(dict(city=city,status='UNAVAILABLE',reason=str(exc)[:200]))
     except (sqlite3.Error,OSError) as exc:
         rows=[dict(city=city,status='UNAVAILABLE',reason='INDEX_DATABASE_UNAVAILABLE: '+str(exc)[:160]) for city in CITIES]
-    print(json.dumps(dict(mode='V37_SHADOW_DIAGNOSTIC',archive_baseline_loaded=pack is not None,
-        database=str(a.db.resolve()),refresh_requested=a.refresh,refresh=refresh,index_inputs=inputs,
+    print(json.dumps(dict(mode='V38_SHADOW_DIAGNOSTIC',archive_baseline_loaded=pack is not None,
+        database=str(a.db.resolve()),refresh_requested=a.refresh or a.refresh_stations,refresh=refresh,station_refresh=station_refresh,index_inputs=inputs,
         asof=asof.isoformat(),forecasts=rows,live_ready=False,real_orders_enabled=False),indent=2,allow_nan=False))
 
 
