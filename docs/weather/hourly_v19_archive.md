@@ -1187,3 +1187,26 @@ All matched test forecasts remain in the comparison.
 No new dependencies or live behavior changes. Historical receipt
 times remain assumed, dense samples are correlated, and the repeated
 test dates are exploratory rather than independent evidence.
+
+### Expanded training history (existing V54/V56/V57)
+
+Use the same frozen market-pair cache and end time as the original V57 comparison. Add
+`--expand-history` to the existing model-lab/state-space invocation. This uses all
+available, manifest-verified minute-index windows in the requested date range rather
+than starting shortly before the first matched market. The original invocation
+without this flag remains available for reproduction.
+
+For V57, `--atmosphere --fetch-atmosphere` explicitly allows the missing IEM archive
+chunks over the wider date range to be fetched; subsequent identical runs can omit
+`--fetch-atmosphere`. Membership is obtained from the digest-checked archived official
+calibration timeline and must be effective at target time and published by forecast
+time. A prediction with inconsistent station membership still falls back to V30.
+The existing chronological training and validation cutoffs and frozen market cohort
+are unchanged.
+
+The JSON `v29_walkforward.v54_source.coverage` reports actual observed and normal
+minute counts, expected minutes, days with observations, and first/last events by
+city. Empty historical intervals are not filled or fabricated. Index source failures
+abort expanded replay. The existing archive may not contain the entire requested
+90 days. Original publication/receipt times remain unverified; this is exploratory
+research, not live certification or a change to execution.
