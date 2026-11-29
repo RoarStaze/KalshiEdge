@@ -1,0 +1,41 @@
+from datetime import datetime,timedelta,timezone
+import pytest
+from kalshi_edge.weather.hourly_v19_archive import parse_mos,parse_asos,make_evidence,score_group
+
+T=datetime(2026,11,28,12,tzinfo=timezone.utc)
+IDS=("KAAA1M","KBBB1M","KCCC1M")
+CFG={"version":"a","effective_at_ms":int((T-timedelta(days=1)).timestamp()*1000),
+     "published_at_ms":int((T-timedelta(days=1)).timestamp()*1000),
+     "stations":[{"station_id":s,"weight":w,"offset_c":0.} for s,w in zip(IDS,(.5,.3,.2))],"city_reference_c":0.}
+def row(t=T):
+    return dict(target_utc=t.isoformat(),asof=(t-timedelta(minutes=30)).isoformat(),
+        checked_at=(t+timedelta(minutes=10)).isoformat(),source_config_version="a",
+        current=50.,mean=51.,sigma=1.2,p=.7,strike=51.,actual=50.,outcome=0)
+def test_archive_parses_real_schema_and_rejects_wrong_identity():
+    raw="station,model,runtime,ftime,tmp\nKAAA,LAV,2026-11-28 09:00:00,2026-11-28 12:00:00,50.0\n"
+    assert parse_mos(raw,"KAAA")[T][T-timedelta(hours=3)]==50.
+    with pytest.raises(ValueError):
+        parse_mos(raw,"KBBB")
+    obs=parse_asos("station,valid,tmpf\nAAA,2026-11-28 11:00,49.0\n",{"KAAA"})
+    assert obs["KAAA"]==[(T-timedelta(hours=1),49.)]
+
+def test_cutoff_excludes_later_model_and_observation():
+    mos={s[:-2]:{T:{T-timedelta(hours=3):50.,T-timedelta(hours=1):90.}} for s in IDS}
+    obs={s[:-2]:[(T-timedelta(hours=1),49.),(T-timedelta(minutes=31),99.)] for s in IDS}
+    e=make_evidence(row(),[CFG],mos,obs)
+    assert e["fields"]["LAMP"]["run"]==(T-timedelta(hours=3)).isoformat()
+    assert all(len(v)==1 and v[0]["temp_f"]==49. for v in e["observations"].values())
+    del mos["KAAA"][T][T-timedelta(hours=3)]
+    with pytest.raises(ValueError,match="NO_COMPLETE"):
+        make_evidence(row(),[CFG],mos,obs)
+
+def test_fixed_and_selected_models_use_same_final_rows():
+    rows=[]
+    for i in range(150):
+        r=row(T+timedelta(hours=i))
+        rows.append((r,dict(mean_f=50.,sigma_f=1.,observed_weight=1.)))
+    result=score_group(rows)
+    assert result["status"]=="RESEARCH_SCORED"
+    assert result["incumbent"]["hours"]==result["fixed_v19"]["hours"]==result["selected_blend"]["hours"]==30
+    assert result["selected_blend"]["brier"]<result["incumbent"]["brier"]
+    assert result["eligible_for_live_promotion"] is False
