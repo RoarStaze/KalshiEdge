@@ -236,7 +236,8 @@ def run_market_backtest(client: httpx.Client, *,
                         leads: tuple[int,...]=LEAD_MINUTES,
                         challenger: str="v14",
                         cache_dir: Path | None=None,
-                        request_interval_seconds: float=2.) -> dict:
+                        request_interval_seconds: float=2.,
+                        archive_ensemble_rows: dict | None=None) -> dict:
     """Historical market scoring on existing 90-day Index evidence only."""
     start,end=_utc(start),_utc(end)
     if (not cities or any(city not in CITIES for city in cities)
@@ -294,6 +295,8 @@ def run_market_backtest(client: httpx.Client, *,
                     matched,challenger=challenger,
                     oof_market_rows=oof_market_rows,
                     oof_ensemble_rows=oof_ensemble_rows)
+                if archive_ensemble_rows is not None:
+                    archive_ensemble_rows[(city,lead)]=[dict(row) for row in oof_ensemble_rows]
                 v18_transfer_groups.append(dict(city=city, lead_minutes=lead,
                     incumbent_model='RECONSTRUCTED_'+challenger.upper(),
                     **evaluate_archive_transfer(oof_ensemble_rows)))
