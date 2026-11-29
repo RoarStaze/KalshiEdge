@@ -24,6 +24,7 @@ from .hourly_historical_backtest import (
 )
 from .hourly_model_comparison import _iso
 from .hourly_v17 import evaluate_v17
+from .hourly_ensemble_challenger import evaluate as evaluate_v18
 
 MAX_MARKET_PAGES = 300
 MAX_SOURCE_MARKETS = 100000
@@ -265,6 +266,7 @@ def run_market_backtest(client: httpx.Client, *,
         "groups":[],
     }
     v17_oof_groups = {}
+    v18_groups = []
     for city in cities:
         try:
             points,index_source=download_archived_index(
@@ -286,9 +288,18 @@ def run_market_backtest(client: httpx.Client, *,
                 cases=archive_index_cases(points,end,lead_minutes=lead)
                 matched,audit=match_historical_markets(cases,market_rows,city)
                 oof_market_rows=[]
+                oof_ensemble_rows=[]
                 result=compare_archived_models(
                     matched,challenger=challenger,
-                    oof_market_rows=oof_market_rows)
+                    oof_market_rows=oof_market_rows,
+                    oof_ensemble_rows=oof_ensemble_rows)
+                by_config = {}
+                for row in oof_ensemble_rows:
+                    by_config.setdefault(row['source_config_version'], []).append(row)
+                for cfg, rows in sorted(by_config.items()):
+                    v18_groups.append(dict(city=city, lead_minutes=lead,
+                        config_version=cfg, incumbent_model='RECONSTRUCTED_'+challenger.upper(),
+                        **evaluate_v18(rows)))
                 v17_oof_groups[(city,lead)]=[
                     {**row,"city":city,"lead_minutes":lead}
                     for row in oof_market_rows
@@ -311,6 +322,15 @@ def run_market_backtest(client: httpx.Client, *,
                     "matched_hours":0,"market_scored_hours":0,
                     "eligible_for_live_promotion":False})
     report["v17_selective_calibration"]=evaluate_v17(v17_oof_groups)
+    report["v18_retrospective_ensemble"]={
+        "status": "RESEARCH_SCORED" if any(
+            g["status"]=="RESEARCH_SCORED" for g in v18_groups) else "INSUFFICIENT_EVIDENCE",
+        "evidence_tier": EVIDENCE_TIER,
+        "original_publication_times_verified": False,
+        "eligible_for_live_promotion": False,
+        "real_orders_enabled": False,
+        "groups": v18_groups,
+    }
     report["scored_groups"]=sum(
         g["status"]=="HISTORICAL_RECONSTRUCTION_SCORED"
         for g in report["groups"])
@@ -382,6 +402,18 @@ def main() -> int:
               f' {fmt(candidate["brier"]):>10}'
               f' {fmt(metrics["brier_gain"]):>11}'
               f'  {group["research_verdict"]}')
+    v18=report["v18_retrospective_ensemble"]
+    print("WeatherEdge V18 retrospective | "+v18["status"])
+    print("City          Lead  Final  Old Brier  New Brier  Old Acc  New Acc  Verdict")
+    for group in v18["groups"]:
+        old=group.get("incumbent",{})
+        new=group.get("candidate",{})
+        fmt=lambda x: f"{x:.4f}" if type(x) in (int,float) else "N/A"
+        print(f'{group["city"]:<13} {group["lead_minutes"]:>3}m'
+              f' {new.get("hours",0):>5}'
+              f' {fmt(old.get("brier")):>10} {fmt(new.get("brier")):>10}'
+              f' {fmt(old.get("accuracy")):>8} {fmt(new.get("accuracy")):>8}'
+              f'  {group.get("verdict",group["status"])}')
     print("Retrospective, 10-minute assumed Index delay; no live certification or orders.")
     print("Source-audit JSON: "+str(args.output))
     return 0 if report["market_scored_groups"] else 2
