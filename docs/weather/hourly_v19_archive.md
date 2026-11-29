@@ -42,3 +42,29 @@ This experiment reuses historical dates examined in V19 research, so the
 final partition is an exploratory comparison rather than a new independent
 lockbox. No production model, trading behavior or live certification changes.
 No new live collection is required.
+
+
+## V21: anchored same-cycle atmospheric tendency
+
+The absolute station forecast can be biased relative to Kalshi's weighted
+canonical index. V21 instead measures each constituent's predicted change
+from the original historical index event time to settlement, using linear
+interpolation between hourly LAMP valid times and the exact same already
+available LAMP cycle for every temperature. The official constituent weights
+aggregate the changes; constant station calibration offsets cancel. Add
+the bounded weighted change to the latest causal canonical index reading.
+
+The training-only fit chooses a regularized convex probability blend with
+the original V14 forecast. Validation compares it against the V20-selected
+policy on the identical validation rows; selection requires lower Brier and
+log loss, nondecreasing directional accuracy, and at least 24 validation
+tendencies. Missing tendencies fall back to V20 in validation and final
+evaluation. No matched V19 rows are deliberately removed merely because
+the additional LAMP valid hours are missing. Final available counts and
+the selected V21 scores are reported. Temperature uncertainty is a
+moment-matched Gaussian approximation, not certified.
+
+Run the same V19 archive command using the existing archive caches.
+There is no new live collection requirement. The final dates have already
+been examined in earlier versions, so this remains exploratory. It does not
+change the live model. Historical HRRR/NBM/RRFS are not yet added.
