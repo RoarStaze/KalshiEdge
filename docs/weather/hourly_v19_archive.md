@@ -855,3 +855,28 @@ assumptions remain unverified. This is an alternative estimator of
 existing index information, not a new independent meteorological feed.
 The same repeatedly examined test windows are exploratory. No
 new downloads, live activation or orders.
+
+
+## V48: constituent-station spatial structure
+
+The existing --model-lab command additionally compares V48A, V48B and
+a validation-selected V48. Cached V19 station_predictions_f retains
+individual station forecasts, not raw contemporaneous observations.
+V48A adds unweighted spatial spread, range, asymmetry, difference
+between arithmetic station mean and the physical city forecast,
+observed station weight and anchor adjustment to V43A features.
+V48B also learns centered station contrasts within the exact city,
+configuration and station membership; at least 32 distinct historical
+city-hours are required for each contrast block. Unknown configurations
+or station membership abstain for V48B. These are statistical features,
+not replacements for published station calibration weights.
+
+Both fit robust Fahrenheit residuals on the protected donor pool with
+one total weight per city-hour, three Huber iterations, ridge penalty
+12 (24 for station-specific contrasts), and shrunk in-fit residual
+scale. At least 48 unique donor city-hours are required. The existing
+validation-only selection and full-cohort comparison remain unchanged,
+including V30 fallback and the 90% earliest-qualification audit.
+No new downloads or live activation. The repeatedly inspected test
+windows are exploratory; actual station features may not improve
+accuracy and require independent validation before production use.
