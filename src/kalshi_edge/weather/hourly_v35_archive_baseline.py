@@ -97,8 +97,15 @@ def build_pack(payload,index_cache,station_cache,end):
                     rows,mode=training_rows([r for r in cases if r['source_config_version']==cfg],end)
                     if not rows:continue
                     try:
-                        params=fit_v14(rows)
-                        entries.append(dict(city=city,config=cfg,lead=lead,mode=mode,train_hours=len(rows),last_target=rows[-1]['target_utc'],parameters=params))
+                        try:
+                            params=fit_v14(rows)
+                            use_diurnal=True
+                        except ValueError as exc:
+                            if str(exc)!='INSUFFICIENT_DIURNAL_DIVERSITY':raise
+                            params=fit_v14(rows,use_diurnal=False)
+                            use_diurnal=False
+                        entries.append(dict(city=city,config=cfg,lead=lead,mode=mode,
+                            use_diurnal=use_diurnal,train_hours=len(rows),last_target=rows[-1]['target_utc'],parameters=params))
                     except (ValueError,KeyError,TypeError,OverflowError,ZeroDivisionError) as exc:
                         errors[f'{city}:{lead}:{cfg}']=str(exc)[:160]
         except (OSError,ValueError,KeyError,TypeError,StopIteration,OverflowError) as exc:
@@ -151,7 +158,7 @@ def main():
         print(json.dumps(dict(status='NO_BASELINE_MODELS',source_errors=pack['source_errors']),indent=2));return 2
     write_pairs(a.output,pack_identity(artifact),pack)
     loaded=load_pack(a.output,artifact)
-    print(json.dumps(dict(status='ARCHIVE_BASELINES_EXPORTED',models=len(loaded['entries']),groups=[{k:r[k] for k in ('city','config','lead','mode','train_hours','last_target')} for r in loaded['entries']],source_errors=loaded['source_errors'],output=str(a.output)),indent=2))
+    print(json.dumps(dict(status='ARCHIVE_BASELINES_EXPORTED',models=len(loaded['entries']),groups=[{k:r[k] for k in ('city','config','lead','mode','use_diurnal','train_hours','last_target')} for r in loaded['entries']],source_errors=loaded['source_errors'],output=str(a.output)),indent=2))
     return 0
 
 
