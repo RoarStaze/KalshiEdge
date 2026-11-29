@@ -23,6 +23,7 @@ from .hourly_historical_backtest import (
     archive_index_cases, compare_archived_models, download_archived_index,
 )
 from .hourly_model_comparison import _iso
+from .hourly_v17 import evaluate_v17
 
 MAX_MARKET_PAGES = 300
 MAX_SOURCE_MARKETS = 100000
@@ -263,6 +264,7 @@ def run_market_backtest(client: httpx.Client, *,
         "any_promoted":False,
         "groups":[],
     }
+    v17_oof_groups = {}
     for city in cities:
         try:
             points,index_source=download_archived_index(
@@ -283,7 +285,14 @@ def run_market_backtest(client: httpx.Client, *,
             try:
                 cases=archive_index_cases(points,end,lead_minutes=lead)
                 matched,audit=match_historical_markets(cases,market_rows,city)
-                result=compare_archived_models(matched,challenger=challenger)
+                oof_market_rows=[]
+                result=compare_archived_models(
+                    matched,challenger=challenger,
+                    oof_market_rows=oof_market_rows)
+                v17_oof_groups[(city,lead)]=[
+                    {**row,"city":city,"lead_minutes":lead}
+                    for row in oof_market_rows
+                ]
                 result.update({
                     "city":city,"lead_minutes":lead,
                     "market_scored_hours":result["candidate"]["market_hours"],
@@ -301,6 +310,7 @@ def run_market_backtest(client: httpx.Client, *,
                     "reason":f"{type(exc).__name__}: {exc}"[:200],
                     "matched_hours":0,"market_scored_hours":0,
                     "eligible_for_live_promotion":False})
+    report["v17_selective_calibration"]=evaluate_v17(v17_oof_groups)
     report["scored_groups"]=sum(
         g["status"]=="HISTORICAL_RECONSTRUCTION_SCORED"
         for g in report["groups"])
@@ -356,6 +366,22 @@ def main() -> int:
               f' {fmt(old.get("brier")):>13}'
               f' {fmt(new.get("brier")):>10}'
               f' {fmt(new.get("mae_f")):>8}')
+    v17=report["v17_selective_calibration"]
+    print("WeatherEdge V17 | "+v17["status"]+
+          " | final research passes: "+str(v17["research_pass_groups"]))
+    print("City          Lead  Selected  Final  Raw Brier  Cal Brier  Brier gain  Verdict")
+    for group in v17["groups"]:
+        metrics=group["final_test"]
+        raw=metrics["raw"]
+        candidate=metrics["candidate"]
+        fmt=lambda x: f"{x:.4f}" if type(x) in (int,float) else "N/A"
+        print(f'{group["city"]:<13} {group["lead_minutes"]:>3}m'
+              f' {group["selection"]:<8}'
+              f' {metrics["hours"]:>5}'
+              f' {fmt(raw["brier"]):>10}'
+              f' {fmt(candidate["brier"]):>10}'
+              f' {fmt(metrics["brier_gain"]):>11}'
+              f'  {group["research_verdict"]}')
     print("Retrospective, 10-minute assumed Index delay; no live certification or orders.")
     print("Source-audit JSON: "+str(args.output))
     return 0 if report["market_scored_groups"] else 2
