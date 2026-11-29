@@ -22,6 +22,7 @@ from .hourly_v20_regime import fit_weights, weight_for
 from .hourly_v21_tendency import tendency, tendency_forecast, fit_tendency
 from .hourly_v24_residual import fit_residual, forecast_residual, predict_residual, features as residual_features
 from .hourly_v25_distribution import fit_distribution, calibrated_forecast
+from .hourly_v26_pooled import training_pool, fit_pooled, forecast_pooled, features as pooled_features
 from .hourly_v23_fast import (observed_delta, fit_fast, forecast_fast,
     coverage as fast_coverage, write_pairs, read_pairs, canonical as fast_canonical)
 from .hourly_v22_nwp import FieldArchive, nwp_delta, fit_nwp, forecast_nwp, family_delta
@@ -138,7 +139,7 @@ def mixture(row,pred,w):
         p=(1-w)*row["p"]+w*probability(pred["mean_f"],pred["sigma_f"],row["strike"]))
 
 
-def score_group(pairs):
+def score_group(pairs, *, pool=None, city=None, lead=None):
     pairs=sorted(pairs,key=lambda pair:utc(pair[0]["target_utc"]))
     result=dict(status="INSUFFICIENT_EVIDENCE",matched_hours=len(pairs),
                 eligible_for_live_promotion=False,real_orders_enabled=False)
@@ -281,6 +282,28 @@ def score_group(pairs):
             "validation_v24":val_base24,"validation_distribution":val25,
             "raw_final":raw25,"selected_final":raw25 if accept25 else result["v24_residual"]["selected_final"],
             "eligible_for_live_promotion":False,"real_orders_enabled":False}
+        if pool is not None:
+            # All pooled donors are earlier than their city's first held-out
+            # hour; also enforce this group's original training cutoff.
+            fit26=fit_pooled(pool,utc(pairs[i][0]["asof"]))
+            def base25(r,p):
+                base=base24(r,p)
+                return calibrated_forecast(r,predict_residual(r,p,fit24),base,fit25) if accept25 else base
+            def score26(data):
+                return scores([forecast_pooled(city,lead,r,p,base25(r,p),fit26) for r,p in data])
+            def covered26(data):
+                return sum(pooled_features(city,lead,r,p) is not None for r,p in data)
+            val_base25=val25 if accept25 else val_base24
+            val26=score26(validation)
+            accept26=(fit26["status"]=="FITTED" and covered26(validation)>=24 and
+                val26["brier"]<val_base25["brier"] and val26["log_loss"]<val_base25["log_loss"]
+                and val26["accuracy"]>=val_base25["accuracy"])
+            raw26=score26(final)
+            result["v26_pooled"]={
+                "fit":fit26,"selected":"POOLED_RIDGE" if accept26 else "V25",
+                "validation_v25":val_base25,"validation_pooled":val26,
+                "raw_final":raw26,"selected_final":raw26 if accept26 else result["v25_distribution"]["selected_final"],
+                "final_available":covered26(final),"eligible_for_live_promotion":False,"real_orders_enabled":False}
     if any("v22_deltas" in p for _,p in pairs):
         fit22=fit_nwp(triples(train))
         def covered(data):
@@ -372,7 +395,9 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
     if fast and pair_path.is_file():
         payload=read_pairs(pair_path,identity)
         report=payload["metadata"]
-        report["groups"]=[dict(**group["meta"],**score_group(group["pairs"]))
+        pool=training_pool(payload["groups"])
+        report["groups"]=[dict(**group["meta"],**score_group(group["pairs"],pool=pool,
+                            city=group["meta"]["city"],lead=group["meta"]["lead_minutes"]))
                           for group in payload["groups"]]
         report["pair_cache"]="HIT"
         report["matched_hours"]=sum(g["matched_hours"] for g in report["groups"])
@@ -711,6 +736,24 @@ def main():
                   f"Brier {bo/n25:.6f} -> {bn/n25:.6f}")
         else:
             print("V25: INSUFFICIENT_EVIDENCE")
+        print("V26 offline pooled residual research")
+        print("City          Lead Final  TrainEvents  V25 Brier  V26 Brier  V25 Acc  V26 Acc  Selected")
+        n26=0; ao=an=bo=bn=0.
+        for g in result["groups"]:
+            v=g.get("v26_pooled")
+            if not v:
+                continue
+            old=g["v25_distribution"]["selected_final"];new=v["selected_final"];n=old["hours"]
+            n26+=n;ao+=n*old["accuracy"];an+=n*new["accuracy"]
+            bo+=n*old["brier"];bn+=n*new["brier"]
+            print(f'{g["city"]:<13} {g["lead_minutes"]:>3}m {n:>5} {v["fit"]["unique_settlements"]:>12}'
+                  f' {old["brier"]:>10.4f} {new["brier"]:>10.4f}'
+                  f' {old["accuracy"]:>8.4f} {new["accuracy"]:>8.4f}  {v["selected"]}')
+        if n26:
+            print(f"V26 paired final total: {n26}; accuracy {ao/n26:.6f} -> {an/n26:.6f}; "
+                  f"Brier {bo/n26:.6f} -> {bn/n26:.6f}")
+        else:
+            print("V26: INSUFFICIENT_EVIDENCE_OR_FEATURE_CACHE_NOT_LOADED")
         print("Feature cache:",result["pair_cache"])
         if result["status"]=="FAST_REPLAY_INCOMPLETE":
             print("Incomplete source coverage; do not compare partial totals with V21.")
