@@ -248,4 +248,25 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
                 dict(r,asof=decision_times[(r['city'],r['lead_minutes'],stamp(r['target_utc']))])
                 for r in spatial_rows],models=('V24','V30',*SPATIAL_MODELS,'V48')),
             eligible_for_live_promotion=False,real_orders_enabled=False)
+    if lab:
+        from .hourly_v49_errors import audit as error_audit
+        def key(r):
+            return r['city'],r['lead_minutes'],stamp(r['target_utc'])
+        source={(city,lead,stamp(r['target_utc'])):r for city,lead,r,p in tagged}
+        candidates=[('V43A',lab_rows),('V44',temporal_rows),('V48',spatial_rows)]
+        indexed={m:{key(r):r for r in rr} for m,rr in candidates}
+        keys={key(r) for r in complete}
+        if len(keys)!=len(complete) or any(len(indexed[m])!=len(rr) or set(indexed[m])!=keys for m,rr in candidates):
+            raise ValueError('ERROR_AUDIT_COHORT_MISMATCH')
+        joined=[]
+        for r in complete:
+            k=key(r);original=source[k];probs=dict(r['probabilities'])
+            for m,rr in candidates:
+                candidate=indexed[m][k]
+                if candidate['outcome']!=r['outcome'] or candidate['probabilities']['V30']!=probs['V30']:
+                    raise ValueError('ERROR_AUDIT_PAIR_MISMATCH')
+                probs[m]=candidate['probabilities'][m]
+            joined.append(dict(r,asof=original['asof'],strike=original['strike'],
+                actual=original['actual'],current=original['current'],probabilities=probs))
+        report['v49_errors']=error_audit(joined)
     return report
