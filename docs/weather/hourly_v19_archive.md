@@ -787,3 +787,25 @@ Archive checked_at times are historical receipt assumptions rather
 than verified real-time label delivery. Results are exploratory;
 this is not live deployment, and neither new data nor orders are
 required.
+
+
+## V45: cross-horizon causal residual pooling
+
+The existing --model-lab command also compares V45A (two-hour
+half-life) and V45B (six-hour half-life). Unlike V44, prior baseline
+errors at all five nominal horizons can contribute to the same
+city and calibration configuration. Only labels received by the
+decision cutoff and targets strictly before the current target
+are eligible. Within each city-hour, errors are averaged using
+weights 2^(-absolute horizon difference / 30 minutes), normalized
+to one total event weight. This prevents repeated horizons from
+amplifying the evidence. The existing 12-hour window, three
+distinct-hour minimum, time decay, prior shrinkage, clipping and
+latent probability correction are unchanged.
+
+V45 uses the same validation gates and frozen selection as V44.
+Rejected and sparse groups retain V30. All planned test rows remain
+in the comparison. V43 and V44 are still reported. The cached upstream
+scoring functions and fingerprinted dependencies are unchanged.
+Historical receipt times remain assumed, and repeated evaluation
+windows are exploratory. No live activation or new downloads.
