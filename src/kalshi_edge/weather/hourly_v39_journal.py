@@ -83,3 +83,51 @@ def capture_shadow(path):
             if row['status']=='SHADOW_PROBABILITY':inserted+=freeze(conn,row,datetime.now(timezone.utc),ph,bh)
         conn.commit()
     return dict(state='COLLECTING',inserted=inserted,asof=asof.isoformat(),forecasts=rows,real_orders_enabled=False)
+
+
+def score_rows(rows):
+    out={}
+    for group in ('advanced','baseline_only'):
+        selected=[r for r in rows if (r['policy_kind']!='V14')==(group=='advanced')]
+        n=len(selected)
+        result=dict(pairs=n,unique_city_hours=len({(r['city'],r['target_utc']) for r in selected}))
+        for name in ('baseline','shadow'):
+            pairs=[(r[name+'_probability_yes'],r['result']=='yes') for r in selected]
+            correct=sum((p>=.5)==y for p,y in pairs)
+            result.update({name+'_correct':correct,name+'_accuracy':correct/n if n else None,
+                           name+'_brier':sum((p-y)**2 for p,y in pairs)/n if n else None})
+        out[group]=result
+    return out
+
+
+def audit(path):
+    from .hourly_market_results import verify_final_market
+    path=Path(path);out=dict(state='NO_SHADOW_JOURNAL',saved=0,verified=0,unresolved=0,invalid=0,real_orders_enabled=False)
+    scored=[]
+    if not path.is_file():return out
+    with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True,timeout=3)) as conn:
+        conn.execute('PRAGMA query_only=ON')
+        tables={r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if TABLE not in tables:return out
+        out['state']='COLLECTING'
+        for city,event,ticker,target,lead,raw,sha in conn.execute(f'SELECT * FROM {TABLE}'):
+            out['saved']+=1
+            try:
+                r=validate_snapshot(raw,sha)
+                if (city,event,ticker,target,lead)!=(r['city'],r['event_ticker'],r['ticker'],r['target_utc'],r['lead_minutes']):raise ValueError('SHADOW_IDENTITY_MISMATCH')
+                evidence=conn.execute('''SELECT result,settled_at,received_at,market_raw,market_sha
+                    FROM weather_hourly_final_market_results WHERE city=? AND event_ticker=? AND market_ticker=?''',(city,event,ticker)).fetchone() if 'weather_hourly_final_market_results' in tables else None
+                if evidence is None:
+                    out['unresolved']+=1;continue
+                y=verify_final_market(city,event,ticker,r['strike_f'],*evidence)
+                if stamp(evidence[1])<stamp(target):raise ValueError('SHADOW_SETTLEMENT_BEFORE_TARGET')
+                scored.append(dict(r,result=y));out['verified']+=1
+            except (ValueError,KeyError,TypeError,OverflowError,AttributeError):out['invalid']+=1
+    out.update(score_rows(scored));return out
+
+
+if __name__=='__main__':
+    import argparse
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--db',type=Path,default=Path('data/weather/weatheredge.sqlite3'))
+    a=p.parse_args();print(json.dumps(audit(a.db),indent=2,allow_nan=False))
