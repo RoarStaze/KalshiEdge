@@ -285,7 +285,7 @@ async def collect_hourly_physics_once(
         if not configs:
             return result
         # Preserve actual Kalshi calibration history even if AWC/NOAA fails.
-        _store_calibration_history(db_path,configs,responses,now)
+        _store_calibration_history(db_path,configs,responses,_utc((clock or (lambda:datetime.now(timezone.utc)))()))
 
         # One station metadata query and one GRIB decode per model for all
         # active city members, rather than 2*N cities repeated GRIB fetches.
