@@ -1031,3 +1031,43 @@ forecast, order, or artifact-refresh behavior changes. This audit
 cannot establish profitability or certify a live model. Prospective
 evidence requires future snapshots from the existing capture pipeline;
 the historical 98.71% is not a promised forward accuracy.
+
+
+## V54: full minute-index state-space experiment
+
+V14 already uses fast and slow index slopes; V47 reconstructed sparse
+trajectories from matched forecast rows. V54 instead reads the original
+cached minute index responses and calibration timelines verified against
+the existing feature-cache source manifests. It uses only normal
+same-configuration observations available by the archived forecast
+cutoff under the existing assumed ten-minute publication delay.
+The last observation must match the replay row's exact anchor timestamp
+and temperature. Windows are capped at 90 minutes, require at least
+15 distinct observations spanning 20 minutes, and reject gaps over
+ten minutes. Missing, conflicting or invalid source caches are reported.
+
+Two fixed local-linear Kalman filter variants estimate level, tendency
+and covariance using actual observation spacing (acceleration process
+intensity 2 or 8). The last observed temperature anchors a damped
+trend projection. A heuristic predictive variance includes propagated
+state covariance, recent innovation variance, acceleration uncertainty,
+and half the baseline variance as a minimum. Neither the process
+parameters nor observation noise are claimed empirically calibrated.
+The existing V43 validation gate determines whether a 50/50 blend with
+V30 is accepted for a city/horizon. Unsupported groups retain V30.
+The full chronological cohort and existing score fingerprints remain
+unchanged. Raw-source loading is opt-in and uses no network requests.
+
+```powershell
+& .\.venv\Scripts\python.exe -m kalshi_edge.weather.hourly_v19_archive `
+  --days 90 `
+  --end-utc 2026-11-28T02:00:00Z `
+  --model-lab --state-space `
+  --output "data/weather/v54-historical.json"
+```
+
+The default index cache is data/weather/historical_archive_cache_v14;
+override --index-cache-dir for a different original cache location.
+Historical receipt assumptions are unverified and the source dates
+have been repeatedly examined. The new estimator is not independent
+meteorological information. No production forecast or trading changes.
