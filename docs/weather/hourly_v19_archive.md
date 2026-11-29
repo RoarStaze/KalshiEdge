@@ -316,3 +316,22 @@ This is full coverage of the planned **cached** test cohort, not all
 historical markets or a live coverage guarantee. The dates have already
 been examined; these results remain exploratory. Historical receipt
 delays are assumed. No new network requests or production changes.
+
+
+## V31: descriptive confidence reliability audit
+
+The existing offline walk-forward command now reports V14, V24 and V30
+on the full V30 cached test cohort at fixed confidence thresholds
+50%, 60%, 70%, 80%, 90% and 95%. Confidence is max(p,1-p);
+p>=0.5 predicts YES. Each threshold reports qualified rows, correct
+predictions, coverage relative to the entire cohort, conditional accuracy,
+mean confidence and unique qualified city-hours. Balanced accuracy
+averages qualified horizons within each qualified city-hour, then
+weights those city-hours equally. Qualified cohorts may differ between
+models. Non-overlapping confidence bins and pair-weighted top-label ECE
+are included in JSON. Empty bins have null accuracy/confidence.
+
+No forecasts, thresholds or orders are optimized or changed. These
+descriptive results do not establish future reliability, and correlated
+horizons must not be treated as independent observations. No additional
+downloads or production changes.
