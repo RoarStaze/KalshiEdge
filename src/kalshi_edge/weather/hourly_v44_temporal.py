@@ -69,14 +69,14 @@ def metrics(rows):
                 accuracy=sum((p>=.5)==bool(y) for p,y in rows)/n)
 
 
-def evaluate_temporal(groups,cutoff,validation,final):
-    history=History(groups);by=defaultdict(list);seen=set()
+def evaluate_temporal(groups,cutoff,validation,final, *, history_type=History, models=MODELS, selected_version="V44"):
+    history=history_type(groups);by=defaultdict(list);seen=set()
     def lookup(item):
         key=(item['city'],item['lead_minutes'],stamp(item['target_utc']))
         return key,history.rows[key]
     def predict(item,version):
         key,r=lookup(item);base=item['probabilities']['V30']
-        q=corrected(history,key[0],key[1],r,base,MODELS[version])
+        q=corrected(history,key[0],key[1],r,base,models[version])
         return (base if q is None else q),q is not None
     for item in validation:
         key,r=lookup(item)
@@ -86,13 +86,13 @@ def evaluate_temporal(groups,cutoff,validation,final):
     choices={};accepted={};audit=[]
     for key,items in sorted(by.items()):
         old=metrics([(r['probabilities']['V30'],r['outcome']) for r in items]);candidates={}
-        for version in MODELS:
+        for version in models:
             preds=[predict(r,version) for r in items]
             covered=sum(ok for _,ok in preds)
             m=metrics([(q,r['outcome']) for r,(q,_) in zip(items,preds)])
             ok=covered>=24 and m['brier']<=old['brier']-.001 and m['log_loss']<old['log_loss'] and m['accuracy']>=old['accuracy']
             candidates[version]=dict(metrics=m,covered=covered,accepted=ok)
-        passing=[v for v in MODELS if candidates[v]['accepted']];accepted[key]=set(passing)
+        passing=[v for v in models if candidates[v]['accepted']];accepted[key]=set(passing)
         choice=min(passing,key=lambda v:(candidates[v]['metrics']['brier'],candidates[v]['metrics']['log_loss'],v),default='V30')
         choices[key]=choice;audit.append(dict(city=key[0],lead_minutes=key[1],selected=choice,validation_pairs=len(items),v30=old,candidates=candidates))
     result=[];applied=Counter();seen=set()
@@ -100,9 +100,9 @@ def evaluate_temporal(groups,cutoff,validation,final):
         key,r=lookup(item)
         if key in seen or stamp(r['asof'])<cutoff:raise ValueError('INVALID_TEMPORAL_TEST_CUTOFF')
         seen.add(key);base=item['probabilities']['V30'];probs=dict(item['probabilities']);used={}
-        for v in MODELS:
+        for v in models:
             q,ok=predict(item,v) if v in accepted.get(key[:2],()) else (base,False)
             probs[v]=q;used[v]=ok;applied[v]+=int(ok)
-        choice=choices.get(key[:2],'V30');probs['V44']=probs[choice];applied['V44']+=int(used.get(choice,False))
+        choice=choices.get(key[:2],'V30');probs[selected_version]=probs[choice];applied[selected_version]+=int(used.get(choice,False))
         result.append(dict(item,probabilities=probs))
-    return result,dict(selected_groups=sum(v!='V30' for v in choices.values()),applied_pairs={v:applied[v] for v in (*MODELS,'V44')},groups=audit)
+    return result,dict(selected_groups=sum(v!='V30' for v in choices.values()),applied_pairs={v:applied[v] for v in (*models,selected_version)},groups=audit)
