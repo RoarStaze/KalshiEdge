@@ -117,7 +117,8 @@ async def collect_final_market_results_once(
         params=[]
         for table,kind in (
             ("weather_hourly_forward_snapshots","v9"),
-            ("weather_hourly_snapshots","legacy")):
+            ("weather_hourly_snapshots","legacy"),
+            ("weather_hourly_v30_shadow_snapshots","v30_shadow")):
             if table not in tables:
                 continue
             parts.append(f"""SELECT city,event_ticker,market_ticker,target_utc,
@@ -144,6 +145,13 @@ async def collect_final_market_results_once(
                 threshold=frozen["threshold_f"]
                 if (frozen["city"],frozen["event_ticker"],frozen["market_ticker"])!=key:
                     raise ValueError("INVALID_FROZEN_MARKET_IDENTITY")
+            elif kind=="v30_shadow":
+                from .hourly_v39_journal import validate_snapshot
+                frozen=validate_snapshot(raw,sha)
+                threshold=frozen["strike_f"]
+                if ((frozen["city"],frozen["event_ticker"],frozen["ticker"])!=key
+                    or frozen["target_utc"]!=target):
+                    raise ValueError("INVALID_SHADOW_MARKET_IDENTITY")
             else:
                 if _hash(raw)!=sha:
                     raise ValueError("TAMPERED_LEGACY_MARKET_FORECAST")

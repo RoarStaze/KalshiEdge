@@ -566,3 +566,35 @@ This is a one-shot live diagnostic, not a new historical download,
 training run, dashboard activation, or trading integration. A successful
 baseline-only result does not establish advanced V30 availability.
 The historic archive and prospective observation sources still differ.
+
+
+## V39: automatic prospective shadow journal
+
+When both existing model artifacts are present beside the weather database,
+the normal weather supervisor collects the isolated shadow LAMP anchors
+on its existing LAMP schedule and attempts V30 shadow inference after
+each official index refresh. It records the first successful prediction
+per city, target and nominal lead bucket, with the exact contract,
+baseline and shadow probabilities, decision/capture timestamps, and
+SHA-256 hashes of both model artifacts. Late captures and invalid
+probabilities are rejected; subsequent forecasts cannot replace saved
+snapshots. Missing artifacts or shadow errors do not activate or replace
+the production forecast. The existing official result collector now
+includes these immutable snapshots in its bounded settlement recovery.
+
+The collector-status.json file includes hourly_shadow and
+hourly_shadow_lamp. To inspect paired accuracy and Brier score against
+locally stored, independently revalidated official finalized contract
+results, run:
+
+```powershell
+& .\.venv\Scripts\python.exe -m kalshi_edge.weather.hourly_v39_journal
+```
+
+The audit reports advanced policies and V14-only fallbacks separately;
+unresolved or invalid evidence does not count as a win or loss. Different
+lead buckets can reference the same city-hour, so pair counts are not
+independent observations. This is a prospective forecast journal,
+not a certified live trading system. The frozen archive baseline retains
+its existing eight-day validity limit. No trading, dashboard replacement,
+historical downloads or training are enabled by this change.
