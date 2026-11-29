@@ -2,6 +2,7 @@
 from collections import defaultdict
 from datetime import datetime, timezone
 import math
+import time
 
 VERSIONS=('V14','V19','V20','V21','V23','V24','V25','V26','V27','V28')
 WINDOWS=((.30,.50,.65),(.45,.65,.80),(.60,.80,1.))
@@ -45,7 +46,8 @@ def summarize(rows, versions=VERSIONS):
     return dict(status='RESEARCH_SCORED',pairs=len(rows),unique_city_hours=len(events),models=models)
 
 
-def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=False):
+def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=False, progress=None):
+    progress=progress or (lambda _: None)
     if (analogue or boosted) and not full_coverage:raise ValueError('ANALOGUE_REQUIRES_FULL_COVERAGE')
     tagged=[];seen=set()
     for g in groups:
@@ -58,7 +60,9 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
     times=sorted({stamp(r['target_utc']) for _,_,r,_ in tagged})
     folds=[];all_rows=[];planned=0;complete=[];analogue_rows=[];boosted_rows=[]
     if len(times)>=20:
-        for v,s,e in WINDOWS:
+        for fold_number,(v,s,e) in enumerate(WINDOWS,1):
+            started=time.perf_counter()
+            progress(f'Walk-forward fold {fold_number}/{len(WINDOWS)}: scoring existing models')
             vs,ts=times[int(v*len(times))],times[int(s*len(times))]
             stop=times[int(e*len(times))] if e<1 else None
             before_end=lambda r:stop is None or stamp(r['target_utc'])<stop
@@ -84,23 +88,27 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
             all_rows.extend(rows)
             if full_coverage:
                 from .hourly_v30_coverage import complete_rows
+                progress(f'Fold {fold_number}: completing sparse V30 coverage')
                 filled, audit=complete_rows(groups,pool,(vs,ts,tc,sc),stop,rows,VERSIONS,summarize)
                 if len(filled)!=len(test):
                     raise ValueError('INCOMPLETE_COVERAGE')
                 folds[-1]['coverage_complete']=dict(audit,metrics=summarize(filled,(*VERSIONS,'V30')))
                 complete.extend(filled)
                 if analogue:
+                    progress(f'Fold {fold_number}: V40 analogue validation')
                     from .hourly_v40_analogue import evaluate_fold
                     candidate,details=evaluate_fold(groups,pool,tc,sc,analogue_validation,filled)
                     folds[-1]['v40_analogue']=dict(details,metrics=summarize(candidate,(*VERSIONS,'V30','V40')))
                     analogue_rows.extend(candidate)
                 if boosted:
+                    progress(f'Fold {fold_number}: V41 boosted validation')
                     from .hourly_v40_analogue import evaluate_fold
                     from .hourly_v41_boosted import fit_boosted, boosted_probability
                     candidate,details=evaluate_fold(groups,pool,tc,sc,analogue_validation,filled,
                         fitter=fit_boosted,predictor=boosted_probability,version='V41')
                     folds[-1]['v41_boosted']=dict(details,metrics=summarize(candidate,(*VERSIONS,'V30','V41')))
                     boosted_rows.extend(candidate)
+            progress(f'Fold {fold_number}/{len(WINDOWS)} complete in {time.perf_counter()-started:.2f}s')
     report=dict(mode='EXPLORATORY_CACHED_WALKFORWARD',eligible_for_live_promotion=False,real_orders_enabled=False,planned_pairs=planned,scored_pairs=len(all_rows),folds=folds,metrics=summarize(all_rows))
     if full_coverage:
         report['coverage_complete']=dict(planned_pairs=planned,scored_pairs=len(complete),
