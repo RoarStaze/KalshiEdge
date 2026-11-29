@@ -59,7 +59,7 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
             seen.add(key);tagged.append((city,lead,r,p))
     times=sorted({stamp(r['target_utc']) for _,_,r,_ in tagged})
     decision_times={(city,lead,stamp(r['target_utc'])):r['asof'] for city,lead,r,p in tagged}
-    folds=[];all_rows=[];planned=0;complete=[];analogue_rows=[];boosted_rows=[];lab_rows=[];temporal_rows=[];pooled_temporal_rows=[];ensemble_rows=[];trajectory_rows=[];spatial_rows=[];calibration_rows=[];stack_rows=[];state_rows=[];atmosphere_rows=[];dense_rows=[]
+    folds=[];all_rows=[];planned=0;complete=[];analogue_rows=[];boosted_rows=[];lab_rows=[];temporal_rows=[];pooled_temporal_rows=[];ensemble_rows=[];trajectory_rows=[];spatial_rows=[];calibration_rows=[];stack_rows=[];state_rows=[];atmosphere_rows=[];dense_rows=[];combined_rows=[]
     if len(times)>=20:
         for fold_number,(v,s,e) in enumerate(WINDOWS,1):
             started=time.perf_counter()
@@ -154,6 +154,12 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
                         dense,details=evaluate_dense(state_history,groups,pool,tc,sc,analogue_validation,filled)
                         folds[-1]['v56_dense']=dict(details,metrics=summarize(dense,(*VERSIONS,'V30','V56A','V56')))
                         dense_rows.extend(dense)
+                        if atmosphere_history is not None:
+                            progress(f'Fold {fold_number}: V57 dense nonlinear atmospheric learning')
+                            from .hourly_v57_nonlinear import evaluate_combined
+                            combined,details=evaluate_combined(state_history,atmosphere_history,groups,pool,tc,sc,analogue_validation,filled)
+                            folds[-1]['v57_combined']=dict(details,metrics=summarize(combined,(*VERSIONS,'V30','V57A','V57')))
+                            combined_rows.extend(combined)
                     from .hourly_v51_risk_policy import evaluate_risk_policy
                     folds[-1]['v51_risk_policy']=evaluate_risk_policy(analogue_validation,sc,calibration_input)
                 if selective:
@@ -348,5 +354,16 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
             single_decision=decision_audit([
                 dict(r,asof=decision_times[(r['city'],r['lead_minutes'],stamp(r['target_utc']))])
                 for r in dense_rows],models=('V24','V30','V56')),
+            eligible_for_live_promotion=False,real_orders_enabled=False)
+    if lab and state_history is not None and atmosphere_history is not None:
+        if len(combined_rows)!=planned:raise ValueError('COMBINED_INCOMPLETE_COHORT')
+        report['v57_combined']=dict(metrics=summarize(combined_rows,(*VERSIONS,'V30','V57A','V57')),
+            selected_groups=sum(f['v57_combined']['selected_groups'] for f in folds),
+            applied_pairs=sum(f['v57_combined']['applied_pairs']['V57'] for f in folds),
+            training_examples=[f['v57_combined']['train_rows'] for f in folds],
+            training_city_hour_clusters=[f['v57_combined']['unique_settlements'] for f in folds],
+            single_decision=decision_audit([
+                dict(r,asof=decision_times[(r['city'],r['lead_minutes'],stamp(r['target_utc']))])
+                for r in combined_rows],models=('V24','V30','V57')),
             eligible_for_live_promotion=False,real_orders_enabled=False)
     return report

@@ -1151,3 +1151,39 @@ the training sample count. No new network requests, data collection,
 or dependencies. Existing score cache fingerprints remain unchanged.
 Historical receipt delays are assumed and repeated test dates remain
 exploratory. No live prediction or trading changes.
+
+
+## V57: dense nonlinear atmospheric interactions
+
+Combining --model-lab --state-space --atmosphere activates V57.
+It uses the existing minute-index and V55 atmospheric caches, without
+requiring additional downloads. The V56 dense label sampler, cutoff,
+cluster weights and horizon-specific residual variance are reused.
+The station membership is inferred from the earliest available matched
+forecast for each city/configuration, never before its as-of time.
+A conflicting later membership invalidates the configuration from
+that time onward. Predictions require matching station membership
+and sufficiently fresh atmospheric observations. This is conservative
+reconstruction from matched forecast rows, not independently recorded
+historical membership publication.
+
+The feature basis combines V56 index trends and ten V55 atmospheric
+features with fixed squared terms and bounded trend/weather and
+diurnal/weather interactions. Robust ridge (penalty 48) estimates
+the temperature change. The model is nonlinear in its inputs but
+linear in its fitted coefficients; no neural network or physical
+simulation is claimed. Training examples must have labels available
+before the training cutoff. Existing earlier validation gates select
+a 50/50 blend with V30 per city/horizon; missing support retains V30.
+All matched test forecasts remain in the comparison.
+
+```powershell
+& .\.venv\Scripts\python.exe -m kalshi_edge.weather.hourly_v19_archive `
+  --days 90 --end-utc 2026-11-28T02:00:00Z `
+  --model-lab --state-space --atmosphere `
+  --output "data/weather/v57-historical.json"
+```
+
+No new dependencies or live behavior changes. Historical receipt
+times remain assumed, dense samples are correlated, and the repeated
+test dates are exploratory rather than independent evidence.
