@@ -172,7 +172,7 @@ def main():
     args=parser.parse_args()
     if args.db is None:
         from .status import weather_database_path
-        args.db=weather_database_path(Path.cwd())
+        args.db=weather_database_path(Path.cwd() / 'data' / 'bootstrap')
     try:
         report=compare_database(args.db)
     except (ValueError,KeyError,TypeError,sqlite3.Error,OSError) as exc:
