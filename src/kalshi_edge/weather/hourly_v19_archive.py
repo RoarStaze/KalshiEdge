@@ -868,6 +868,13 @@ def main():
             fmt=lambda x:f"{x:.4f}" if x is not None else "N/A"
             print(f'90% single-decision {name}: {m["correct"]}/{m["decisions"]} correct; '
                   f'accuracy {fmt(m["accuracy"])}; coverage {fmt(m["coverage"])}')
+        v=result["v29_walkforward"]["v51_risk_policy"]
+        print("V51 chronological confidence-policy comparison")
+        for i,fold in enumerate(v["folds"],1):
+            print(f'Fold {i}: {fold["selected"]} | calibration city-hours={fold["calibration_city_hours"]} | selection V30={fold["validation"]["V30"]} V51={fold["validation"]["V51"]}')
+        for name,m in v["metrics"].items():
+            fmt=lambda x:f"{x:.4f}" if x is not None else "N/A"
+            print(f'{name}: {m["correct"]}/{m["decisions"]} correct; incorrect {m["incorrect"]}; accuracy {fmt(m["accuracy"])}; coverage {fmt(m["coverage"])}')
         print("Historical exploratory model comparison; no live certification. JSON:",a.output)
         return
     if a.decision_only:
