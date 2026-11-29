@@ -528,6 +528,8 @@ def compare_archived_models(cases: list[dict], *,
                                     _iso(row["market_settlement_ts"])).isoformat(),
                                 "source_config_version": row["source_config_version"],
                                 "current": row["current_index_f"],
+                                "index_event_utc": (_iso(row["target_utc"])-
+                                    timedelta(hours=row["hours_ahead"])).isoformat(),
                                 "mean": new_mean,
                                 "sigma": new_sigma,
                                 "p": probability,
