@@ -95,8 +95,8 @@ def metrics(rows):
                 accuracy=sum((p>=.5)==bool(y) for p,y in rows)/n)
 
 
-def evaluate_lab(groups,pool,cutoff,selected_at,validation,final):
-    fit=fit_lab(pool,cutoff);index={}
+def evaluate_lab(groups,pool,cutoff,selected_at,validation,final, *, fitter=fit_lab, predictor=probability, models=MODELS, selected_version="V43"):
+    fit=fitter(pool,cutoff);index={}
     for g in groups:
         for r,p in g['pairs']:
             key=(g['meta']['city'],g['meta']['lead_minutes'],stamp(r['target_utc']))
@@ -107,7 +107,7 @@ def evaluate_lab(groups,pool,cutoff,selected_at,validation,final):
         r,p=index[key];return key,r,p
     def blend(item,version):
         key,r,p=lookup(item);base=item['probabilities']['V30']
-        q=probability(key[0],key[1],r,p,fit,version)
+        q=predictor(key[0],key[1],r,p,fit,version)
         return (base if q is None else .5*base+.5*q),q is not None
     by=defaultdict(list);seen=set()
     for item in validation:
@@ -118,13 +118,13 @@ def evaluate_lab(groups,pool,cutoff,selected_at,validation,final):
     choices={};audit=[];accepted={}
     for key,items in sorted(by.items()):
         old=metrics([(r['probabilities']['V30'],r['outcome']) for r in items]);candidates={}
-        for version in MODELS:
+        for version in models:
             preds=[blend(r,version) for r in items]
             m=metrics([(q,r['outcome']) for r,(q,_) in zip(items,preds)])
             covered=sum(ok for _,ok in preds)
             ok=covered>=24 and m['brier']<=old['brier']-.001 and m['log_loss']<old['log_loss'] and m['accuracy']>=old['accuracy']
             candidates[version]=dict(metrics=m,covered=covered,accepted=ok)
-        passing=[v for v in MODELS if candidates[v]['accepted']]
+        passing=[v for v in models if candidates[v]['accepted']]
         accepted[key]=set(passing)
         choice=min(passing,key=lambda v:(candidates[v]['metrics']['brier'],candidates[v]['metrics']['log_loss'],v),default='V30')
         choices[key]=choice;audit.append(dict(city=key[0],lead_minutes=key[1],validation_pairs=len(items),v30=old,candidates=candidates,selected=choice))
@@ -133,9 +133,9 @@ def evaluate_lab(groups,pool,cutoff,selected_at,validation,final):
         key,r,p=lookup(item)
         if key in seen or stamp(r['asof'])<selected_at:raise ValueError('INVALID_LAB_TEST_CUTOFF')
         seen.add(key);base=item['probabilities']['V30'];probs=dict(item['probabilities']);available={}
-        for version in MODELS:
+        for version in models:
             q,ok=blend(item,version) if version in accepted.get(key[:2],()) else (base,False)
             probs[version]=q;available[version]=ok;applied[version]+=int(ok)
-        choice=choices.get(key[:2],'V30');probs['V43']=probs[choice];applied['V43']+=int(available.get(choice,False))
+        choice=choices.get(key[:2],'V30');probs[selected_version]=probs[choice];applied[selected_version]+=int(available.get(choice,False))
         result.append(dict(item,probabilities=probs))
-    return result,dict(train_rows=fit['train_rows'],unique_settlements=fit['unique_settlements'],selected_groups=sum(v!='V30' for v in choices.values()),applied_pairs={v:applied[v] for v in (*MODELS,'V43')},groups=audit)
+    return result,dict(train_rows=fit['train_rows'],unique_settlements=fit['unique_settlements'],selected_groups=sum(v!='V30' for v in choices.values()),applied_pairs={v:applied[v] for v in (*models,selected_version)},groups=audit)
