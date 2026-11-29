@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Awaitable, Callable
 
-from .collection import collect_metars_once
+from .collection import collect_constituent_metars_once, collect_metars_once
 from .nwp_collection import collect_recent
 from .prospective import capture_station_snapshots
 from .settlement_collector import poll_settlements
@@ -32,6 +32,7 @@ from .hourly_model_comparison import (
     compare_local_weather_models, write_local_comparison,
 )
 from .hourly_physics import collect_hourly_physics_once
+from .hourly_lamp import collect_lamp_once
 from .hourly_physical_learning import (
     journal_physical_pairs, freeze_candidate_locks,
 )
@@ -55,6 +56,7 @@ HOURLY_SETTLE_SECONDS = 300
 HOURLY_QUOTES_SECONDS = 20
 HOURLY_COMPARISON_SECONDS = 3600
 PHYSICAL_NWP_SECONDS = 3600
+LAMP_SECONDS = 900
 
 
 def _missing_decoder_modules() -> list[str]:
@@ -139,7 +141,7 @@ class WeatherSupervisor:
         self,
         db_path: Path,
         *,
-        metar_collect: Callable[[Path], Awaitable[dict]] = collect_metars_once,
+        metar_collect: Callable[[Path], Awaitable[dict]] = collect_constituent_metars_once,
         nwp_collect: Callable[[Path], Awaitable[dict]] = collect_recent,
         ensure_decoder: Callable[[], dict] | None = None,
         forecast_capture: Callable[[Path], dict] = capture_station_snapshots,
@@ -162,6 +164,7 @@ class WeatherSupervisor:
         self._hourly_quotes = {"state":"STARTING"}
         self._hourly_model_comparison = {"state":"STARTING"}
         self._hourly_physics = {"state":"STARTING"}
+        self._lamp = {"state":"STARTING"}
         self._hourly = {city: {"state":"STARTING"} for city in
                         ("chicago","nyc","la-coastal","miami")}
         self._hourly_settlement = {"state":"STARTING","verified":0}
@@ -189,6 +192,7 @@ class WeatherSupervisor:
             "hourly": self._hourly,
             "hourly_settlement": self._hourly_settlement,
             "hourly_physics": self._hourly_physics,
+            "hourly_lamp": self._lamp,
             "hourly_quotes": self._hourly_quotes,
             "hourly_model_comparison": self._hourly_model_comparison,
             "real_orders_enabled": False,
@@ -385,6 +389,13 @@ class WeatherSupervisor:
                           "reason":f"{type(exc).__name__}: {exc}"[:220]}
         self._persist()
 
+    async def poll_lamp(self) -> None:
+        try:
+            self._lamp=await asyncio.wait_for(collect_lamp_once(self.db_path),timeout=180)
+        except Exception as exc:
+            self._lamp={"state":"UNAVAILABLE","reason":f"{type(exc).__name__}: {exc}"[:200]}
+        self._persist()
+
     async def poll_hourly_physics(self) -> None:
         """Official station configs + physically sampled NOAA guidance.
 
@@ -567,6 +578,8 @@ class WeatherSupervisor:
             every(self.poll_hourly_model_comparison, HOURLY_COMPARISON_SECONDS),
             every(self.poll_hourly_settlements, HOURLY_SETTLE_SECONDS),
             every(self.poll_hourly_physics, PHYSICAL_NWP_SECONDS),
+            every(self.poll_lamp, LAMP_SECONDS),
+            every(self.poll_metar, METAR_SECONDS),
         )
 
 

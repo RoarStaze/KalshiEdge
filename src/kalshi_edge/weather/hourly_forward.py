@@ -202,6 +202,10 @@ def journal_forward(db_path: Path, *, asof: datetime | None = None,
         for row in forecasts:
             try:
                 frozen=_freeze(conn,row,now)
+                # Same exact forecast cutoff and contract as the incumbent.
+                # Record once, before outcome, with the immutable snapshot.
+                from .hourly_v19 import freeze_v19
+                frozen['v19']=freeze_v19(conn,frozen)
                 raw=json.dumps(frozen,sort_keys=True,allow_nan=False)
                 cur=conn.execute("""INSERT OR IGNORE INTO weather_hourly_forward_snapshots
                     (city,event_ticker,market_ticker,target_utc,lead_bucket,
