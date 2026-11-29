@@ -203,3 +203,25 @@ def test_offline_requires_cache_and_cannot_reconstruct(tmp_path,monkeypatch):
     with pytest.raises(ValueError,match="OFFLINE_FEATURE_CACHE_MISS"):
         archive.run(None,cities=("chicago",),start=T-timedelta(days=1),end=T,
                     leads=(30,),cache_dir=tmp_path,offline=True)
+
+
+def test_v25_preserves_final_cohort_and_calibration_is_training_only():
+    pairs=[]
+    for i in range(180):
+        r=row(T+timedelta(hours=i))
+        r.update(current=50.,mean=50.,sigma=1.,p=.15865525393145707,
+                 strike=51.,actual=52.,outcome=1)
+        p=dict(mean_f=50.,sigma_f=1.,observed_weight=1.,
+               v21_delta_f=0.,v23_obs_delta_f=0.)
+        pairs.append((r,p))
+    report=score_group(pairs)
+    a=report["v25_distribution"]
+    assert a["fit"]["n"]>=24
+    assert a["selected_final"]["hours"]==report["v24_residual"]["selected_final"]["hours"]==36
+    changed=[(dict(r,actual=48.,outcome=0) if i>=144 else r,p)
+             for i,(r,p) in enumerate(pairs)]
+    b=score_group(changed)["v25_distribution"]
+    assert a["fit"]==b["fit"]
+    assert a["selected"]==b["selected"]
+    assert a["validation_distribution"]==b["validation_distribution"]
+    assert a["eligible_for_live_promotion"] is False

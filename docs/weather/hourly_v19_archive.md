@@ -174,3 +174,23 @@ These are exploratory results on dates already examined; they cannot
 establish independent performance or certify live deployment. No live
 predictor or order behavior is changed. The NYC undersampled groups
 remain unscored under the existing minimums.
+
+
+## V25: offline empirical residual probabilities
+
+The same `--offline` command now evaluates V25 on the original V24
+partitions. In the training partition only, expanding blocks of 16
+targets after an initial 48 targets fit V24 using settled earlier labels
+and estimate standardized temperature errors on the next block. A minimum
+24 such errors is needed. The probability at the strike is estimated by
+a Gaussian-kernel smoothed empirical survival distribution (bandwidth
+0.35 standardized units), shrunk by 24 standard-normal pseudo-observations.
+A fixed equal-weight mixture combines that probability with V24's selected
+policy. Temperature means and uncertainty moments are left unchanged;
+this experiment calibrates contract probabilities, not a full distribution.
+
+Selection requires better validation Brier and log loss without lower
+accuracy. Sparse groups retain V24. The same final rows are scored; no
+weather downloads, live collection or production changes are required.
+The repeatedly examined historical period is exploratory, not an independent
+lockbox. A new chronological evaluation is needed before deployment.
