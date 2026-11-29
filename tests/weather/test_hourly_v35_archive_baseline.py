@@ -28,3 +28,14 @@ def test_archive_points_never_replace_live_or_current_observations():
     archive=[(old,old+600000,99.,'normal'),(old-60000,old+540000,40.,'normal'),(ms-600000,ms,99.,'normal'),(old-120000,ms+1,99.,'normal')]
     combined=merge_diurnal(live,archive,T)
     assert combined==[archive[1],*live]
+
+
+def test_baseline_pack_requires_exact_config_horizon_and_fresh_cutoff():
+    from kalshi_edge.weather.hourly_v35_archive_baseline import baseline_entry
+    entry=dict(city='chicago',config='c1',lead=30,parameters={})
+    pack=dict(cutoff=T.isoformat(),entries=[entry],analogues=[dict(city='chicago',config='c1',points=[[1,2,50.,'normal']])])
+    assert baseline_entry(pack,'chicago','c1',30,T)==(entry,[[1,2,50.,'normal']])
+    assert baseline_entry(pack,'chicago','c2',30,T)==(None,[])
+    assert baseline_entry(pack,'chicago','c1',15,T)[0] is None
+    assert baseline_entry(pack,'chicago','c1',30,T+timedelta(days=9))==(None,[])
+    assert baseline_entry(pack,'chicago','c1',30,T-timedelta(seconds=1))==(None,[])
