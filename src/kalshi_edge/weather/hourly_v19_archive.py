@@ -300,6 +300,21 @@ class Archive:
         return raw.decode("utf-8-sig")
 
 
+class FastReplayClient:
+    """Prevent a cache miss from triggering a bulk historical index download."""
+    def __init__(self,client):
+        self.client=client
+        self.deadline=time.monotonic()+180.
+    def get(self,url,**kwargs):
+        if url in {f"{API}/live_data/weather/{city}" for city in CITIES}:
+            raise ValueError("FAST_INDEX_CACHE_MISS")
+        remaining=self.deadline-time.monotonic()
+        if remaining<=0:
+            raise ValueError("FAST_MARKET_METADATA_TIME_BUDGET_EXHAUSTED")
+        kwargs["timeout"]=min(15.,remaining)
+        return self.client.get(url,**kwargs)
+
+
 def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=None,
         nwp=False,nwp_max_fields=0,fast=False):
     if fast and nwp:
@@ -322,7 +337,7 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
         print("V23: building feature cache from existing archives; no new station or grid downloads.",flush=True)
     archive=Archive(client,cache_dir/"station",interval,cache_only=fast)
     oof={}
-    baseline=run_market_backtest(client,cities=cities,start=start,end=end,leads=leads,
+    baseline=run_market_backtest(FastReplayClient(client) if fast else client,cities=cities,start=start,end=end,leads=leads,
         challenger="v14",cache_dir=index_cache_dir or cache_dir/"index",request_interval_seconds=interval,
         archive_ensemble_rows=oof)
     timelines={};errors={}
