@@ -66,3 +66,10 @@ def test_full_walkforward_scores_every_planned_pair_without_changing_v29():
         m=confidence['models'][version]['thresholds']['0.50']
         assert m['qualified_pairs']==200
         assert m['accuracy']==pytest.approx(full['metrics']['models'][version]['accuracy'])
+    decisions=b['single_decision_audit']
+    assert decisions['available_city_hours']==200
+    assert decisions['available_pairs']==200
+    for version in ('V14','V24','V30'):
+        m=decisions['models'][version]['0.50']
+        assert m['decisions']==200 and m['coverage']==1.
+        assert m['accuracy']==pytest.approx(full['metrics']['models'][version]['accuracy'])
