@@ -165,6 +165,8 @@ class WeatherSupervisor:
         self._hourly_model_comparison = {"state":"STARTING"}
         self._hourly_physics = {"state":"STARTING"}
         self._lamp = {"state":"STARTING"}
+        self._shadow_lamp = {"state":"STARTING"}
+        self._shadow = {"state":"STARTING"}
         self._hourly = {city: {"state":"STARTING"} for city in
                         ("chicago","nyc","la-coastal","miami")}
         self._hourly_settlement = {"state":"STARTING","verified":0}
@@ -193,6 +195,8 @@ class WeatherSupervisor:
             "hourly_settlement": self._hourly_settlement,
             "hourly_physics": self._hourly_physics,
             "hourly_lamp": self._lamp,
+            "hourly_shadow_lamp": self._shadow_lamp,
+            "hourly_shadow": self._shadow,
             "hourly_quotes": self._hourly_quotes,
             "hourly_model_comparison": self._hourly_model_comparison,
             "real_orders_enabled": False,
@@ -353,6 +357,11 @@ class WeatherSupervisor:
             self._hourly = report.get("cities",{})
             if not isinstance(self._hourly,dict):
                 raise ValueError("hourly sources missing")
+            try:
+                from .hourly_v39_journal import capture_shadow
+                self._shadow=await asyncio.to_thread(capture_shadow,self.db_path)
+            except Exception as exc:
+                self._shadow={"state":"UNAVAILABLE","reason":f"{type(exc).__name__}: {exc}"[:180]}
             frozen = await asyncio.to_thread(journal_hourly_forecasts,self.db_path)
             self._hourly["journal"]={"state":"READY",
                                      "new_forecasts":frozen["inserted"]}
@@ -394,6 +403,18 @@ class WeatherSupervisor:
             self._lamp=await asyncio.wait_for(collect_lamp_once(self.db_path),timeout=180)
         except Exception as exc:
             self._lamp={"state":"UNAVAILABLE","reason":f"{type(exc).__name__}: {exc}"[:200]}
+        self._persist()
+        # Preserve the existing production LAMP worker. Shadow anchors
+        # are a separate table and collection is opt-in via local artifacts.
+        if all((self.db_path.parent/name).is_file() for name in
+               ("v33-shadow-policy.json","v35-archive-baseline.json")):
+            try:
+                self._shadow_lamp=await asyncio.wait_for(
+                    collect_lamp_once(self.db_path,shadow_anchors=True),timeout=180)
+            except Exception as exc:
+                self._shadow_lamp={"state":"UNAVAILABLE","reason":f"{type(exc).__name__}: {exc}"[:180]}
+        else:
+            self._shadow_lamp={"state":"ARTIFACTS_MISSING"}
         self._persist()
 
     async def poll_hourly_physics(self) -> None:
