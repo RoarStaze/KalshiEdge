@@ -93,4 +93,9 @@ def walkforward(groups, scorer, *, full_coverage=False):
             fallback_pairs=len(complete)-len(all_rows),metrics=summarize(complete,(*VERSIONS,'V30')))
         from .hourly_v31_confidence import confidence_audit
         report['confidence_audit']=confidence_audit(complete)
+        from .hourly_v32_decision import decision_audit
+        decision_times={(city,lead,stamp(r['target_utc'])):r['asof'] for city,lead,r,p in tagged}
+        report['single_decision_audit']=decision_audit([
+            dict(r,asof=decision_times[(r['city'],r['lead_minutes'],stamp(r['target_utc']))])
+            for r in complete])
     return report
