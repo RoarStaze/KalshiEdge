@@ -1118,3 +1118,36 @@ training evidence, selected groups and results are in the JSON.
 Historical receipt delays are assumed, not verified; source availability
 and accuracy improvement require an actual replay. Repeated test dates
 remain exploratory. No production model or trading changes.
+
+
+## V56: dense archived index temperature learning
+
+The existing --model-lab --state-space command additionally evaluates
+V56. Unlike V54's fixed extrapolator, V56 trains directly on exact
+quarter-hour archived index observations with five nominal forecast
+horizons. It uses the manifest-checked V54 history, requiring normal
+same-configuration points, forecast-time availability under the
+historical receipt assumption, an exact current anchor, and sufficient
+history without large gaps. Each target must have become available by
+the fold's training cutoff. No contract threshold or contract outcome
+is needed for training. The supervised label is future index minus
+current index temperature. Four overlapping target times per hour and
+five lead times are weighted jointly to total one per city-hour;
+these clusters are not independent samples or market settlements.
+
+Features include 5/15/30/60-minute slopes, slope disagreement,
+recent range, current temperature, actual lead from the index anchor,
+and city-specific diurnal interactions. A fixed robust ridge model
+(penalty 16, three Huber iterations) estimates temperature change.
+At least 48 city-hour clusters are required. Per-horizon residual
+variance is estimated in-fit with shrinkage to a fixed prior. This
+is not independently calibrated predictive uncertainty.
+
+The earlier validation gate selects a 50/50 probability blend with
+V30 per city/horizon, with the full matched contract test cohort
+and V30 fallback preserved. V56 prints the actual dense training
+sample and city-hour counts; the loaded minute count is not itself
+the training sample count. No new network requests, data collection,
+or dependencies. Existing score cache fingerprints remain unchanged.
+Historical receipt delays are assumed and repeated test dates remain
+exploratory. No live prediction or trading changes.
