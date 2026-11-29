@@ -515,6 +515,7 @@ def compare_archived_models(cases: list[dict], *,
                             "settlement_ts":row["market_settlement_ts"],
                             "probability_yes":probability,
                             "actual_yes":row["market_outcome_yes"],
+                            "market_ticker":row.get("market_ticker"),
                         })
             except (KeyError, ValueError, TypeError, OverflowError,
                     ZeroDivisionError, IndexError) as exc:
