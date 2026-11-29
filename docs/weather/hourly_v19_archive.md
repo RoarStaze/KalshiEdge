@@ -598,3 +598,34 @@ independent observations. This is a prospective forecast journal,
 not a certified live trading system. The frozen archive baseline retains
 its existing eight-day validity limit. No trading, dashboard replacement,
 historical downloads or training are enabled by this change.
+
+
+## V40: conditional historical analogue predictor
+
+The existing --offline --walkforward command also evaluates a pooled
+nonparametric error distribution. For each common chronological fold,
+donors come only from its protected training pool with labels available
+by the original training cutoff. A fixed weighted distance over V26
+standardized trend/disagreement, missingness, hour, horizon and city
+features defines Gaussian kernel weights. Each city-hour has total
+base weight one across its donor horizons. Normalized temperature
+residuals are clipped to +/-6 and converted to a smooth empirical
+survival probability at the requested strike. Low total kernel mass,
+fewer than 12 effective weighted city-hours, or missing features
+retain V30. There are no new dependencies beyond NumPy.
+
+The challenger mixes that probability equally with V30. Each previously
+scored group must have at least 24 usable validation forecasts and
+improve validation Brier by at least 0.001, improve log loss, and
+not reduce validation directional accuracy. Otherwise its test rows
+remain V30. Sparse groups retain their existing V30 fallback. All
+planned test rows remain in the comparison. The report includes
+per-fold validation choices, applied pairs, full-cohort and city-hour
+balanced metrics, and fixed earliest-qualification accuracy at 90%
+confidence. The validation period is reused for multiple model choices;
+the historical test windows have been examined repeatedly. The
+comparison is exploratory, not independent live evidence.
+
+No downloads, live collection, artifact replacement, production model
+changes or orders are initiated. Run the same cached offline command
+and inspect "V40 conditional historical analogue comparison".
