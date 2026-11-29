@@ -880,3 +880,27 @@ including V30 fallback and the 90% earliest-qualification audit.
 No new downloads or live activation. The repeatedly inspected test
 windows are exploratory; actual station features may not improve
 accuracy and require independent validation before production use.
+
+
+## V49: paired diagnostic audit (not a new forecasting model)
+
+The existing --model-lab command now includes a paired analysis of V24,
+V30, V43A, V44 and V48 on exactly the same scored rows. It joins the
+source row by city, target and horizon and rejects mismatched incumbent
+probabilities, labels or cohort membership. Directional rescues and
+harms count forecast pairs, not independent city-hours. The 90% mistake
+list uses the original earliest-qualification policy, allowing different
+strikes at different horizons. City/horizon error counts, Brier scores,
+and paired differences are retained in the JSON.
+
+The balanced Brier difference is candidate minus V30; negative favors
+the candidate. Its descriptive interval uses 2,000 seeded bootstrap
+resamples of whole UTC dates, jointly across cities, with equal weight
+per city-hour within the resample. Fewer than eight observed dates
+produces no interval. This does not account for multi-day dependence,
+the small number of observed dates, repeated model development on these
+windows or multiple comparisons. It is not an independent confidence
+interval for prospective improvement, a promotion gate, or a trading
+decision. Do not tune specifically to the identified historical mistakes.
+No model, upstream score-cache fingerprint, data collection or order
+behavior changes.
