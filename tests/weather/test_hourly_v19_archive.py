@@ -84,3 +84,25 @@ def test_v21_keeps_identical_holdout_and_never_selects_using_final_labels():
     assert a["validation_tendency"]==b["validation_tendency"]
     assert a["selected_final"]["brier"]!=b["selected_final"]["brier"]
     assert a["eligible_for_live_promotion"] is False
+
+
+def test_v22_missing_fields_fall_back_and_holdout_labels_do_not_change_selection():
+    pairs=[]
+    for i in range(180):
+        r=row(T+timedelta(hours=i))
+        r.update(current=50.,mean=49.,sigma=1.,p=.2,strike=51.,actual=52.,outcome=1)
+        p=dict(mean_f=49.,sigma_f=1.,observed_weight=1.,v21_delta_f=-1.,
+               v22_deltas={"HRRR":2.,"NBM":1.5} if i%10 else {})
+        pairs.append((r,p))
+    a=score_group(pairs)
+    v=a["v22_nwp"]
+    assert v["selected"]!="V21"
+    assert v["selected_final"]["hours"]==a["v21_tendency"]["selected_final"]["hours"]==36
+    assert v["selected_final"]["brier"]<a["v21_tendency"]["selected_final"]["brier"]
+    changed=[(dict(r,actual=49.,outcome=0) if i>=144 else r,p)
+             for i,(r,p) in enumerate(pairs)]
+    b=score_group(changed)["v22_nwp"]
+    assert v["fit"]==b["fit"]
+    assert v["selected"]==b["selected"]
+    assert v["validation_nwp"]==b["validation_nwp"]
+    assert v["eligible_for_live_promotion"] is False
