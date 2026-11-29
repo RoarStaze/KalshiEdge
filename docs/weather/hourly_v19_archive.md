@@ -475,3 +475,37 @@ input gaps. Fresh live slopes, current configuration, market metadata,
 LAMP anchor fields and ASOS observations may still be unavailable.
 V33's historical parity does not establish parity for these refitted
 baselines. The dashboard and trading behavior remain unchanged.
+
+
+## V36: current-receipt trend features and reduced-feature baseline
+
+The live collector retrieves a two-hour index window, while the existing
+historical training loader requires every observation's first local
+receipt to be at most ten minutes after its event. An older observation
+already received before a current decision can be useful for a current
+trend even when it is inadmissible for historical replay. V36 separates
+these uses in the read-only shadow bridge. The new loader checks the
+original stored point, city/configuration, source digest format,
+contributors, event and receipt chronology, and rejects explicit
+synthetic/backfilled points. The latest point must still be no older
+than ten minutes. Required 8–18 minute, 24–42 minute, and 10–50 minute
+gaps remain intact. No future receipt is used. The maximum delay of the
+selected receipts is reported. Historical training and analogue receipt
+requirements are unchanged. This is a prospective feature change, not
+proof that the new feature distribution matches the archived replay.
+
+For archive groups that fail specifically with
+INSUFFICIENT_DIURNAL_DIVERSITY, the exporter fits a separate robust
+V14 baseline with the diurnal coefficient disabled. Original defaults
+and diversity checks remain unchanged elsewhere. These entries are
+marked use_diurnal=false and force the shadow bridge to use V14 only,
+not the V30 correction chain. Re-run the V35 offline exporter to
+regenerate the baseline pack, then run the V34 bridge as before.
+The four absent models from the previous export may now fit, subject
+to all other training requirements. No performance claims transfer to
+these reduced-feature models.
+
+This does not fetch new index history or synthesize current data.
+The live database may genuinely lack recent readings, usable market
+metadata or same-cycle LAMP fields. The diagnostic still returns an
+explicit reason in such cases. No production model or order changes.
