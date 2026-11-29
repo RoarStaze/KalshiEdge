@@ -59,7 +59,7 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
             seen.add(key);tagged.append((city,lead,r,p))
     times=sorted({stamp(r['target_utc']) for _,_,r,_ in tagged})
     decision_times={(city,lead,stamp(r['target_utc'])):r['asof'] for city,lead,r,p in tagged}
-    folds=[];all_rows=[];planned=0;complete=[];analogue_rows=[];boosted_rows=[];lab_rows=[];temporal_rows=[];pooled_temporal_rows=[]
+    folds=[];all_rows=[];planned=0;complete=[];analogue_rows=[];boosted_rows=[];lab_rows=[];temporal_rows=[];pooled_temporal_rows=[];ensemble_rows=[]
     if len(times)>=20:
         for fold_number,(v,s,e) in enumerate(WINDOWS,1):
             started=time.perf_counter()
@@ -111,6 +111,11 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
                     candidate,details=evaluate_pooled(groups,sc,analogue_validation,filled)
                     folds[-1]['v45_pooled_temporal']=dict(details,metrics=summarize(candidate,(*VERSIONS,'V30',*POOLED_TEMPORAL_MODELS,'V45')))
                     pooled_temporal_rows.extend(candidate)
+                    progress(f'Fold {fold_number}: V46 constrained temperature ensemble')
+                    from .hourly_v46_ensemble import evaluate_ensemble, MODELS as ENSEMBLE_MODELS
+                    candidate,details=evaluate_ensemble(groups,pool,tc,sc,analogue_validation,filled)
+                    folds[-1]['v46_ensemble']=dict(details,metrics=summarize(candidate,(*VERSIONS,'V30',*ENSEMBLE_MODELS,'V46')))
+                    ensemble_rows.extend(candidate)
                 if selective:
                     from .hourly_v42_selective import select_policy, evaluate
                     selection=select_policy(analogue_validation,sc)
@@ -202,5 +207,15 @@ def walkforward(groups, scorer, *, full_coverage=False, analogue=False, boosted=
             single_decision=decision_audit([
                 dict(r,asof=decision_times[(r['city'],r['lead_minutes'],stamp(r['target_utc']))])
                 for r in pooled_temporal_rows],models=('V24','V30',*POOLED_TEMPORAL_MODELS,'V45')),
+            eligible_for_live_promotion=False,real_orders_enabled=False)
+    if lab:
+        from .hourly_v46_ensemble import MODELS as ENSEMBLE_MODELS
+        if len(ensemble_rows)!=planned:raise ValueError('ENSEMBLE_INCOMPLETE_COHORT')
+        report['v46_ensemble']=dict(metrics=summarize(ensemble_rows,(*VERSIONS,'V30',*ENSEMBLE_MODELS,'V46')),
+            selected_groups=sum(f['v46_ensemble']['selected_groups'] for f in folds),
+            applied_pairs={v:sum(f['v46_ensemble']['applied_pairs'][v] for f in folds) for v in (*ENSEMBLE_MODELS,'V46')},
+            single_decision=decision_audit([
+                dict(r,asof=decision_times[(r['city'],r['lead_minutes'],stamp(r['target_utc']))])
+                for r in ensemble_rows],models=('V24','V30',*ENSEMBLE_MODELS,'V46')),
             eligible_for_live_promotion=False,real_orders_enabled=False)
     return report
