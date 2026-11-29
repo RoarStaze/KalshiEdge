@@ -338,9 +338,37 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
         print("V23: building feature cache from existing archives; no new station or grid downloads.",flush=True)
     archive=Archive(client,cache_dir/"station",interval,cache_only=fast)
     oof={}
-    baseline=run_market_backtest(FastReplayClient(client) if fast else client,cities=cities,start=start,end=end,leads=leads,
-        challenger="v14",cache_dir=index_cache_dir or cache_dir/"index",request_interval_seconds=interval,
-        archive_ensemble_rows=oof)
+    if fast:
+        replay_client=FastReplayClient(client)
+        baseline={"groups":[],"receipt_assumption":"EVENT_TIME_PLUS_10_MINUTES_UNVERIFIED"}
+        for city in cities:
+            city_id=dict(start=start.isoformat(),end=end.isoformat(),city=city,
+                         leads=list(leads),baseline="RECONSTRUCTED_V14_ARCHIVE_V1")
+            city_path=cache_dir/"fast_baseline_v23"/(hashlib.sha256(
+                fast_canonical(city_id).encode()).hexdigest()+".json")
+            if city_path.is_file():
+                saved=read_pairs(city_path,city_id)
+                baseline["groups"].extend(saved["groups"])
+                for item in saved["rows"]:
+                    oof[(city,item["lead"])]=item["rows"]
+                print(f"V23: {city} baseline cache hit.",flush=True)
+                continue
+            print(f"V23: reconstructing {city} historical baseline.",flush=True)
+            city_rows={}
+            city_report=run_market_backtest(replay_client,cities=(city,),start=start,end=end,leads=leads,
+                challenger="v14",cache_dir=index_cache_dir or cache_dir/"index",
+                request_interval_seconds=interval,archive_ensemble_rows=city_rows)
+            baseline["groups"].extend(city_report["groups"])
+            oof.update(city_rows)
+            if len(city_report["groups"])==len(leads) and not any(
+                    g.get("status") in ("HISTORICAL_SOURCE_UNAVAILABLE","HISTORICAL_MARKET_REPLAY_INVALID")
+                    for g in city_report["groups"]):
+                write_pairs(city_path,city_id,dict(groups=city_report["groups"],
+                    rows=[dict(lead=lead,rows=rows) for (_,lead),rows in city_rows.items()]))
+    else:
+        baseline=run_market_backtest(client,cities=cities,start=start,end=end,leads=leads,
+            challenger="v14",cache_dir=index_cache_dir or cache_dir/"index",
+            request_interval_seconds=interval,archive_ensemble_rows=oof)
     timelines={};errors={}
     if fast:
         for group in baseline["groups"]:
@@ -475,6 +503,8 @@ def run(client,*,cities,start,end,leads,cache_dir,interval=2.,index_cache_dir=No
     report["matched_hours"]=sum(g["matched_hours"] for g in report["groups"])
     report["status"]=("RESEARCH_SCORED" if any(g["status"]=="RESEARCH_SCORED" for g in report["groups"])
         else "DESCRIPTIVE_ONLY" if report["matched_hours"] else "NO_ELIGIBLE_STATION_PAIRS")
+    if fast and errors:
+        report["status"]="FAST_REPLAY_INCOMPLETE"
     return report
 
 
@@ -596,10 +626,12 @@ def main():
         else:
             print("V23: INSUFFICIENT_EVIDENCE")
         print("Feature cache:",result["pair_cache"])
+        if result["status"]=="FAST_REPLAY_INCOMPLETE":
+            print("Incomplete source coverage; do not compare partial totals with V21.")
     print("Source errors:",json.dumps(result["source_errors"]))
     print("Matched market/horizon pairs:",result["matched_hours"])
     print("Historical assumed receipt delays; no live certification. JSON:",a.output)
-    return 0 if result["matched_hours"] else 2
+    return 0 if result["matched_hours"] and result["status"]!="FAST_REPLAY_INCOMPLETE" else 2
 
 
 if __name__=="__main__":
