@@ -1071,3 +1071,50 @@ override --index-cache-dir for a different original cache location.
 Historical receipt assumptions are unverified and the source dates
 have been repeatedly examined. The new estimator is not independent
 meteorological information. No production forecast or trading changes.
+
+
+## V55: atmospheric observations
+
+V55 is a separate opt-in experiment with genuinely new historical
+meteorological inputs. It uses IEM ASOS/METAR records from the
+constituent airports identified in the cached station forecasts.
+The requested fields are temperature, dew point, wind direction,
+wind speed, sea-level pressure and four sky-cover layers. Only
+the matched replay dates (plus a four-hour lookback rounded to
+UTC dates) are requested in bounded 14-day chunks. The first run
+requires explicit --fetch-atmosphere authorization to retrieve missing
+chunks; subsequent runs may omit that flag and use the new local
+cache exclusively. A missing or failed chunk stops the atmospheric
+experiment. Standard --model-lab remains offline.
+
+The model uses the latest complete temperature/dew point/wind
+report whose event plus assumed ten-minute receipt delay precedes
+the forecast cutoff, subject to a 90-minute freshness limit.
+It requires two stations and at least half of the forecast station
+membership. It summarizes dew-point depression, wind-from components,
+wind speed, approximate maximum-layer sky cover, pressure and
+one-to-three-hour pressure tendency, with missing-value indicators
+and lead/city/time interactions. The summaries are unweighted;
+they are not the official index aggregation formula, nor a physical
+estimate of horizontal temperature advection. No location gradient,
+radiation or precipitation feature is yet included.
+
+V55 fits a robust ridge residual correction to the earlier donor
+pool (48 unique city-hours minimum, equal total weight per city-hour,
+three Huber iterations, penalty 16). The distribution uses a shrunk
+in-fit residual scale. The existing validation-only group gate
+accepts a 50/50 blend with V30 only where earlier Brier, log loss
+and directional accuracy support it. The full planned test cohort
+includes V30 fallbacks. Source manifests, per-station record counts,
+training evidence, selected groups and results are in the JSON.
+
+```powershell
+& .\.venv\Scripts\python.exe -m kalshi_edge.weather.hourly_v19_archive `
+  --days 90 --end-utc 2026-11-28T02:00:00Z `
+  --model-lab --atmosphere --fetch-atmosphere `
+  --output "data/weather/v55-historical.json"
+```
+
+Historical receipt delays are assumed, not verified; source availability
+and accuracy improvement require an actual replay. Repeated test dates
+remain exploratory. No production model or trading changes.
