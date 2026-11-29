@@ -64,3 +64,23 @@ def test_missing_database_tables_are_not_synthetic_forecasts():
             read_station_inputs(conn,{"city":"nyc","target_utc":TARGET.isoformat(),
                  "asof":AT.isoformat(),"source_config_version":"missing",
                  "index_payload":'{"v":50}',"sigma_f":1.2})
+
+
+def test_lamp_can_forecast_without_grib_and_serialization_is_deterministic():
+    import json
+    e=source()
+    e["fields"]["LAMP"]=e["fields"]["NBM"].copy()
+    before=station_prediction(e)
+    assert before==station_prediction(json.loads(json.dumps(e,sort_keys=True)))
+    e["fields"]={"LAMP":e["fields"]["LAMP"]}
+    assert station_prediction(e)["models"]==["LAMP"]
+
+
+def test_constituent_metar_is_explicitly_opted_in():
+    from kalshi_edge.weather.collection import parse_awc_metar
+    row={"icaoId":"KLGA","obsTime":int(AT.timestamp()),"temp":7.}
+    with pytest.raises(ValueError,match="unrecognized station"):
+        parse_awc_metar(row,AT)
+    parsed=parse_awc_metar(row,AT,allowed_stations={"KLGA"})
+    assert parsed["station"]=="KLGA"
+    assert parsed["temp_f"]==pytest.approx(44.6)
