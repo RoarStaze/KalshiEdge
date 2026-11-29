@@ -932,3 +932,34 @@ coverage, so a reduction in errors caused by abstaining is visible.
 The calibration is general rather than tuned to particular Miami
 errors. Repeated historical tests remain exploratory. No upstream
 score-cache fingerprint, live prediction or order behavior changes.
+
+
+## V51: chronological confidence-policy comparison
+
+The existing --model-lab command evaluates a research-only decision
+policy independently of V50's full-validation calibration. The first
+60% of distinct validation target timestamps supply calibration rows,
+excluding labels unavailable before the first later validation
+decision. The remaining timestamps supply policy-selection rows.
+The upstream V30 forecasts still come from the existing model
+selection process, which uses the whole original validation interval;
+this split does not make those forecasts independently out-of-sample
+within validation.
+
+The eight fixed challenger policies combine global or horizon-specific
+calibration with confidence thresholds 90%, 92.5%, 95% and 97.5%.
+Selection requires at least 48 earlier calibration city-hours and
+16 incumbent qualifying decisions in the later selection portion.
+The candidate must have at least as many correct decisions and no
+more incorrect decisions than V30 at 90%, with a strict improvement
+in at least one count. Ties prefer more correct decisions, then fewer
+mistakes, then fixed candidate order. Otherwise V30 at 90% remains.
+Calibration and policy selection are frozen before the subsequent
+test interval; one earliest qualifying decision per city-hour is
+counted. Coverage and correctness use the full planned test cohort.
+
+This is not a new temperature predictor, profitability test, or
+formal guarantee of future error rates. Small selection samples,
+historical receipt assumptions, upstream selection overlap and repeated
+test-window examination limit inference. The cache fingerprint and
+live forecast/trading behavior are unchanged.
