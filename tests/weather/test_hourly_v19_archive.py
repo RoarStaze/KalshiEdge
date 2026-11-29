@@ -350,3 +350,10 @@ def test_v29_walkforward_real_model_chain_uses_common_time_boundaries():
         assert fold["metrics"]["pairs"]==fold["planned_pairs"]
         assert fold["train_label_cutoff"]<=fold["validation_start"]
         assert fold["validation_label_cutoff"]<=fold["test_start"]
+
+    from kalshi_edge.weather.hourly_v33_shadow_policy import build_policy
+    artifact=build_policy(groups,score_group,"a"*64)
+    assert artifact["parity"]["pairs"]==audit["folds"][-1]["planned_pairs"]==160
+    assert artifact["parity"]["max_abs_probability_error"]<=1e-12
+    assert artifact["live_ready"] is False
+    assert artifact["real_orders_enabled"] is False
