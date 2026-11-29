@@ -335,3 +335,26 @@ No forecasts, thresholds or orders are optimized or changed. These
 descriptive results do not establish future reliability, and correlated
 horizons must not be treated as independent observations. No additional
 downloads or production changes.
+
+
+## V32: earliest qualifying decision per city-hour
+
+The offline walk-forward replay reports a separate single-decision
+audit of V14, V24 and V30 on the full cached test cohort. For each
+city-hour, order its available forecasts by the original decision
+timestamp, breaking timestamp ties by longer nominal horizon first.
+At each fixed confidence threshold (50%, 70%, 80%, 90%, 95%), record
+the first qualifying forecast and ignore all subsequent forecasts
+for that city-hour. If no forecast qualifies, abstain. This policy
+does not inspect the outcome or future confidence when selecting a
+decision. Report decision counts, correct/incorrect counts, coverage
+of available city-hours, accuracy, mean confidence and the horizon
+breakdown. Different horizons may refer to different contract strikes;
+the selected forecast is scored against its own verified cached label.
+
+This is a retrospective decision-policy audit, not a forecast upgrade
+or profit simulation. No executable prices, fees, fills, or independent
+live certification are implied. The thresholds are fixed, the
+historical period has already been examined, and production and real
+order behavior are unchanged. No downloads or further fitting are
+required beyond the existing offline walk-forward model replay.
