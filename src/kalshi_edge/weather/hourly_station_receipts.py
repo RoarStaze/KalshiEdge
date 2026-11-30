@@ -17,6 +17,7 @@ from statistics import median
 AWC='https://aviationweather.gov/api/data/metar'
 TABLE='weather_station_receipts'
 SOURCE='AWC_METAR_AIRPORT_PROXY'
+INDEX_TABLES={'dashboard':'weather_hourly_index','research':'weather_station_index_research'}
 
 
 def _number(v,lo,hi):
@@ -99,26 +100,72 @@ def city_features(db,config,asof):
 def _iso(s):return datetime.fromtimestamp(s,timezone.utc).isoformat()
 
 
-def shadow_once(db,city,config,asof,station):
+def _exists(db,table):
+    return bool(db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone())
+
+
+def store_research_index(db,city,rows,received,source_sha=None):
+    """Store first observed canonical index values in an isolated research table."""
+    db.execute("""CREATE TABLE IF NOT EXISTS weather_station_index_research(
+        city TEXT NOT NULL,event_ms INTEGER NOT NULL,received_at TEXT NOT NULL,
+        temp_f REAL NOT NULL,status TEXT NOT NULL,config_version TEXT NOT NULL,
+        source_sha TEXT, payload TEXT NOT NULL,PRIMARY KEY(city,event_ms))""")
+    values=[]
+    for row in rows:
+        if type(row['event_ms']) is not int or row['event_ms']>received*1000:raise ValueError('FUTURE_INDEX_OBSERVATION')
+        if not _number(row['temp_f'],-130,160) or row['status'] not in ('normal','degraded'):raise ValueError('INVALID_INDEX_OBSERVATION')
+        values.append((city,row['event_ms'],_iso(received),row['temp_f'],row['status'],row['config_version'],source_sha,json.dumps(row.get('raw',row),sort_keys=True,allow_nan=False)))
+    before=db.total_changes
+    db.executemany('INSERT OR IGNORE INTO weather_station_index_research VALUES(?,?,?,?,?,?,?,?)',values)
+    db.commit()
+    return db.total_changes-before
+
+
+def collect_research_index(db,client,cities):
+    import httpx
+    from .hourly import API, MAX_SIZE, parse_index
+    result={}
+    for city in cities:
+        try:
+            res=client.get(f'{API}/live_data/weather/{city}',params={'last_sec':7200})
+            received=datetime.now(timezone.utc)
+            res.raise_for_status()
+            if len(res.content)>MAX_SIZE:raise ValueError('OVERSIZED_INDEX_RESPONSE')
+            rows=parse_index(res.json(),city,received)
+            inserted=store_research_index(db,city,rows,received.timestamp(),hashlib.sha256(res.content).hexdigest())
+            result[city]=dict(state='READY' if rows else 'NO_VALID_POINTS',inserted=inserted,
+                latest_age_seconds=round(received.timestamp()-max(p['event_ms'] for p in rows)/1000,1) if rows else None)
+        except (httpx.HTTPError,ValueError,KeyError,TypeError,OverflowError) as exc:
+            result[city]=dict(state='UNAVAILABLE',reason=str(exc)[:200])
+    return result
+
+
+def shadow_once(db,city,config,asof,station,*,index_source='dashboard',diagnostics=None):
     """Freeze a paired temperature nowcast at a scheduled decision checkpoint."""
-    if station is None or not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='weather_hourly_index'").fetchone():return False
+    table=INDEX_TABLES[index_source]
+    def skip(reason):
+        if diagnostics is not None:diagnostics[city]=reason
+        return False
+    if station is None:return skip('NO_STATION_SIGNAL')
+    if not _exists(db,table):return skip('NO_INDEX_TABLE')
     target=(asof//3600+1)*3600
     lead=next((m for m in (60,45,30,15,5) if 0<=asof-(target-m*60)<120),None)
-    if lead is None:return False
-    seq=db.execute("""SELECT event_ms,temp_f FROM weather_hourly_index
+    if lead is None:return skip('OUTSIDE_CHECKPOINT')
+    seq=db.execute(f"""SELECT event_ms,temp_f FROM {table}
         WHERE city=? AND config_version=? AND status='normal' AND received_at<=?
         AND event_ms<=? AND event_ms>=? ORDER BY event_ms DESC""",
         (city,config,_iso(asof),asof*1000,(asof-5400)*1000)).fetchall()
-    if not seq or asof-seq[0][0]/1000>1200:return False
+    if not seq:return skip('NO_CAUSAL_INDEX_ROWS')
+    if asof-seq[0][0]/1000>1200:return skip('STALE_INDEX')
     event,current=seq[0]
     prior=next((r for r in seq[1:] if 1200000<=event-r[0]<=3600000),None)
-    if prior is None:return False
+    if prior is None:return skip('INSUFFICIENT_INDEX_HISTORY')
     slope=max(-8.,min(8.,(current-prior[1])*3600000/(event-prior[0])))
     station_slope=max(-8.,min(8.,station['weighted_trend_f_per_hour']))
     horizon=(target-event/1000)/3600
     baseline=current+slope*horizon
     candidate=current+(.5*slope+.5*station_slope)*horizon
-    evidence=dict(station)
+    evidence=dict(station,index_source=index_source)
     fw=station.get('fresh_trend_weight');fs=station.get('fresh_weighted_trend_f_per_hour')
     if _number(fw,0,1) and (fw==0 or _number(fs,-100,100)):
         adjusted=baseline if fw==0 else current+(slope+.5*fw*(max(-8.,min(8.,fs))-slope))*horizon
@@ -130,6 +177,7 @@ def shadow_once(db,city,config,asof,station):
     cur=db.execute('INSERT OR IGNORE INTO weather_station_shadow VALUES(?,?,?,?,?,?,?,?)',
                    (city,target,lead,asof,config,baseline,candidate,json.dumps(evidence,sort_keys=True,allow_nan=False)))
     db.commit()
+    if diagnostics is not None:diagnostics[city]='SAVED' if cur.rowcount==1 else 'ALREADY_FROZEN'
     return cur.rowcount==1
 
 
@@ -156,7 +204,9 @@ def shadow_report(db,asof):
         valid=_number(q,-150,180)
         if valid:fresh_saved+=1
         if target>asof:continue
-        label=db.execute("""SELECT temp_f FROM weather_hourly_index WHERE city=? AND event_ms=?
+        table=INDEX_TABLES.get(evidence.get('index_source','dashboard'))
+        if table is None or not _exists(db,table):continue
+        label=db.execute(f"""SELECT temp_f FROM {table} WHERE city=? AND event_ms=?
             AND config_version=? AND status='normal' AND received_at>=? AND received_at<=?""",
             (city,target*1000,cfg,_iso(target),_iso(asof))).fetchone()
         if label is None:continue
@@ -198,7 +248,11 @@ def report(db):
                     if delay>=0:vals.append(delay)
                 except (ValueError,TypeError):continue
             index[city]=_latencies(vals)
-    return dict(source=SOURCE,stations=out,index_existing_journal=index,
+    research={}
+    if _exists(db,INDEX_TABLES['research']):
+        for city,n,event in db.execute('SELECT city,COUNT(*),MAX(event_ms) FROM weather_station_index_research GROUP BY city'):
+            research[city]=dict(count=n,latest_event_utc=_iso(event/1000),latest_age_seconds=max(0,time.time()-event/1000))
+    return dict(source=SOURCE,stations=out,index_existing_journal=index,index_research_journal=research,
                 shadow_temperature_audit=shadow_report(db,int(time.time())),
                 publication_time_verified=False,initial_fetch_included=True,
                 eligible_for_live_promotion=False,real_orders_enabled=False)
@@ -214,6 +268,7 @@ def run(path,duration,interval):
     with closing(sqlite3.connect(path,timeout=10)) as db,httpx.Client(timeout=20,follow_redirects=False,headers={'User-Agent':'KalshiEdge-Station-Research/1.0'}) as client:
         init(db)
         while True:
+            index_status=collect_research_index(db,client,CITIES)
             try:
                 now=datetime.now(timezone.utc)
                 if time.monotonic()>=refresh:
@@ -234,12 +289,14 @@ def run(path,duration,interval):
                 if len(res.content)>3_000_000:raise ValueError('OVERSIZED_METAR_RESPONSE')
                 rows=parse_metars(res.json() if res.status_code!=204 else [],stations,receipt)
                 store(db,rows,receipt)
-                signals={c:city_features(db,cfg,receipt) for c,cfg in active.items()}
-                saved=sum(shadow_once(db,c,cfg['version'],receipt,signals[c]) for c,cfg in active.items())
+                diagnostics={}
+                decision=time.time()
+                signals={c:city_features(db,cfg,decision) for c,cfg in active.items()}
+                saved=sum(shadow_once(db,c,cfg['version'],decision,signals[c],index_source='research',diagnostics=diagnostics) for c,cfg in active.items())
                 print(json.dumps(dict(shadow_saved=saved,received_utc=datetime.fromtimestamp(receipt,timezone.utc).isoformat(),
-                     reports_in_response=len(rows),cities=signals)),flush=True)
+                     reports_in_response=len(rows),cities=signals,index_status=index_status,shadow_status=diagnostics)),flush=True)
             except (httpx.HTTPError,ValueError,KeyError,TypeError,OverflowError) as exc:
-                print(json.dumps(dict(state='SOURCE_UNAVAILABLE',reason=str(exc)[:200])),flush=True)
+                print(json.dumps(dict(state='SOURCE_UNAVAILABLE',reason=str(exc)[:200],index_status=index_status)),flush=True)
             if time.monotonic()>=end:break
             time.sleep(min(interval,max(0,end-time.monotonic())))
         return report(db)
