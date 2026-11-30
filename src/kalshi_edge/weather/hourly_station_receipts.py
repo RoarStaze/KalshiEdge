@@ -193,8 +193,33 @@ def _paired_summary(rows):
                 balanced_station_mae_f=sum(c for b,c in balanced)/len(balanced))
 
 
+def _target_label(db,table,city,target,config,asof):
+    if target>asof:return None,'TARGET_IN_FUTURE',None
+    if table is None or not _exists(db,table):return None,'MISSING_INDEX_TABLE',None
+    row=db.execute(f"""SELECT temp_f,status,config_version,received_at FROM {table}
+        WHERE city=? AND event_ms=?""",(city,target*1000)).fetchone()
+    if row is None:
+        latest=db.execute(f"SELECT MAX(event_ms) FROM {table} WHERE city=? AND received_at<=?",(city,_iso(asof))).fetchone()[0]
+        reason='AWAITING_TARGET' if latest is None or latest<target*1000 else 'MISSING_EXACT_TARGET'
+        return None,reason,dict(latest_event_utc=_iso(latest/1000) if latest is not None else None)
+    value,status,observed_config,receipt=row
+    detail=dict(observed_status=status,observed_config=observed_config,received_at=receipt)
+    if observed_config!=config:return None,'CONFIG_MISMATCH',detail
+    if status!='normal':return None,'NON_NORMAL_TARGET',detail
+    try:
+        received=datetime.fromisoformat(receipt.replace('Z','+00:00'))
+        if received.tzinfo is None:return None,'INVALID_RECEIPT',detail
+        stamp=received.timestamp()
+    except (ValueError,TypeError,AttributeError,OverflowError):
+        return None,'INVALID_RECEIPT',detail
+    if stamp<target:return None,'RECEIPT_BEFORE_TARGET',detail
+    if stamp>asof:return None,'AWAITING_RECEIPT',detail
+    if not _number(value,-130,160):return None,'INVALID_TARGET_VALUE',detail
+    return value,None,detail
+
+
 def shadow_report(db,asof):
-    out=dict(saved=0,**_paired_summary([]),freshness_v1=dict(saved=0,**_paired_summary([])),by_lead={},by_station_age={})
+    out=dict(saved=0,**_paired_summary([]),freshness_v1=dict(saved=0,**_paired_summary([])),by_lead={},by_station_age={},unresolved_reasons={},unresolved_targets=[])
     if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='weather_station_shadow'").fetchone():return out
     errors=[];fresh=[];ages={};fresh_saved=0
     for city,target,lead,when,cfg,b,c,raw in db.execute('SELECT city,target_s,lead,asof_s,config,baseline_f,candidate_f,features FROM weather_station_shadow WHERE asof_s<=?',(asof,)):
@@ -203,18 +228,20 @@ def shadow_report(db,asof):
         q=variant.get('candidate_f') if isinstance(variant,dict) else None
         valid=_number(q,-150,180)
         if valid:fresh_saved+=1
-        if target>asof:continue
-        table=INDEX_TABLES.get(evidence.get('index_source','dashboard'))
-        if table is None or not _exists(db,table):continue
-        label=db.execute(f"""SELECT temp_f FROM {table} WHERE city=? AND event_ms=?
-            AND config_version=? AND status='normal' AND received_at>=? AND received_at<=?""",
-            (city,target*1000,cfg,_iso(target),_iso(asof))).fetchone()
-        if label is None:continue
-        row=(city,target,lead,abs(b-label[0]),abs(c-label[0]));errors.append(row)
+        source=evidence.get('index_source','dashboard')
+        table=INDEX_TABLES.get(source)
+        label,reason,detail=_target_label(db,table,city,target,cfg,asof)
+        if reason is not None:
+            out['unresolved_reasons'][reason]=out['unresolved_reasons'].get(reason,0)+1
+            if reason!='TARGET_IN_FUTURE' and len(out['unresolved_targets'])<100:
+                out['unresolved_targets'].append(dict(city=city,target_utc=_iso(target),lead=lead,
+                    source=source,expected_config=cfg,reason=reason,detail=detail))
+            continue
+        row=(city,target,lead,abs(b-label),abs(c-label));errors.append(row)
         age=evidence.get('weighted_age_seconds')
         band='unknown' if not _number(age,0,10800) else '0-15m' if age<=900 else '15-30m' if age<=1800 else '30-45m' if age<=2700 else '45m+'
         ages.setdefault(band,[]).append(row)
-        if valid:fresh.append((city,target,lead,abs(b-label[0]),abs(q-label[0])))
+        if valid:fresh.append((city,target,lead,abs(b-label),abs(q-label)))
     out.update(_paired_summary(errors))
     out['freshness_v1']=dict(saved=fresh_saved,**_paired_summary(fresh))
     out['by_lead']={str(lead):_paired_summary([r for r in errors if r[2]==lead]) for lead in sorted({r[2] for r in errors})}

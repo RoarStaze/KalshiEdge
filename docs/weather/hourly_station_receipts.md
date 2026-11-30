@@ -51,3 +51,15 @@ The dashboard does not need to be running. New shadow forecasts identify their
 index source; legacy forecasts continue to resolve against their original table.
 Each poll reports index source status, inserted points, latest observation age,
 and a shadow skip reason or SAVED. Existing forecasts are not overwritten.
+
+## Unresolved forecast diagnostics
+
+The report lists `unresolved_reasons` and up to 100 non-future
+`unresolved_targets` with city, target, horizon, expected configuration,
+observed configuration/status and receipt (when present). Receipt comparisons
+use actual UTC epoch timestamps, including fractional seconds. Exact normal
+canonical targets with matching configuration remain required; missing,
+degraded or mismatched observations are not silently substituted. This is
+temperature research, not independent contract settlement verification.
+Run `--report` without collecting additional observations to inspect the
+existing journal.

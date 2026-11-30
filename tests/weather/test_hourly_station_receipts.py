@@ -86,3 +86,22 @@ def test_independent_index_can_forecast_and_resolve_without_dashboard():
         assert shadow_report(db,target+360)['freshness_v1']['resolved']==1
         assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='weather_hourly_index'").fetchone()
         assert store_research_index(db,'chicago',[point(target,99.)],target+420)==0
+
+def test_shadow_report_explains_unresolved_exact_labels():
+    from kalshi_edge.weather.hourly_station_receipts import store_research_index, shadow_once, shadow_report
+    target=(T//3600+1)*3600
+    asof=target-1800
+    def point(t,v,status='normal',cfg='a'):
+        return dict(event_ms=t*1000,temp_f=v,status=status,config_version=cfg)
+    with sqlite3.connect(':memory:') as db:
+        for city in ('chicago','nyc','miami'):
+            store_research_index(db,city,[point(asof-1800,48.),point(asof-360,50.)],asof)
+            signal=dict(weighted_trend_f_per_hour=4.,fresh_trend_weight=1.,fresh_weighted_trend_f_per_hour=4.)
+            assert shadow_once(db,city,'a',asof,signal,index_source='research')
+        store_research_index(db,'chicago',[point(target-60,52.),point(target+60,53.)],target+420)
+        store_research_index(db,'nyc',[point(target,54.,'degraded')],target+420)
+        store_research_index(db,'miami',[point(target,54.,cfg='b')],target+420)
+        m=shadow_report(db,target+421)
+        assert m['resolved']==0
+        assert m['unresolved_reasons']=={'MISSING_EXACT_TARGET':1,'NON_NORMAL_TARGET':1,'CONFIG_MISMATCH':1}
+        assert len(m['unresolved_targets'])==3
