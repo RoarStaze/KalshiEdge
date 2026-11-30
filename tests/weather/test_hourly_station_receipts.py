@@ -69,3 +69,20 @@ def test_fresh_station_trend_decays_without_rewriting_existing_shadow():
         assert m['freshness_v1']['resolved']==1
         assert m['freshness_v1']['station_mae_f']==0.
         assert m['freshness_v1']['baseline_mae_f']==1.
+
+def test_independent_index_can_forecast_and_resolve_without_dashboard():
+    from kalshi_edge.weather.hourly_station_receipts import store_research_index, shadow_once, shadow_report
+    target=(T//3600+1)*3600
+    asof=target-1800
+    def point(t,v):
+        return dict(event_ms=t*1000,temp_f=v,status='normal',config_version='a')
+    with sqlite3.connect(':memory:') as db:
+        store_research_index(db,'chicago',[point(asof-1800,48.),point(asof-360,50.)],asof)
+        signal=dict(weighted_trend_f_per_hour=4.,fresh_trend_weight=1.,fresh_weighted_trend_f_per_hour=4.)
+        assert shadow_once(db,'chicago','a',asof,signal,index_source='research')
+        assert shadow_report(db,asof)['resolved']==0
+        store_research_index(db,'chicago',[point(target,54.)],target+360)
+        assert shadow_report(db,target+359)['resolved']==0
+        assert shadow_report(db,target+360)['freshness_v1']['resolved']==1
+        assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='weather_hourly_index'").fetchone()
+        assert store_research_index(db,'chicago',[point(target,99.)],target+420)==0
