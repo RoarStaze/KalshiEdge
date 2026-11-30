@@ -63,3 +63,23 @@ degraded or mismatched observations are not silently substituted. This is
 temperature research, not independent contract settlement verification.
 Run `--report` without collecting additional observations to inspect the
 existing journal.
+
+## Frozen horizon-specific candidate
+
+The initial station audit suggested a possible benefit at 30 and 45 minutes,
+but only a few city-hour outcomes support that observation. As a prospective
+hypothesis, horizon_v1 uses the existing age-decayed station blend at those
+two horizons and uses the index-only baseline at 5, 15 and 60 minutes.
+It is stored only when a new forecast is first frozen. Older rows are not
+retroactively populated. This is not a replacement for the production model.
+
+`--comparison` reads the database without downloading anything or writing
+forecasts. It compares index-only, fixed station blend, freshness blend and
+horizon blend on exactly the same newly frozen and resolved rows. All reported
+MAEs in the comparison give each city-hour equal weight; by-lead and by-city
+breakdowns use the same paired sample. The previous freshness results remain
+separately visible. The provisional minimum research screen is 100 distinct
+city-hours across seven UTC dates and 20 city-hours at each of 30 and 45
+minutes. Meeting this screen only triggers review, never live promotion.
+No YES/NO accuracy, production-model comparison or trading performance is
+established by temperature MAE alone.

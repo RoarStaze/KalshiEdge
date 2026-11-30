@@ -69,6 +69,21 @@ def test_fresh_station_trend_decays_without_rewriting_existing_shadow():
         assert m['freshness_v1']['resolved']==1
         assert m['freshness_v1']['station_mae_f']==0.
         assert m['freshness_v1']['baseline_mae_f']==1.
+        assert m['horizon_v1']['saved']==1
+        assert m['horizon_v1']['resolved']==1
+        assert m['horizon_v1']['index_mae_f']==1.
+        assert m['horizon_v1']['horizon_mae_f']==0.
+        assert m['horizon_v1']['status']=='INSUFFICIENT_EVIDENCE'
+        assert m['horizon_v1']['live_promotion_allowed'] is False
+        raw=db.execute('SELECT features FROM weather_station_shadow').fetchone()[0]
+        import json
+        old=json.loads(raw)
+        old.pop('horizon_v1')
+        db.execute('UPDATE weather_station_shadow SET features=?',(json.dumps(old),))
+        legacy=shadow_report(db,target+60)
+        assert legacy['freshness_v1']['resolved']==1
+        assert legacy['horizon_v1']['resolved']==0
+
 
 def test_independent_index_can_forecast_and_resolve_without_dashboard():
     from kalshi_edge.weather.hourly_station_receipts import store_research_index, shadow_once, shadow_report

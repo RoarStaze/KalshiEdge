@@ -13,6 +13,7 @@ import math
 import sqlite3
 import time
 from statistics import median
+from .hourly_station_horizon import horizon_candidate, paired_comparison
 
 AWC='https://aviationweather.gov/api/data/metar'
 TABLE='weather_station_receipts'
@@ -170,6 +171,8 @@ def shadow_once(db,city,config,asof,station,*,index_source='dashboard',diagnosti
     if _number(fw,0,1) and (fw==0 or _number(fs,-100,100)):
         adjusted=baseline if fw==0 else current+(slope+.5*fw*(max(-8.,min(8.,fs))-slope))*horizon
         evidence['freshness_v1']=dict(candidate_f=adjusted,station_blend_weight=.5*fw)
+        hv,hw=horizon_candidate(lead,baseline,adjusted,.5*fw)
+        evidence['horizon_v1']=dict(candidate_f=hv,station_blend_weight=hw)
     db.execute("""CREATE TABLE IF NOT EXISTS weather_station_shadow(
         city TEXT,target_s INTEGER,lead INTEGER,asof_s INTEGER,config TEXT,
         baseline_f REAL,candidate_f REAL,features TEXT,
@@ -219,15 +222,20 @@ def _target_label(db,table,city,target,config,asof):
 
 
 def shadow_report(db,asof):
-    out=dict(saved=0,**_paired_summary([]),freshness_v1=dict(saved=0,**_paired_summary([])),by_lead={},by_station_age={},unresolved_reasons={},unresolved_targets=[])
+    out=dict(saved=0,**_paired_summary([]),freshness_v1=dict(saved=0,**_paired_summary([])),by_lead={},by_station_age={},unresolved_reasons={},unresolved_targets=[],
+             horizon_v1=dict(saved=0,**paired_comparison([])))
     if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='weather_station_shadow'").fetchone():return out
-    errors=[];fresh=[];ages={};fresh_saved=0
+    errors=[];fresh=[];ages={};fresh_saved=0;horizon=[];horizon_saved=0
     for city,target,lead,when,cfg,b,c,raw in db.execute('SELECT city,target_s,lead,asof_s,config,baseline_f,candidate_f,features FROM weather_station_shadow WHERE asof_s<=?',(asof,)):
         out['saved']+=1
         evidence=json.loads(raw);variant=evidence.get('freshness_v1')
         q=variant.get('candidate_f') if isinstance(variant,dict) else None
         valid=_number(q,-150,180)
         if valid:fresh_saved+=1
+        hv=evidence.get('horizon_v1')
+        h=hv.get('candidate_f') if isinstance(hv,dict) else None
+        hvalid=valid and _number(h,-150,180)
+        if hvalid:horizon_saved+=1
         source=evidence.get('index_source','dashboard')
         table=INDEX_TABLES.get(source)
         label,reason,detail=_target_label(db,table,city,target,cfg,asof)
@@ -242,8 +250,10 @@ def shadow_report(db,asof):
         band='unknown' if not _number(age,0,10800) else '0-15m' if age<=900 else '15-30m' if age<=1800 else '30-45m' if age<=2700 else '45m+'
         ages.setdefault(band,[]).append(row)
         if valid:fresh.append((city,target,lead,abs(b-label),abs(q-label)))
+        if hvalid:horizon.append((city,target,lead,abs(b-label),abs(c-label),abs(q-label),abs(h-label)))
     out.update(_paired_summary(errors))
     out['freshness_v1']=dict(saved=fresh_saved,**_paired_summary(fresh))
+    out['horizon_v1']=dict(saved=horizon_saved,**paired_comparison(horizon))
     out['by_lead']={str(lead):_paired_summary([r for r in errors if r[2]==lead]) for lead in sorted({r[2] for r in errors})}
     out['by_station_age']={band:_paired_summary(rows) for band,rows in ages.items()}
     return out
@@ -335,9 +345,16 @@ def main():
     p.add_argument('--duration-minutes',type=int,default=0)
     p.add_argument('--interval-seconds',type=int,default=60)
     p.add_argument('--report',action='store_true')
+    p.add_argument('--comparison',action='store_true',help='Read saved forecasts only; compact four-model paired report')
     a=p.parse_args()
     if not 0<=a.duration_minutes<=1440 or a.interval_seconds<60:p.error('invalid duration or polling interval')
-    if a.report:
+    if a.comparison:
+        if not a.db.is_file():p.error('database not found')
+        with closing(sqlite3.connect(a.db.resolve().as_uri()+'?mode=ro',uri=True,timeout=10)) as db:
+            audit=shadow_report(db,time.time())
+        out=dict(mode='TEMPERATURE_RESEARCH_ONLY',comparison=audit['horizon_v1'],
+                 previous_freshness=audit['freshness_v1'],unresolved_reasons=audit['unresolved_reasons'])
+    elif a.report:
         if not a.db.is_file():p.error('database not found')
         with closing(sqlite3.connect(a.db,timeout=10)) as db:out=report(db)
     else:out=run(a.db,a.duration_minutes,a.interval_seconds)
