@@ -44,3 +44,28 @@ def test_shadow_is_causal_and_paired():
         m=shadow_report(db,target+60)
         assert m['resolved']==1 and m['baseline_mae_f']==2.
         assert m['station_mae_f']==1.
+
+def test_fresh_station_trend_decays_without_rewriting_existing_shadow():
+    from kalshi_edge.weather.hourly_station_receipts import city_features, shadow_once, shadow_report
+    target=(T//3600+1)*3600
+    asof=target-1800
+    def iso(s):return datetime.fromtimestamp(s,timezone.utc).isoformat()
+    with sqlite3.connect(':memory:') as db:
+        store(db,parse_metars([obs(asof-4200,5),obs(asof-600,10)],{'KORD'},asof),asof)
+        cfg=dict(published_at_ms=(asof-1)*1000,stations=[dict(station_id='KORD1M',weight=1.)])
+        fresh=city_features(db,cfg,asof)
+        assert fresh['fresh_trend_weight']==1.
+        assert city_features(db,cfg,asof+1200)['fresh_trend_weight']==.5
+        assert city_features(db,cfg,asof+2100)['fresh_trend_weight']==0.
+        db.execute('CREATE TABLE weather_hourly_index(city,event_ms,received_at,temp_f,status,config_version)')
+        db.executemany('INSERT INTO weather_hourly_index VALUES(?,?,?,?,?,?)',[
+          ('chicago',(asof-1800)*1000,iso(asof-1800),48.,'normal','a'),
+          ('chicago',asof*1000,iso(asof),50.,'normal','a'),
+          ('chicago',target*1000,iso(target+60),53.,'normal','a')])
+        assert shadow_once(db,'chicago','a',asof,fresh)
+        assert not shadow_once(db,'chicago','a',asof+1,dict(fresh,fresh_trend_weight=0.))
+        m=shadow_report(db,target+60)
+        assert m['unique_city_hours']==1
+        assert m['freshness_v1']['resolved']==1
+        assert m['freshness_v1']['station_mae_f']==0.
+        assert m['freshness_v1']['baseline_mae_f']==1.
