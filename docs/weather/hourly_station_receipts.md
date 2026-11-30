@@ -1,7 +1,6 @@
 # Prospective station-receipt research
 
-Keep the existing KalshiEdge dashboard running so its normal index collector
-supplies the canonical minute observations. In a separate terminal run:
+Run the station research collector (the dashboard is optional):
 
     python -m kalshi_edge.weather.hourly_station_receipts --duration-minutes 60
 
@@ -41,3 +40,14 @@ distinct city-hours, and original blend breakdowns by lead and weighted age.
 Multiple predictions of one hourly target are dependent observations; balanced
 MAE is not an independent confidence interval. This is an exploratory fixed
 rule, not a certified replacement for the live V30 model.
+
+## Independent canonical index collection
+
+The station research command also polls the canonical Kalshi index itself for all
+four cities once per cycle. It uses the existing validated index parser and
+a separate weather_station_index_research table, recording actual HTTP receipt
+timestamps and first-seen values. It does not write the dashboard index table.
+The dashboard does not need to be running. New shadow forecasts identify their
+index source; legacy forecasts continue to resolve against their original table.
+Each poll reports index source status, inserted points, latest observation age,
+and a shadow skip reason or SAVED. Existing forecasts are not overwritten.
