@@ -25,3 +25,19 @@ not a V30 comparison, and not live certification.
     python -m kalshi_edge.weather.hourly_station_receipts --report
 
 No production forecast, live decision, or order placement changes.
+
+## Freshness-weighted prospective shadow
+
+Each constituent trend is weighted by a fixed observation-age factor: 1 through
+15 minutes, linearly decreasing to 0 at 45 minutes. The total freshness-adjusted
+configuration weight controls how much of the original 50% station contribution
+is allowed. At zero weight the candidate equals the index-only baseline. The
+freshness candidate is frozen in the original shadow row's evidence JSON when
+that row is first inserted. Legacy shadow rows are never backfilled with a
+new candidate or included in the freshness variant's score.
+
+The report includes separate matched-cohort MAE, city-hour-balanced MAE,
+distinct city-hours, and original blend breakdowns by lead and weighted age.
+Multiple predictions of one hourly target are dependent observations; balanced
+MAE is not an independent confidence interval. This is an exploratory fixed
+rule, not a certified replacement for the live V30 model.

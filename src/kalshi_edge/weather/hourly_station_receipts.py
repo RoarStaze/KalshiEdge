@@ -73,17 +73,24 @@ def features(db,station,asof):
 def city_features(db,config,asof):
     """Require published configuration and sufficient constituent coverage."""
     if config['published_at_ms']>asof*1000:return None
-    total=0.;trends=[];available=[]
+    total=0.;trends=[];available=[];fresh=[]
     for m in config['stations']:
         f=features(db,m['station_id'][:-2],asof)
         if f is None:continue
         w=m['weight'];total+=w;available.append((w,f))
-        if f['trend_f_per_hour'] is not None:trends.append((w,f['trend_f_per_hour']))
+        if f['trend_f_per_hour'] is not None:
+            trends.append((w,f['trend_f_per_hour']))
+            # Fixed prospective rule: full influence through 15m, zero by 45m.
+            factor=max(0.,min(1.,(2700-f['age_seconds'])/1800))
+            fresh.append((w*factor,f['trend_f_per_hour']))
     trend_weight=sum(w for w,v in trends)
     if total<.75 or trend_weight<.75:return None
     avg=sum(w*v for w,v in trends)/trend_weight
     spread=math.sqrt(sum(w*(v-avg)**2 for w,v in trends)/trend_weight)
-    return dict(coverage_weight=total,trend_coverage_weight=trend_weight,
+    fw=min(1.,sum(w for w,v in fresh))
+    fs=sum(w*v for w,v in fresh)/sum(w for w,v in fresh) if fw>0 else None
+    return dict(fresh_trend_weight=fw,fresh_weighted_trend_f_per_hour=fs,
+                coverage_weight=total,trend_coverage_weight=trend_weight,
                 weighted_trend_f_per_hour=avg,trend_disagreement_f_per_hour=spread,
                 weighted_age_seconds=sum(w*f['age_seconds'] for w,f in available)/total,
                 station_count=len(available),source=SOURCE)
@@ -111,31 +118,57 @@ def shadow_once(db,city,config,asof,station):
     horizon=(target-event/1000)/3600
     baseline=current+slope*horizon
     candidate=current+(.5*slope+.5*station_slope)*horizon
+    evidence=dict(station)
+    fw=station.get('fresh_trend_weight');fs=station.get('fresh_weighted_trend_f_per_hour')
+    if _number(fw,0,1) and (fw==0 or _number(fs,-100,100)):
+        adjusted=baseline if fw==0 else current+(slope+.5*fw*(max(-8.,min(8.,fs))-slope))*horizon
+        evidence['freshness_v1']=dict(candidate_f=adjusted,station_blend_weight=.5*fw)
     db.execute("""CREATE TABLE IF NOT EXISTS weather_station_shadow(
         city TEXT,target_s INTEGER,lead INTEGER,asof_s INTEGER,config TEXT,
         baseline_f REAL,candidate_f REAL,features TEXT,
         PRIMARY KEY(city,target_s,lead))""")
     cur=db.execute('INSERT OR IGNORE INTO weather_station_shadow VALUES(?,?,?,?,?,?,?,?)',
-                   (city,target,lead,asof,config,baseline,candidate,json.dumps(station,sort_keys=True,allow_nan=False)))
+                   (city,target,lead,asof,config,baseline,candidate,json.dumps(evidence,sort_keys=True,allow_nan=False)))
     db.commit()
     return cur.rowcount==1
 
 
+def _paired_summary(rows):
+    if not rows:return dict(resolved=0,unique_city_hours=0,baseline_mae_f=None,station_mae_f=None,balanced_baseline_mae_f=None,balanced_station_mae_f=None)
+    clusters={}
+    for city,target,lead,b,c in rows:clusters.setdefault((city,target),[]).append((b,c))
+    balanced=[(sum(b for b,c in v)/len(v),sum(c for b,c in v)/len(v)) for v in clusters.values()]
+    return dict(resolved=len(rows),unique_city_hours=len(clusters),
+                baseline_mae_f=sum(r[3] for r in rows)/len(rows),
+                station_mae_f=sum(r[4] for r in rows)/len(rows),
+                balanced_baseline_mae_f=sum(b for b,c in balanced)/len(balanced),
+                balanced_station_mae_f=sum(c for b,c in balanced)/len(balanced))
+
+
 def shadow_report(db,asof):
-    out=dict(saved=0,resolved=0,baseline_mae_f=None,station_mae_f=None)
+    out=dict(saved=0,**_paired_summary([]),freshness_v1=dict(saved=0,**_paired_summary([])),by_lead={},by_station_age={})
     if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='weather_station_shadow'").fetchone():return out
-    errors=[]
-    for city,target,lead,when,cfg,b,c in db.execute('SELECT city,target_s,lead,asof_s,config,baseline_f,candidate_f FROM weather_station_shadow WHERE asof_s<=?',(asof,)):
+    errors=[];fresh=[];ages={};fresh_saved=0
+    for city,target,lead,when,cfg,b,c,raw in db.execute('SELECT city,target_s,lead,asof_s,config,baseline_f,candidate_f,features FROM weather_station_shadow WHERE asof_s<=?',(asof,)):
         out['saved']+=1
+        evidence=json.loads(raw);variant=evidence.get('freshness_v1')
+        q=variant.get('candidate_f') if isinstance(variant,dict) else None
+        valid=_number(q,-150,180)
+        if valid:fresh_saved+=1
         if target>asof:continue
         label=db.execute("""SELECT temp_f FROM weather_hourly_index WHERE city=? AND event_ms=?
             AND config_version=? AND status='normal' AND received_at>=? AND received_at<=?""",
             (city,target*1000,cfg,_iso(target),_iso(asof))).fetchone()
-        if label is not None:errors.append((abs(b-label[0]),abs(c-label[0])))
-    out['resolved']=len(errors)
-    if errors:
-        out['baseline_mae_f']=sum(e[0] for e in errors)/len(errors)
-        out['station_mae_f']=sum(e[1] for e in errors)/len(errors)
+        if label is None:continue
+        row=(city,target,lead,abs(b-label[0]),abs(c-label[0]));errors.append(row)
+        age=evidence.get('weighted_age_seconds')
+        band='unknown' if not _number(age,0,10800) else '0-15m' if age<=900 else '15-30m' if age<=1800 else '30-45m' if age<=2700 else '45m+'
+        ages.setdefault(band,[]).append(row)
+        if valid:fresh.append((city,target,lead,abs(b-label[0]),abs(q-label[0])))
+    out.update(_paired_summary(errors))
+    out['freshness_v1']=dict(saved=fresh_saved,**_paired_summary(fresh))
+    out['by_lead']={str(lead):_paired_summary([r for r in errors if r[2]==lead]) for lead in sorted({r[2] for r in errors})}
+    out['by_station_age']={band:_paired_summary(rows) for band,rows in ages.items()}
     return out
 
 
