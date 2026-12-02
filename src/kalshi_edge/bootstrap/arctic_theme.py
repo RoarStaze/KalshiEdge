@@ -1,4 +1,4 @@
-"""Obsidian Flow: self-contained passive WebGL backdrop for the local dashboard.
+"""Liquid Chrome: self-contained passive WebGL backdrop for the local dashboard.
 
 The rendering layer is decorative and has no network, storage, credentials,
 trading callbacks, or external assets. All geometry and GLSL are original.
@@ -9,7 +9,7 @@ import re
 from .site_motion import MOTION_SCRIPT
 
 ARCTIC_STYLE = r"""
-/* OBSIDIAN FLOW — background only; site_pages owns the layout. */
+/* LIQUID CHROME — background only; site_pages owns the layout. */
 html{color-scheme:dark;scrollbar-color:#a3a8b0 #353b44}
 html body{
  --bg:#0b101a;--panel:#222830;--panel2:#303741;--line:#ffffff40;
@@ -117,10 +117,10 @@ function startSoftware3D(reason){
    mx=reduced.matches?0:mx+(targetX-mx)*.10;my=reduced.matches?0:my+(targetY-my)*.10;
    const w=surface.width,h=surface.height;
    const bg=ctx.createRadialGradient(w*(.18+mx*.08),h*(.30-my*.07),0,w*.5,h*.5,w*.85);
-   bg.addColorStop(0,"#23374d");bg.addColorStop(.46,"#101b2b");bg.addColorStop(1,"#080d16");ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);
+   bg.addColorStop(0,"#162b45");bg.addColorStop(.46,"#0b1528");bg.addColorStop(1,"#050910");ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);
    const faces=[],steps=92,sides=8;
    for(let k=0;k<6;k++){
-    const rings=[],width=[1.05,.58,.84,.45,1.12,.49][k],thick=.19;
+    const rings=[],width=[1.65,1.02,1.28,.80,1.70,.94][k],thick=.32;
     for(let i=0;i<=steps;i++){
      const u=i/steps,x=(u-.5)*34;
      const y=1.8*Math.sin(u*5.8+k*.46+t*.36)+.8*Math.sin(u*10.2+k*.35-t*.27)+(k-2.5)*1.02+.24*x+my*.36;
@@ -139,8 +139,11 @@ function startSoftware3D(reason){
      const angle=a+twist+mx*.5,shine=Math.pow(Math.max(0,Math.cos(angle-.45-my*.55)),5);
      const rim=Math.pow(Math.abs(Math.sin(angle)),6);
      const glow=.5+.5*Math.sin(i/steps*8-t*.55+k*.7);
-     const v=clamp(24+54*rim+130*shine+13*glow,0,232);
-     faces.push({p,z:p.reduce((s,x)=>s+x[2],0)/4,c:"rgb("+Math.round(v*.79)+","+Math.round(v*.94)+","+Math.round(clamp(v*1.16,0,255))+")"});
+     const v=clamp(11+28*rim+146*shine+9*glow,0,190);
+     const u=(i+.5)/steps,vein=Math.exp(-Math.pow(Math.sin(a*2+u*17+2.1*Math.sin(u*13-t*.76+k)+.83*Math.sin(u*31+t*.92)),2)*9);
+     const pulse=Math.pow(.5+.5*Math.sin(u*24-t*2.4+k),4);
+     const e=vein*(.24+.76*pulse);
+     faces.push({p,z:p.reduce((s,x)=>s+x[2],0)/4,c:"rgb("+Math.round(clamp(v*.83+e*7,0,255))+","+Math.round(clamp(v*.94+e*66,0,255))+","+Math.round(clamp(v*1.10+e*190,0,255))+")"});
     }
    }
    faces.sort((a,b)=>a.z-b.z);
@@ -177,17 +180,36 @@ varying vec3 world;
 varying vec3 norm;
 varying vec3 along;
 varying vec2 tex;
+vec3 liquidDeform(vec3 p){
+ float x=p.x;
+ float a=.69*x-time*.85+phase*.88;
+ float b=.34*x+time*.48-phase*.53;
+ float c=.94*x-time*1.32+phase*1.17;
+ float ripple=.14*sin(c+p.y*.42);
+ float swell=1.+.11*sin(b)+.045*sin(c);
+ p.y=p.y*swell+.65*sin(a)+.38*sin(b+p.z*.35)+ripple;
+ p.z=p.z+.78*cos(a*.73+phase)+.33*sin(c)+.22*p.y*sin(b);
+ float d=length(vec2(x*.073,p.y*.13)-pointer*.55);
+ float influence=exp(-d*d*2.0);
+ p.y+=pointer.y*.48*influence;
+ p.z+=.82*influence*sin(x*.49-time*.80+pointer.x*1.7);
+ return p;
+}
 void main(){
  tex=uv;
  if(backdrop>.5){world=position;norm=normal;along=tangent;gl_Position=vec4(position.xy,.99999,1.);return;}
- float a=.14*sin(time*.48+phase)+pointer.x*.24;
- float b=.10*cos(time*.35+phase)+pointer.y*.18;
+ float a=.10*sin(time*.38+phase)+pointer.x*.16;
+ float b=.07*cos(time*.31+phase)+pointer.y*.13;
  mat3 R=mat3(cos(a),0.,-sin(a),0.,1.,0.,sin(a),0.,cos(a));
  mat3 S=mat3(1.,0.,0.,0.,cos(b),sin(b),0.,-sin(b),cos(b));
- world=R*S*position;
- world.z+=.52*sin(time*.65+position.x*.32+phase);
- world.y+=.38*sin(time*.48+position.x*.23+phase);
- norm=R*S*normal;along=R*S*tangent;
+ vec3 t=normalize(tangent);
+ vec3 k=normalize(cross(normal,t));
+ vec3 p=liquidDeform(position);
+ vec3 dt=liquidDeform(position+t*.018)-liquidDeform(position-t*.018);
+ vec3 dk=liquidDeform(position+k*.018)-liquidDeform(position-k*.018);
+ world=R*S*p;
+ norm=normalize(R*S*cross(dt,dk));
+ along=normalize(R*S*dt);
  gl_Position=vp*vec4(world,1.);
 }
 `;
@@ -213,52 +235,63 @@ float boxLight(vec3 r,vec3 d,float width,float height){
  return exp(-pow(abs(x)/width,4.)-pow(abs(y)/height,4.))*smoothstep(.02,.5,front);
 }
 vec3 studio(vec3 r){
- vec3 e=vec3(.023,.035,.058);
- e+=vec3(.55,.68,.88)*boxLight(r,normalize(vec3(-.75,.68,1.)),.28,1.1);
- e+=vec3(.92,.98,1.)*boxLight(r,normalize(vec3(.30,.9,.3)),1.5,.11);
- e+=vec3(.18,.52,.86)*boxLight(r,normalize(vec3(.95,-.20,.55)),.12,1.3);
- e+=vec3(.75,.48,.25)*boxLight(r,normalize(vec3(-.9,-.25,-.12)),.10,.65)*.42;
- e+=vec3(.06,.09,.14)*max(r.y,0.);
+ vec3 e=vec3(.009,.014,.026);
+ e+=vec3(.68,.76,.90)*boxLight(r,normalize(vec3(-.75,.68,1.)),.37,.91);
+ e+=vec3(.92,.98,1.)*boxLight(r,normalize(vec3(.30,.9,.3)),1.5,.13);
+ e+=vec3(.035,.20,.69)*boxLight(r,normalize(vec3(.95,-.20,.55)),.17,1.3);
+ e+=vec3(.095,.16,.29)*boxLight(r,normalize(vec3(-.9,-.25,-.12)),.18,.65);
+ e+=vec3(.035,.05,.08)*max(r.y,0.);
  return e;
 }
 vec3 film(vec3 c){c=max(c,vec3(0.));return clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.);}
+vec3 energyEmission(vec2 st,float fres){
+ float u=st.x;
+ float v=st.y*6.2831853;
+ float wave=sin(v*2.+u*17.+2.1*sin(u*13.-time*.76+phase)+.83*sin(u*31.+time*.92));
+ float fil=abs(wave);
+ float vein=exp(-fil*fil*115.);
+ float halo=exp(-fil*fil*9.);
+ float travel=.5+.5*sin(u*24.-time*2.4+phase*2.0+sin(v*2.+u*8.));
+ float pulse=pow(travel,4.);
+ float stream=.25+.75*pulse;
+ float swell=.5+.5*sin(u*9.-time*.65+phase);
+ float cursorD=(u-.5-pointer.x*.33)*4.;
+ float cursor=exp(-cursorD*cursorD); 
+ float strength=(.38+.62*swell)*(.7+.30*cursor);
+ return (vec3(.003,.10,.76)*halo*(.13+.27*stream)+vec3(.009,.29,1.35)*vein*stream*.82+vec3(.10,.66,1.9)*vein*pulse*.47)*strength*(.68+.32*fres);
+}
 void main(){
  if(backdrop>.5){
   vec2 p=world.xy;
   vec2 l=(p-vec2(-.77,.25)-pointer*.12)*vec2(.85,1.0);
   vec2 r=(p-vec2(.84,-.26)-pointer*.08)*vec2(.9,1.0);
-  vec3 c=vec3(.010,.016,.028)+vec3(.035,.060,.10)*exp(-dot(l,l)*2.6)+vec3(.04,.048,.069)*exp(-dot(r,r)*3.0);
-  c+=vec3(.009,.014,.023)*exp(-abs(p.y+.28*p.x)*7.);
-  float grain=(hash(gl_FragCoord.xy)-.5)*.012;
-  gl_FragColor=vec4(pow(clamp(c,0.,1.),vec3(.65))+grain,1.);return;
+  vec3 c=vec3(.005,.008,.016)+vec3(.013,.028,.065)*exp(-dot(l,l)*2.6)+vec3(.016,.024,.047)*exp(-dot(r,r)*3.);
+  c+=vec3(.004,.011,.023)*exp(-abs(p.y+.28*p.x)*7.);
+  float grain=(hash(gl_FragCoord.xy)-.5)*.009;
+  gl_FragColor=vec4(clamp(pow(clamp(c,0.,1.),vec3(.68))+grain,0.,1.),1.);return;
  }
  vec3 n=normalize(norm),t=normalize(along),v=normalize(eye-world);
  vec3 bitangent=normalize(cross(n,t));
- float brush=noise(vec2(tex.x*16.,tex.y*320.));
- float micro=(noise(tex*vec2(88.,75.))-.5)*.014;
- n=normalize(n+bitangent*(brush-.5)*.035+t*micro);
+ float ripple=sin(tex.x*54.+sin(tex.y*18.)*1.8-time*1.25+phase);
+ n=normalize(n+bitangent*ripple*.015);
  vec3 refl=reflect(-v,n);
  float fres=pow(1.-max(dot(n,v),0.),4.);
  vec3 env=studio(refl);
- vec3 envSoft=studio(normalize(refl+bitangent*.16))+studio(normalize(refl-bitangent*.16));
- env=mix(env,envSoft*.5,.24);
- vec3 base=mix(vec3(.09,.125,.19),vec3(.34,.38,.45),alloy);
- vec3 color=base*(.10+.24*max(n.y,0.))+env*(.43+.75*fres);
- float contour=pow(max(dot(n,normalize(vec3(-.5,.8,.7))),0.),2.);
- color+=vec3(.16,.24,.36)*contour*.16;
- color*=.88+.20*brush;
- // A soft light sweeps over the actual surface as the cursor moves.
- vec3 lamp=vec3(pointer.x*7.,pointer.y*4.,7.);
- vec3 light=normalize(lamp-world);
- float spec=pow(max(dot(n,normalize(light+v)),0.),30.);
- color+=vec3(.27,.49,.72)*spec*.30/(1.+.04*dot(lamp-world,lamp-world));
- float sweepDistance=(tex.x-fract(time*.025+phase*.09))*12.;
- float sweep=exp(-sweepDistance*sweepDistance);
- color+=vec3(.11,.23,.34)*sweep*fres*.35;
- float farFade=exp(-max(0.,length(eye-world)-10.)*.017);
- color=mix(vec3(.022,.035,.059),color,farFade);
+ vec3 envSoft=studio(normalize(refl+bitangent*.09))+studio(normalize(refl-bitangent*.09));
+ env=mix(env,envSoft*.5,.15);
+ vec3 base=mix(vec3(.018,.025,.042),vec3(.085,.095,.12),alloy);
+ vec3 color=base*(.22+.25*max(n.y,0.))+env*(.70+.62*fres);
+ vec3 lamp=vec3(pointer.x*8.,pointer.y*5.,7.);
+ vec3 delta=lamp-world;
+ vec3 light=normalize(delta);
+ float spec=pow(max(dot(n,normalize(light+v)),0.),36.);
+ color+=vec3(.08,.28,.78)*spec*.54/(1.+.025*dot(delta,delta));
+ vec3 energy=energyEmission(tex,fres);
+ color+=energy;
+ float farFade=exp(-max(0.,length(eye-world)-10.)*.014);
+ color=mix(vec3(.008,.015,.032),color,farFade);
  color=pow(film(color),vec3(.4545));
- color+=(hash(gl_FragCoord.xy)-.5)*.012;
+ color+=(hash(gl_FragCoord.xy)-.5)*.009;
  gl_FragColor=vec4(clamp(color,0.,1.),1.);
 }
 `;
@@ -292,12 +325,12 @@ function upload(vertices,indices){
    a smooth spatial curve. Normals follow the twisted surface, not a flat quad. */
 function ribbonMesh(index){
  const v=[],ind=[],rows=260,sides=32;
- const width=[1.10,.62,.82,.43,1.23,.49][index];
- const thick=[.24,.14,.20,.12,.23,.14][index];
+ const width=[1.65,1.02,1.28,.80,1.70,.94][index];
+ const thick=[.39,.23,.34,.18,.39,.25][index];
  const center=u=>{
   const x=(u-.5)*27;
-  const y=1.55*Math.sin(u*5.5+index*.46)+.72*Math.sin(u*10.2+index*.38)+(index-2.5)*.81+.27*x;
-  const z=1.65*Math.cos(u*4.8+index*.52)+(index-2.5)*.63;
+  const y=1.85*Math.sin(u*5.5+index*.46)+1.02*Math.sin(u*10.2+index*.38)+(index-2.5)*1.05+.25*x;
+  const z=2.10*Math.cos(u*4.8+index*.52)+(index-2.5)*.70;
   return [x,y,z];
  };
  function sample(u,a){
@@ -307,7 +340,7 @@ function ribbonMesh(index){
   const n=add(mul(up,Math.cos(twist)),mul(side,Math.sin(twist)));
   const b=unit(cross(t,n));
   const co=Math.cos(a),si=Math.sin(a);
-  const exp=.40;
+  const exp=.62;
   const w=width*(.78+.22*Math.sin(u*Math.PI));
   const x=Math.sign(co)*Math.pow(Math.abs(co),exp)*w;
   const y=Math.sign(si)*Math.pow(Math.abs(si),exp)*thick;
