@@ -101,3 +101,16 @@ def test_liquid_chrome_has_dynamic_geometry_and_energy():
     assert 'data-ke-renderer' in themed
     assert 'grid-template-columns:' not in themed
     assert 'pointerdown' not in themed
+
+
+def test_single_liquid_hero_and_motion_clock():
+    themed = apply_arctic_theme('<html><head></head><body></body></html>')
+    assert 'const hero=ribbonMesh()' in themed
+    assert 'mesh(hero,0,0,0)' in themed
+    assert 'const ribbons=' not in themed
+    assert 'data-ke-time' in themed
+    assert 'data-ke-motion' in themed
+    assert 'vec3 liquidDeform' in themed
+    assert 'vec3 energyEmission' in themed
+    assert 'pointerdown' not in themed
+    assert 'grid-template-columns:' not in themed
