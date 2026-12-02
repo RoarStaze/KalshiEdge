@@ -122,7 +122,7 @@ function startSoftware3D(reason){
    for(let k=0;k<6;k++){
     const rings=[],width=[1.65,1.02,1.28,.80,1.70,.94][k],thick=.32;
     for(let i=0;i<=steps;i++){
-     const u=i/steps,x=(u-.5)*34;
+     const u=-.18+i/steps*1.36,x=(u-.5)*34;
      const y=1.8*Math.sin(u*5.8+k*.46+t*.36)+.8*Math.sin(u*10.2+k*.35-t*.27)+(k-2.5)*1.02+.24*x+my*.36;
      const z=2.3*Math.cos(u*4.8+k*.52+t*.25)+(k-2.5)*.77+mx*.52;
      const twist=.9*Math.sin(u*5.8+k*.65+t*.38)+.42*Math.cos(u*10+k*.2);
@@ -135,12 +135,13 @@ function startSoftware3D(reason){
     }
     for(let i=0;i<steps;i++)for(let j=0;j<sides;j++){
      const l=(j+1)%sides,p=[rings[i][j],rings[i+1][j],rings[i+1][l],rings[i][l]];
-     const a=(j+.5)*Math.PI*2/sides,twist=.9*Math.sin((i+.5)/steps*5.8+k*.65+t*.38)+.42*Math.cos((i+.5)/steps*10+k*.2);
+     const u=-.18+(i+.5)/steps*1.36;
+     const a=(j+.5)*Math.PI*2/sides,twist=.9*Math.sin(u*5.8+k*.65+t*.38)+.42*Math.cos(u*10+k*.2);
      const angle=a+twist+mx*.5,shine=Math.pow(Math.max(0,Math.cos(angle-.45-my*.55)),5);
      const rim=Math.pow(Math.abs(Math.sin(angle)),6);
      const glow=.5+.5*Math.sin(i/steps*8-t*.55+k*.7);
      const v=clamp(11+28*rim+146*shine+9*glow,0,190);
-     const u=(i+.5)/steps,vein=Math.exp(-Math.pow(Math.sin(a*2+u*17+2.1*Math.sin(u*13-t*.76+k)+.83*Math.sin(u*31+t*.92)),2)*9);
+     const vein=Math.exp(-Math.pow(Math.sin(a*2+u*17+2.1*Math.sin(u*13-t*.76+k)+.83*Math.sin(u*31+t*.92)),2)*9);
      const pulse=Math.pow(.5+.5*Math.sin(u*24-t*2.4+k),4);
      const e=vein*(.24+.76*pulse);
      faces.push({p,z:p.reduce((s,x)=>s+x[2],0)/4,c:"rgb("+Math.round(clamp(v*.83+e*7,0,255))+","+Math.round(clamp(v*.94+e*66,0,255))+","+Math.round(clamp(v*1.10+e*190,0,255))+")"});
@@ -297,7 +298,7 @@ void main(){
 `;
 function compile(type,source){
  const sh=gl.createShader(type);gl.shaderSource(sh,source);gl.compileShader(sh);
- if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)){console.warn("Obsidian Flow shader:",gl.getShaderInfoLog(sh));gl.deleteShader(sh);return null;}
+ if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)){console.warn("Liquid Chrome shader:",gl.getShaderInfoLog(sh));gl.deleteShader(sh);return null;}
  return sh;
 }
 const vs=compile(gl.VERTEX_SHADER,VS),fs=compile(gl.FRAGMENT_SHADER,FS);
@@ -347,7 +348,7 @@ function ribbonMesh(index){
   return add(c,add(mul(n,x),mul(b,y)));
  }
  for(let i=0;i<=rows;i++){
-  const u=i/rows;
+  const u=-.32+i/rows*1.64;
   for(let j=0;j<=sides;j++){
    const a=j/sides*2*Math.PI,p=sample(u,a);
    const t=unit(sub(sample(u+.0005,a),sample(u-.0005,a)));
@@ -405,6 +406,7 @@ function draw(now){
    const error=gl.getError();
    if(error!==gl.NO_ERROR){lost=true;stop();startSoftware3D("WebGL draw error "+error);return;}
    status.setAttribute("data-ke-renderer","webgl-3d");status.removeAttribute("data-ke-renderer-reason");
+   console.info("KalshiEdge Liquid Chrome: live WebGL renderer active");
   }
   canvas.classList.add("ke-ready");status.setAttribute("data-ke-frame",String(++frames));
  }
