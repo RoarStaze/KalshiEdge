@@ -90,3 +90,14 @@ def test_background_has_live_3d_fallback_and_renderer_diagnostics():
     assert 'webglcontextlost' in themed
     assert 'pointerdown' not in themed
     assert '<button id="buy">Buy</button>' in themed
+
+
+def test_liquid_chrome_has_dynamic_geometry_and_energy():
+    themed = apply_arctic_theme('<html><head></head><body></body></html>')
+    assert 'vec3 liquidDeform' in themed
+    assert 'vec3 energyEmission' in themed
+    assert 'uniform float time' in themed
+    assert 'uniform vec2 pointer' in themed
+    assert 'data-ke-renderer' in themed
+    assert 'grid-template-columns:' not in themed
+    assert 'pointerdown' not in themed
