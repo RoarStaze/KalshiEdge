@@ -223,7 +223,7 @@ vec3 sculptedLoft(float x,float k,float phaseTime){
  float center=1.22*bell((x+12.)/4.8)-1.82*bell((x+5.1)/4.7)+1.52*bell((x-4.7)/5.5)+.86*smoothstep(0.,12.,x);
  center+=.23*sin(x*.46-t*.58)+.12*sin(x*.78-t*.87);
  float width=2.74+.42*bell((x+5.)/5.)+.43*bell((x-9.)/5.)+.18*sin(x*.21+.9);
- float curl=.56*sin(x*.20+.35)+.16*sin(x*.36-.4)+.07*sin(x*.32-t*.51);
+ float curl=.76*sin(x*.20+.35)+.23*sin(x*.36-.4)+.07*sin(x*.32-t*.51);
  float r1=-.56+.20*sin(x*.42-.6)+.10*sin(x*.66-t*.32);
  float r2=.06+.21*sin(x*.32+1.8);
  float r3=.58+.12*sin(x*.55+.3);
@@ -234,7 +234,7 @@ vec3 sculptedLoft(float x,float k,float phaseTime){
  depth+=.55*k*sin(x*.32+.9)+.22*sin(x*.58-k*3.2-t*.60);
  float y=width*k+.36*k*k*sin(x*.29-.7);
  float cs=cos(curl),sn=sin(curl);
- float z=.75*sin(x*.22-.7)+.23*sin(x*.44-t*.42);
+ float z=1.65*sin(x*.18-.7)+.32*sin(x*.44-t*.42)-.065*x;
  return vec3(x+.75*k*sin(x*.31+.7)+.26*k*k*sin(x*.5),center+y*cs-depth*sn,z+y*sn+depth*cs);
 }
 vec3 liquidDeform(vec2 st){
@@ -258,6 +258,7 @@ void main(){
 const FS=`
 precision highp float;
 uniform vec3 eye;
+uniform vec2 viewport;
 uniform float backdrop;
 uniform float phase;
 uniform float time;
@@ -283,12 +284,15 @@ vec3 studio(vec3 p,vec3 r,float roughness){
  return enc*enc*4.;
 }
 vec3 film(vec3 c){c=max(c,vec3(0.));return clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.);}
+vec3 roomRadiance(vec2 p){
+ vec2 q=(p-vec2(-.26,.12)-pointer*.035)*vec2(.82,1.08);
+ vec2 h=(p-vec2(.66,-.08))*vec2(1.1,1.6);
+ float veil=exp(-dot(q,q)*2.0);
+ float bounce=exp(-dot(h,h)*3.1);
+ return vec3(.008,.012,.020)+vec3(.028,.049,.082)*veil+vec3(.008,.020,.037)*bounce;
+}
 void main(){
- if(backdrop>.5){
-  vec2 p=world.xy;vec2 q=(p-vec2(-.22,.28)-pointer*.08)*vec2(.95,1.1);
-  vec3 c=vec3(.006,.009,.015)+vec3(.013,.025,.048)*exp(-dot(q,q)*2.8);
-  gl_FragColor=vec4(c,1.);return;
- }
+ if(backdrop>.5){gl_FragColor=vec4(roomRadiance(world.xy),1.);return;}
  vec3 n=normalize(norm),t=normalize(along),v=normalize(eye-world);
  if(dot(n,v)<0.)n=-n;
  vec3 r=reflect(-v,n);
@@ -298,6 +302,11 @@ void main(){
  vec3 conductor=mix(vec3(.69,.72,.76),vec3(.97),fres);
  vec3 c=studio(world,r,roughness)*conductor;
  c=pow(film(c),vec3(.4545));
+ // Depth-dependent aerial perspective shares the exact surrounding room color.
+ float depth=length(eye-world);
+ float transmittance=exp(-max(0.,depth-10.)*.032);
+ vec3 room=roomRadiance(gl_FragCoord.xy/viewport*2.-1.);
+ c=mix(room,c,transmittance);
  c+=(hash(gl_FragCoord.xy)-.5)*.0012;
  gl_FragColor=vec4(clamp(c,0.,1.),1.);
 }
@@ -313,7 +322,7 @@ const program=gl.createProgram();gl.attachShader(program,vs);gl.attachShader(pro
 if(!gl.getProgramParameter(program,gl.LINK_STATUS)){console.error("KalshiEdge 3D link:",gl.getProgramInfoLog(program));gl.deleteProgram(program);startSoftware3D("WebGL program link failed");return;}
 gl.useProgram(program);
 const attr=Object.fromEntries(["position","normal","tangent","uv"].map(n=>[n,gl.getAttribLocation(program,n)]));
-const uni=Object.fromEntries(["vp","backdrop","time","pointer","phase","eye","alloy","wake","fluid[0]","studioMap"].map(n=>[n,gl.getUniformLocation(program,n)]));
+const uni=Object.fromEntries(["vp","backdrop","time","pointer","phase","eye","alloy","wake","fluid[0]","studioMap","viewport"].map(n=>[n,gl.getUniformLocation(program,n)]));
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const mix=(a,b,t)=>a+(b-a)*t;
 const add=(a,b)=>a.map((x,i)=>x+b[i]);
@@ -397,6 +406,71 @@ function mesh(m,backdrop,phase,alloy){
  gl.uniform1f(uni.backdrop,backdrop);gl.uniform1f(uni.phase,phase);gl.uniform1f(uni.alloy,alloy);
  gl.drawElements(gl.TRIANGLES,m.count,gl.UNSIGNED_SHORT,0);
 }
+// Full-resolution scene plus a low-resolution optical scatter pass. Only the
+// 3D canvas is composited; live dashboard text and controls are unaffected.
+function createAtmospherePass(){
+ const vertex=`attribute vec2 quad;varying vec2 st;void main(){st=quad*.5+.5;gl_Position=vec4(quad,0.,1.);}`;
+ const scatter=`precision mediump float;varying vec2 st;uniform sampler2D image;uniform vec2 stepUV;
+ vec3 sampleLight(vec2 p){vec3 c=texture2D(image,p).rgb;return max(c-vec3(.16),vec3(0.));}
+ void main(){vec3 c=sampleLight(st)*.20;
+ c+=(sampleLight(st+stepUV*vec2(1.,0.))+sampleLight(st-stepUV*vec2(1.,0.))+sampleLight(st+stepUV*vec2(0.,1.))+sampleLight(st-stepUV*vec2(0.,1.)))*.12;
+ c+=(sampleLight(st+stepUV)+sampleLight(st-stepUV)+sampleLight(st+stepUV*vec2(1.,-1.))+sampleLight(st+stepUV*vec2(-1.,1.)))*.08;
+ gl_FragColor=vec4(c,1.);}`;
+ const combine=`precision mediump float;varying vec2 st;uniform sampler2D image;uniform sampler2D glow;uniform vec2 stepUV;
+ float luma(vec3 c){return dot(c,vec3(.299,.587,.114));}
+ void main(){vec3 c=texture2D(image,st).rgb;vec3 g=texture2D(glow,st).rgb;
+ // Contrast-adaptive subpixel smoothing of the offscreen silhouette.
+ vec3 nw=texture2D(image,st+stepUV*vec2(-1.,1.)).rgb,ne=texture2D(image,st+stepUV).rgb;
+ vec3 sw=texture2D(image,st-stepUV).rgb,se=texture2D(image,st+stepUV*vec2(1.,-1.)).rgb;
+ float a=luma(nw),b=luma(ne),d=luma(sw),e=luma(se),m=luma(c);
+ float lo=min(m,min(min(a,b),min(d,e))),hi=max(m,max(max(a,b),max(d,e)));
+ if(hi-lo>max(.035,hi*.13)){
+  vec2 dir=vec2(-((a+b)-(d+e)),(a+d)-(b+e));
+  float reduce=max((a+b+d+e)*.03125,.0078125);
+  dir=clamp(dir/(min(abs(dir.x),abs(dir.y))+reduce),vec2(-5.),vec2(5.))*stepUV;
+  vec3 A=.5*(texture2D(image,st-dir/6.).rgb+texture2D(image,st+dir/6.).rgb);
+  vec3 B=A*.5+.25*(texture2D(image,st-dir*.5).rgb+texture2D(image,st+dir*.5).rgb);
+  float l=luma(B);c=(l<lo||l>hi)?A:B;
+ }
+ // Optical scatter only; preserve the graphite blacks and the crisp metal core.
+ c=1.-(1.-c)*(1.-g*.25);gl_FragColor=vec4(clamp(c,0.,1.),1.);}`;
+ function link(fragment){const v=compile(gl.VERTEX_SHADER,vertex),f=compile(gl.FRAGMENT_SHADER,fragment);if(!v||!f){if(v)gl.deleteShader(v);if(f)gl.deleteShader(f);return null;}const p=gl.createProgram();gl.attachShader(p,v);gl.attachShader(p,f);gl.linkProgram(p);gl.deleteShader(v);gl.deleteShader(f);if(!gl.getProgramParameter(p,gl.LINK_STATUS)){gl.deleteProgram(p);return null;}return p;}
+ const blur=link(scatter),mix=link(combine);if(!blur||!mix)return null;
+ const quad=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+ const bindings=new Map([blur,mix].map(p=>[p,{quad:gl.getAttribLocation(p,"quad"),image:gl.getUniformLocation(p,"image"),step:gl.getUniformLocation(p,"stepUV"),glow:gl.getUniformLocation(p,"glow")} ]));
+ let scene=null,halo=null;
+ function release(t){if(!t)return;gl.deleteTexture(t.tex);gl.deleteFramebuffer(t.fb);if(t.depth)gl.deleteRenderbuffer(t.depth);}
+ function target(w,h,depth){
+  const tex=gl.createTexture(),fb=gl.createFramebuffer(),rb=depth?gl.createRenderbuffer():null;
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);
+  if(rb){gl.bindRenderbuffer(gl.RENDERBUFFER,rb);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,w,h);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,rb);}
+  const result={tex,fb,depth:rb,w,h};if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE){release(result);return null;}return result;
+ }
+ function resize(w,h){
+  release(scene);release(halo);scene=halo=null;
+  if(w<=gl.getParameter(gl.MAX_TEXTURE_SIZE)&&h<=gl.getParameter(gl.MAX_TEXTURE_SIZE)&&w<=gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)&&h<=gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)){
+   scene=target(w,h,true);if(scene)halo=target(Math.max(1,Math.round(w/4)),Math.max(1,Math.round(h/4)),false);
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.bindTexture(gl.TEXTURE_2D,null);
+  if(!scene||!halo){release(scene);release(halo);scene=halo=null;for(let i=0;i<8&&gl.getError()!==gl.NO_ERROR;i++){} }
+  status.setAttribute("data-ke-atmosphere",scene?"scatter":"direct");
+ }
+ function begin(){gl.bindFramebuffer(gl.FRAMEBUFFER,scene?scene.fb:null);gl.viewport(0,0,canvas.width,canvas.height);gl.useProgram(program);gl.enable(gl.DEPTH_TEST);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_CUBE_MAP,studioTexture);for(const a of Object.values(attr))if(a>=0)gl.enableVertexAttribArray(a);}
+ function pass(p,texture){const l=bindings.get(p);gl.useProgram(p);gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.enableVertexAttribArray(l.quad);gl.vertexAttribPointer(l.quad,2,gl.FLOAT,false,0,0);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texture);gl.uniform1i(l.image,0);}
+ function finish(){if(!scene)return;
+  gl.disable(gl.DEPTH_TEST);for(const a of Object.values(attr))if(a>=0)gl.disableVertexAttribArray(a);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,halo.fb);gl.viewport(0,0,halo.w,halo.h);pass(blur,scene.tex);gl.uniform2f(bindings.get(blur).step,4/halo.w,4/halo.h);gl.drawArrays(gl.TRIANGLES,0,3);gl.disableVertexAttribArray(bindings.get(blur).quad);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,canvas.width,canvas.height);pass(mix,scene.tex);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,halo.tex);gl.uniform1i(bindings.get(mix).glow,1);gl.uniform2f(bindings.get(mix).step,1/canvas.width,1/canvas.height);gl.drawArrays(gl.TRIANGLES,0,3);gl.disableVertexAttribArray(bindings.get(mix).quad);
+  gl.bindTexture(gl.TEXTURE_2D,null);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,null);
+ }
+ return {resize,begin,finish};
+}
+const atmosphere=createAtmospherePass();
+if(!atmosphere)status.setAttribute("data-ke-atmosphere","direct");
 const ultra=new URLSearchParams(window.location.search).get("quality")==="ultra";
 let frame=0,last=-1e9,lost=false,px=0,py=0,smX=0,smY=0,quality=1,samples=0,total=0,frames=0;
 // Damped one-dimensional wave equation (spring tension + velocity diffusion).
@@ -433,6 +507,7 @@ function resize(){
  status.setAttribute("data-ke-quality",ultra?"ultra":"adaptive");
  canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
  gl.viewport(0,0,canvas.width,canvas.height);
+ if(atmosphere)atmosphere.resize(canvas.width,canvas.height);
 }
 function draw(now){
  frame=0;if(lost||document.hidden)return;
@@ -444,10 +519,11 @@ function draw(now){
   smX=reduced.matches?0:mix(smX,px,smoothing);smY=reduced.matches?0:mix(smY,py,smoothing);
   advanceFluid(now);
   const time=reduced.matches?0:now*.001;
-  const eye=[smX*.34,smY*.22,14.5];
+  const eye=[1.55+smX*.45,.85+smY*.29,15.2];
   const vp=multiply(perspective(.83,canvas.width/canvas.height,.1,100),look(eye,[0,0,0]));
+  if(atmosphere)atmosphere.begin();
   gl.clearColor(.025,.035,.055,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-  gl.uniformMatrix4fv(uni.vp,false,vp);gl.uniform3fv(uni.eye,eye);
+  gl.uniformMatrix4fv(uni.vp,false,vp);gl.uniform3fv(uni.eye,eye);gl.uniform2f(uni.viewport,canvas.width,canvas.height);
   gl.uniform2f(uni.pointer,smX,smY);gl.uniform1f(uni.time,time);
   gl.uniform4f(uni.wake,smX,smY,fluidEnergy,0);
   gl.uniform1fv(uni["fluid[0]"],fluid);
@@ -455,6 +531,7 @@ function draw(now){
   status.setAttribute("data-ke-resolution",canvas.width+"x"+canvas.height);
   mesh(bg,1,0,0);
   mesh(hero,0,0,0);
+  if(atmosphere)atmosphere.finish();
   if(frames===0){
    const error=gl.getError();
    if(error!==gl.NO_ERROR){lost=true;stop();startSoftware3D("WebGL draw error "+error);return;}
