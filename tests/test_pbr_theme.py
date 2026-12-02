@@ -116,3 +116,17 @@ def test_weathered_pbr_scene_has_distinct_material_maps_and_local_shadow_lights(
 def test_missing_bundle_reports_fallback_instead_of_silent_legacy(monkeypatch):
     monkeypatch.setattr(pbr_theme, "scene_bundle", lambda: {})
     assert "asset verification or read failed" in pbr_theme.wrap_scene("<script>void 0;</script>")
+
+
+def test_production_module_transport_is_same_origin_and_allowlisted():
+    page = apply_arctic_theme('<html><head></head><body></body></html>')
+    assert "blob:" not in pbr_theme._LOADER
+    assert "createObjectURL" not in pbr_theme._LOADER
+    assert "/assets/ke-pbr/" in page
+    for name in ("three.core.min.js", "three.module.min.js", "Reflector.js", "scene.js"):
+        assert pbr_theme.renderer_asset("/assets/ke-pbr/" + name)
+    assert b'from "./three.module.min.js"' in pbr_theme.renderer_asset("/assets/ke-pbr/Reflector.js")
+    assert pbr_theme.renderer_asset("/assets/ke-pbr/../pbr_theme.py") is None
+    assert pbr_theme.renderer_asset("/assets/ke-pbr/LICENSE") is None
+    assert "script-src 'self' 'unsafe-inline'" in pbr_theme.DASHBOARD_CSP
+    assert "blob:" not in pbr_theme.DASHBOARD_CSP
