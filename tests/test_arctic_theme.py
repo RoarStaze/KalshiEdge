@@ -262,7 +262,7 @@ def test_architectural_hall_has_textured_concrete_and_polished_floor():
 
 def test_brutalist_gallery_reference_background():
     themed = apply_arctic_theme('<html><head></head><body data-page="trade"><div id="direction">DOWN</div></body></html>')
-    for token in ('vec3 fixtureRadiance', 'float reflectedFixture', 'const pierDepths=[8.5,1,-9,-24,-42,-62]', 'wing(15.0,5.3,-79.5,28.3,hallCeiling,22)', 'data-ke-architecture","gallery-v21"', 'float floorFresnel', 'function advancePalette'):
+    for token in ('vec3 fixtureRadiance', 'float reflectedFixture', 'const pierDepths=[4.2,2,-.5,-14,-32,-56]', 'wing(15.0,5.3,-79.5,21.8,hallCeiling,22)', 'data-ke-architecture","gallery-v22"', 'float floorFresnel', 'function advancePalette'):
         assert token in themed
     assert 'pointerdown' not in themed
     assert 'grid-template-columns:' not in themed
@@ -346,7 +346,7 @@ def test_scene_navigation_carries_visual_state_without_intercepting_controls():
 
 def test_reflection_stability_and_ribbon_surface():
     themed = apply_arctic_theme('<html><head></head><body></body></html>')
-    for token in ('float filteredHallCompare', 'if(mirrorPass>.5&&world.y>=-3.2)discard;', 'float weatheredConcrete', 'const hallCeiling=8.2', 'const pierDepths=[8.5,1,-9,-24,-42,-62]'):
+    for token in ('float filteredHallCompare', 'if(mirrorPass>.5&&world.y>=-3.2)discard;', 'float weatheredConcrete', 'const hallCeiling=8.2', 'const pierDepths=[4.2,2,-.5,-14,-32,-56]'):
         assert token in themed
     assert 'r=normalize(r+vec3((streak-.5)' not in themed
 
@@ -380,3 +380,17 @@ for(const period of [3,6,9])for(const footprint of [.005,.044,.08,.5,3,12,100]){
 for(let x=-3;x<=3;x+=.001){let a=periodicStripCoverage(x,3,.044,.2),b=periodicStripCoverage(x+.0001,3,.044,.2);if(Math.abs(a-b)>.00051)throw Error('discontinuity');}
 """
     subprocess.run([node, "-e", source+check], check=True, timeout=10)
+
+
+def test_reference_gallery_places_three_foreground_fixtures_in_view():
+    import math
+    import re
+    themed = apply_arctic_theme('<html><head></head><body></body></html>')
+    depths = [float(v) for v in re.search(r'const pierDepths=\[([^]]+)\]', themed)[1].split(',')]
+    for z, lo, hi in zip(depths[:3], [.065,.125,.17], [.10,.16,.22]):
+        x = .5 - 15.65 / (2 * (20.5-z-.72) * math.tan(.83/2) * (2048/754))
+        assert lo < x < hi
+    assert 'vec3 grazingGalleryLight' in themed
+    assert 'vec3 floorFixtureReflection' in themed
+    assert 'p.z+=sin(a)*(.20+.045*(1.-k*k))' in themed
+    assert 'float periodicStripCoverage' in themed
