@@ -114,3 +114,14 @@ def test_single_liquid_hero_and_motion_clock():
     assert 'vec3 energyEmission' in themed
     assert 'pointerdown' not in themed
     assert 'grid-template-columns:' not in themed
+
+
+def test_liquid_motion_defaults_to_live_and_has_heartbeat():
+    themed = apply_arctic_theme('<html><head></head><body></body></html>')
+    assert 'override==="off"||(override==="auto"&&systemReduced.matches)' in themed
+    assert 'function scheduleFrame' in themed
+    assert 'data-ke-heartbeat' in themed
+    assert 'data-ke-motion' in themed
+    assert 'debug3d' in themed
+    assert 'pointerdown' not in themed
+    assert 'grid-template-columns:' not in themed
