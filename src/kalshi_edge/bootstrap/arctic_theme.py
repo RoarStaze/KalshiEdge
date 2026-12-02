@@ -98,8 +98,23 @@ const status=document.documentElement;
 status.setAttribute("data-ke-renderer","initializing");
 const systemReduced=window.matchMedia("(prefers-reduced-motion: reduce)");
 const override=new URLSearchParams(window.location.search).get("motion");
-const reduced={get matches(){return override==="off"||(override!=="on"&&systemReduced.matches);},addEventListener:(event,fn)=>systemReduced.addEventListener?.(event,fn)};
-function recordMotion(time,frames){status.setAttribute("data-ke-frame",String(frames));status.setAttribute("data-ke-time",time.toFixed(3));status.setAttribute("data-ke-motion",reduced.matches?"reduced":"live");}
+const reduced={get matches(){return override==="off"||(override==="auto"&&systemReduced.matches);},addEventListener:(event,fn)=>systemReduced.addEventListener?.(event,fn)};
+const debug=new URLSearchParams(window.location.search).get("debug3d")==="1";
+let debugPanel=null;
+if(debug){debugPanel=document.createElement("div");debugPanel.id="ke-ice-debug";debugPanel.style.cssText="position:fixed;bottom:12px;left:12px;z-index:9999;pointer-events:none;padding:8px 12px;background:#060a12e8;border:1px solid #647a98;color:#e1efff;font:12px monospace;white-space:pre";document.body.appendChild(debugPanel);}
+function recordMotion(time,frames){
+ status.setAttribute("data-ke-frame",String(frames));status.setAttribute("data-ke-time",time.toFixed(3));status.setAttribute("data-ke-motion",reduced.matches?"reduced":"live");status.setAttribute("data-ke-heartbeat",String(Math.round(performance.now())));
+ if(debugPanel)debugPanel.textContent=[status.getAttribute("data-ke-renderer"),status.getAttribute("data-ke-motion"),"frame "+frames,"time "+time.toFixed(2)+"s","OS reduced motion: "+systemReduced.matches].join(" | ");
+}
+// RAF is preferred, but a visible tab with a stalled RAF callback can still draw.
+function scheduleFrame(callback){
+ let active=true,rafId=0,timerId=0;
+ function cancel(){active=false;cancelAnimationFrame(rafId);clearTimeout(timerId);}
+ function fire(now){if(!active)return;cancel();callback(now);}
+ rafId=requestAnimationFrame(fire);timerId=setTimeout(()=>fire(performance.now()),200);
+ return {cancel};
+}
+function cancelScheduledFrame(ticket){if(ticket)ticket.cancel();}
 function startSoftware3D(reason){
  const surface=document.createElement("canvas");
  surface.id="ke-ice-canvas";surface.setAttribute("aria-hidden","true");surface.tabIndex=-1;
@@ -124,14 +139,14 @@ function startSoftware3D(reason){
    const faces=[],steps=124,sides=44,rings=[];
    function point(u,a){
     const f=u*Math.PI*2,x=(u-.5)*30,ca=Math.cos(a),sa=Math.sin(a);
-    const fold=Math.sin(ca*6.8+1.7*Math.sin(f*1.3-t*.65)+.62*Math.sin(f*3.1-t*1.1)+.8*ca*Math.sin(f*1.8-t*.35));
+    const fold=Math.sin(ca*4.7+1.25*Math.sin(f*1.3-t*.95)+.24*Math.sin(f*3.1-t*1.1)+.8*ca*Math.sin(f*1.8-t*.35));
     const detail=Math.sin(ca*15+1.8*Math.sin(f*1.25-t*.38));
     const width=2.25+.32*Math.sin(f*1.3+t*.45)+.27*Math.cos(f*2-t*.58);
     const twist=.82*Math.sin(f*1.27-.45-t*.29)+.32*Math.cos(f*2.15+t*.32);
-    const y=width*ca,d=(.72+.34*fold+.095*detail)*sa;
+    const y=width*ca,d=(.94+.26*fold+.035*detail)*sa;
     const local=Math.exp(-Math.pow(x*.075-mx*.68,2)*2.8);
-    const center=-.45-1.95*Math.sin(f*1.06-.52)+.38*Math.sin(f*2.1+1.5)+.48*Math.sin((f-t*.48)*1.45+1.2)+.20*Math.sin(f*3-t*.91)+my*.27*local;
-    const z=1.10*Math.cos(f*1.07+.3)+.52*Math.sin((f-t*.48)*1.7)+mx*.24*local+.19*local*Math.sin(f*2.4-t*1.1);
+    const center=-.45-1.95*Math.sin(f*1.06-.52)+.38*Math.sin(f*2.1+1.5)+.48*Math.sin((f-t*.85)*1.45+1.2)+.20*Math.sin(f*3-t*.91)+my*.27*local;
+    const z=1.10*Math.cos(f*1.07+.3)+.52*Math.sin((f-t*.85)*1.7)+mx*.24*local+.19*local*Math.sin(f*2.4-t*1.1);
     return [x,center+y*Math.cos(twist)-d*Math.sin(twist),z+y*Math.sin(twist)+d*Math.cos(twist)+.15*sa*Math.sin(f*2.5-t*1.15+ca*2.7)];
    }
    function normalAt(u,a){
@@ -152,7 +167,7 @@ function startSoftware3D(reason){
     const reflect=[2*n[2]*n[0],2*n[2]*n[1],2*n[2]*n[2]-1];
     const spec=Math.pow(Math.max(0,reflect[0]*-.42+reflect[1]*.58+reflect[2]*.69),12);
     const rim=Math.pow(1-Math.abs(n[2]),2);
-    const fold=Math.sin(Math.cos(a)*6.8+1.7*Math.sin(f*1.3-t*.65)+.62*Math.sin(f*3.1-t*1.1)+.8*Math.cos(a)*Math.sin(f*1.8-t*.35));
+    const fold=Math.sin(Math.cos(a)*4.7+1.25*Math.sin(f*1.3-t*.95)+.24*Math.sin(f*3.1-t*1.1)+.8*Math.cos(a)*Math.sin(f*1.8-t*.35));
     const e=Math.pow(.5-.5*fold,5)*(.12+.88*Math.pow(.5+.5*Math.sin(u*22-t*2.9+Math.cos(a)*2.5+.8*Math.sin(u*12-t*.82)),5));
     const v=clamp(9+24*rim+218*spec,0,245);
     faces.push({p,z:p.reduce((s,x)=>s+x[2],0)/4,c:"rgb("+Math.round(clamp(v+e*3,0,255))+","+Math.round(clamp(v+e*64,0,255))+","+Math.round(clamp(v+e*180,0,255))+")"});
@@ -161,10 +176,10 @@ function startSoftware3D(reason){
    for(const face of faces){const p=face.p;ctx.beginPath();ctx.moveTo(p[0][0],p[0][1]);for(let i=1;i<4;i++)ctx.lineTo(p[i][0],p[i][1]);ctx.closePath();ctx.fillStyle=face.c;ctx.fill();ctx.strokeStyle=face.c;ctx.lineWidth=.6;ctx.stroke();}
    surface.classList.add("ke-ready");recordMotion(t,++frames);
   }
-  if(!reduced.matches)raf=requestAnimationFrame(render);
+  if(!reduced.matches)raf=scheduleFrame(render);
  }
- function start(){if(!raf&&!document.hidden){last=-1e9;raf=requestAnimationFrame(render);}}
- function stop(){if(raf)cancelAnimationFrame(raf);raf=0;}
+ function start(){if(!raf&&!document.hidden){last=-1e9;raf=scheduleFrame(render);}}
+ function stop(){if(raf)cancelScheduledFrame(raf);raf=0;}
  function center(){targetX=0;targetY=0;}
  window.addEventListener("pointermove",e=>{if(!reduced.matches){targetX=clamp(e.clientX/Math.max(1,innerWidth)*2-1,-1,1);targetY=clamp(1-e.clientY/Math.max(1,innerHeight)*2,-1,1);}},{passive:true});
  document.documentElement.addEventListener("pointerleave",center,{passive:true});window.addEventListener("blur",center);
@@ -197,7 +212,7 @@ vec3 liquidDeform(vec2 st){
  float u=st.x, a=st.y*6.28318530718;
  float x=(u-.5)*30.;
  float f=u*6.28318530718;
- float q=f-time*.48;
+ float q=f-time*.85;
  float center=-.45-1.95*sin(f*1.06-.52)+.38*sin(f*2.1+1.5);
  center+=.48*sin(q*1.45+1.2)+.20*sin(f*3.-time*.91);
  float z=1.10*cos(f*1.07+.3)+.52*sin(q*1.7);
@@ -206,9 +221,9 @@ vec3 liquidDeform(vec2 st){
  float width=2.25+.32*sin(f*1.3+time*.45)+.27*cos(f*2.-time*.58);
  float y=width*ca;
  // Rounded parallel lobes are carved into one continuous skin, not strips.
- float fold=sin(ca*6.8+1.7*sin(f*1.3-time*.65)+.62*sin(f*3.1-time*1.1)+.8*ca*sin(f*1.8-time*.35));
+ float fold=sin(ca*4.7+1.25*sin(f*1.3-time*.95)+.24*sin(f*3.1-time*1.1)+.8*ca*sin(f*1.8-time*.35));
  float detail=sin(ca*15.+1.8*sin(f*1.25-time*.38));
- float d=(.72+.34*fold+.095*detail)*sa;
+ float d=(.94+.26*fold+.035*detail)*sa;
  float c=cos(twist),s=sin(twist);
  vec2 p=vec2(y*c-d*s,y*s+d*c);
  float mouseD=x*.075-pointer.x*.68;
@@ -250,10 +265,10 @@ float softbox(vec3 r,vec3 d,float w,float h){
 }
 vec3 studio(vec3 r){
  vec3 col=vec3(.0015,.0025,.005);
- col+=vec3(2.6,2.85,3.15)*softbox(r,normalize(vec3(-.48,.76,.72)),1.05,.26);
- col+=vec3(.68,.79,.98)*softbox(r,normalize(vec3(.56,-.52,.78)),1.2,.16);
- col+=vec3(.50,.60,.81)*softbox(r,normalize(vec3(-.8,-.15,-.50)),.24,.75);
- col+=vec3(.007,.085,.36)*softbox(r,normalize(vec3(.9,.14,.56)),.35,.82);
+ col+=vec3(1.35,1.50,1.70)*softbox(r,normalize(vec3(-.48,.76,.72)),1.05,.39);
+ col+=vec3(.68,.79,.98)*softbox(r,normalize(vec3(.56,-.52,.78)),1.2,.23);
+ col+=vec3(.31,.38,.50)*softbox(r,normalize(vec3(-.8,-.15,-.50)),.24,.75);
+ col+=vec3(.006,.058,.28)*softbox(r,normalize(vec3(.9,.14,.56)),.35,.82);
  col+=vec3(.012,.04,.12)*max(r.y,0.);
  return col;
 }
@@ -262,10 +277,10 @@ vec3 energyEmission(vec2 st,float fres){
  float u=st.x,a=st.y*6.28318530718;
  float f=u*6.28318530718;
  // Emission flows in the valleys of the geometry's actual folds.
- float fold=sin(cos(a)*6.8+1.7*sin(f*1.3-time*.65)+.62*sin(f*3.1-time*1.1)+.8*cos(a)*sin(f*1.8-time*.35));
+ float fold=sin(cos(a)*4.7+1.25*sin(f*1.3-time*.95)+.24*sin(f*3.1-time*1.1)+.8*cos(a)*sin(f*1.8-time*.35));
  float valley=clamp(.5-.5*fold,0.,1.);
- float core=pow(valley,8.);
- float halo=pow(valley,2.3);
+ float core=pow(valley,5.);
+ float halo=pow(valley,1.9);
  float advect=u*22.-time*2.9+cos(a)*2.5+.8*sin(u*12.-time*.82);
  float pulse=pow(.5+.5*sin(advect),5.);
  float shimmer=.58+.42*sin(u*36.-time*4.+sin(a*3.));
@@ -381,10 +396,10 @@ function draw(now){
   }
   canvas.classList.add("ke-ready");recordMotion(time,++frames);
  }
- if(!reduced.matches)frame=requestAnimationFrame(draw);
+ if(!reduced.matches)frame=scheduleFrame(draw);
 }
-function start(){if(!lost&&!document.hidden&&!frame){last=-1e9;frame=requestAnimationFrame(draw);}}
-function stop(){if(frame)cancelAnimationFrame(frame);frame=0;}
+function start(){if(!lost&&!document.hidden&&!frame){last=-1e9;frame=scheduleFrame(draw);}}
+function stop(){if(frame)cancelScheduledFrame(frame);frame=0;}
 window.addEventListener("pointermove",e=>{if(!reduced.matches){px=clamp(e.clientX/Math.max(1,innerWidth)*2-1,-1,1);py=clamp(1-e.clientY/Math.max(1,innerHeight)*2,-1,1);}},{passive:true});
 function centerPointer(){px=0;py=0;}
 document.documentElement.addEventListener("pointerleave",centerPointer,{passive:true});
