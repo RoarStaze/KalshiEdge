@@ -87,7 +87,7 @@ _STATUS = r"""
  function update(){
   const mode=root.getAttribute("data-ke-renderer")||"initializing";
   const error=root.getAttribute("data-ke-pbr-fallback");
-  const label=mode==="three-pbr-r180"?"PBR V27 · Three.js":mode==="pbr-loading"?"PBR · loading":mode==="webgl-3d"?"Legacy WebGL":mode==="software-3d"?"Software renderer":mode;
+  const label=mode==="three-pbr-r180"?"PBR V28 · Three.js":mode==="pbr-loading"?"PBR · loading":mode==="webgl-3d"?"Legacy WebGL":mode==="software-3d"?"Software renderer":mode;
   el.textContent=label+(error?" · fallback: "+error:"");
   el.hidden=false;
  }
