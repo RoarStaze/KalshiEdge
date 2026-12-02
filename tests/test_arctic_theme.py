@@ -416,3 +416,13 @@ for(let i=0;i<=464;i++)if(Math.abs(m.v[((pad+i)*stride)*11+9]-(-.52+i/464*2.04))
 if(m.v[9]>-1.3||m.v[m.v.length-2]<2.3)throw Error("insufficient overhang");
 """
     subprocess.run([node, "-e", themed[start:end]+check], check=True, timeout=10)
+
+
+def test_right_edge_continuation_and_weathered_fallback():
+    themed = apply_arctic_theme('<html><head></head><body></body></html>')
+    assert 'vec3 stabilizeRightContour' in themed
+    assert 'p=stabilizeRightContour(p,x,k,a);' in themed
+    assert 'float metalPatina' in themed
+    assert 'float stoneWear' in themed
+    assert 'data-ke-pbr-fallback' in themed
+    assert 'ke-renderer-status' in themed
