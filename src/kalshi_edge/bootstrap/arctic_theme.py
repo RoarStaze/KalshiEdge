@@ -129,8 +129,8 @@ float terrain(vec2 p){
  float farH=smoothstep(8.,28.,p.y)*7.;
  float side=smoothstep(4.,12.,abs(p.x))*1.7;
  float h=fbm(p*.18)*(1.1+farH+side)+.14*noise(p*1.7);
- float flat=smoothstep(2.7,6.0,length(p-vec2(0.,5.5)));
- return mix(.22,h,flat);
+ float terrainBlend=smoothstep(2.7,6.0,length(p-vec2(0.,5.5)));
+ return mix(.22,h,terrainBlend);
 }
 float arch(vec3 p,float radius){
  return length(vec2(p.x,max(p.y-.66,0.)))-radius;
