@@ -5,15 +5,15 @@ const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};
 export function loft(x,k,t){
  const travel=x*.31-t*.48;
  const center=1.45*bell((x+10)/3.8)-1.25*bell((x+4.7)/3.4)+1.72*bell((x-4.7)/3.8)-.75*bell((x-10.8)/3.3)+.16*Math.sin(travel);
- const width=1.80+.37*bell((x+5)/4.8)+.35*bell((x-7)/5)+.16*Math.sin(x*.39-t*.31);
- const twist=.93*Math.sin(x*.24+.35)+.24*Math.sin(travel)+.14*Math.sin(x*.44+.4);
- const valley=.12+.18*Math.sin(x*.22-t*.23);
- const fold=(1.02+.34*Math.sin(x*.43-t*.39))*bell((k+.38+.21*Math.sin(travel))/.46)-(.70+.23*Math.sin(x*.42+.8))*bell((k-valley)/.44)+(.61+.32*bell((x-7)/5))*bell((k-.65-.10*Math.sin(travel))/.42);
+ const width=2.05+.64*bell((x+9)/4.6)+.54*bell((x-9)/5)+.13*Math.sin(x*.39-t*.31);
+ const twist=.68*Math.sin(x*.27+.55)+.22*Math.sin(travel)+.14*Math.sin(x*.44+.4);
+ const valley=.12+.32*Math.sin(x*.31-t*.23);
+ const fold=(1.12+.36*Math.sin(x*.54-t*.39))*bell((k+.30+.27*Math.sin(x*.37-t*.27))/.48)-(.77+.24*Math.sin(x*.48+.8))*bell((k-valley)/.49)+(.34+.60*bell((x-7)/3.4))*bell((k-.70-.15*Math.sin(travel))/.49);
  const y=width*k,z=fold+.28*k*Math.sin(x*.24-t*.24);
  return [x,center+y*Math.cos(twist)-z*Math.sin(twist),.85*Math.sin(x*.24-.5)+y*Math.sin(twist)+z*Math.cos(twist)];
 }
 export function shellPoint(x,a,t){
- const k=Math.cos(a),p=loft(x,k,t),twist=.93*Math.sin(x*.24+.35)+.24*Math.sin(x*.31-t*.48)+.14*Math.sin(x*.44+.4);
+ const k=Math.cos(a),p=loft(x,k,t),twist=.68*Math.sin(x*.27+.55)+.22*Math.sin(x*.31-t*.48)+.14*Math.sin(x*.44+.4);
  const thickness=(.32+.24*(1-k*k)+.07*Math.sin(x*.37-t*.37))*Math.sin(a);
  return [p[0],p[1]-thickness*Math.sin(twist),p[2]+thickness*Math.cos(twist)];
 }
@@ -191,9 +191,9 @@ export function startScene(T,Reflector,canvas,onFailure){
  // Grazing neutral light picks out the aged faces of the upper structural beams.
  // Fixtures remain fixed in world space when the camera moves.
  for(const side of [-1,1]){
-  const wallWash=new T.SpotLight(0xe1e4ef,145,37,.76,.92,2);
-  wallWash.position.set(side*11.1,5.5,14);
-  wallWash.target.position.set(side*17.2,5.1,-2);
+  const wallWash=new T.SpotLight(0xe1e4ef,260,37,.76,.92,2);
+  wallWash.position.set(side*10.0,4.9,16);
+  wallWash.target.position.set(side*15.5,6.0,5);
   scene.add(wallWash,wallWash.target);
   const lowerWash=new T.SpotLight(0xffffff,48,20,.81,.95,2);
   lowerWash.position.set(side*12.8,floorY+.35,5);
@@ -274,16 +274,25 @@ export function startScene(T,Reflector,canvas,onFailure){
  // Linear HDR scene capture, with a quarter-resolution, separable optical bloom.
  // UI stays outside this pipeline. Only actual high-radiance emitters bloom.
  const sceneTarget=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:true,samples:Math.min(2,renderer.capabilities.maxSamples||0)});
+ const bloomExtract=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false});
  const bloomA=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false});
  const bloomB=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false});
  const postScene=new T.Scene(),postCamera=new T.OrthographicCamera(-1,1,1,-1,0,1);
  const postVertex=`varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}`;
- const blurMaterial=new T.ShaderMaterial({uniforms:{source:{value:null},stepUV:{value:new T.Vector2()},bloomThreshold:{value:1.2},extract:{value:1}},
+ const extractMaterial=new T.ShaderMaterial({uniforms:{source:{value:sceneTarget.texture},sourceTexel:{value:new T.Vector2()},bloomThreshold:{value:1.15}},
  vertexShader:postVertex,fragmentShader:`
-  varying vec2 vUv;uniform sampler2D source;uniform vec2 stepUV;uniform float bloomThreshold,extract;
-  vec3 lightAt(vec2 p){vec3 c=texture2D(source,clamp(p,0.,1.)).rgb;
-   float peak=max(c.r,max(c.g,c.b));float w=smoothstep(bloomThreshold,bloomThreshold+1.,peak);
-   return mix(c,c*w,extract);}
+  varying vec2 vUv;uniform sampler2D source;uniform vec2 sourceTexel;uniform float bloomThreshold;
+  void main(){vec3 c=vec3(0.);
+   for(int i=0;i<4;i++)for(int j=0;j<4;j++){
+    vec3 s=texture2D(source,vUv+(vec2(float(i),float(j))-1.5)*sourceTexel).rgb;
+    float peak=max(s.r,max(s.g,s.b));c+=min(s,vec3(16.))*smoothstep(bloomThreshold,bloomThreshold+1.,peak);
+   }
+   gl_FragColor=vec4(c/16.,1.);
+  }`,depthTest:false,depthWrite:false,toneMapped:false});
+ const blurMaterial=new T.ShaderMaterial({uniforms:{source:{value:null},stepUV:{value:new T.Vector2()}},
+ vertexShader:postVertex,fragmentShader:`
+  varying vec2 vUv;uniform sampler2D source;uniform vec2 stepUV;
+  vec3 lightAt(vec2 p){return texture2D(source,clamp(p,0.,1.)).rgb;}
   void main(){vec3 c=lightAt(vUv)*.227027;
    c+=(lightAt(vUv+stepUV*1.384615)+lightAt(vUv-stepUV*1.384615))*.316216;
    c+=(lightAt(vUv+stepUV*3.230769)+lightAt(vUv-stepUV*3.230769))*.070270;
@@ -293,7 +302,7 @@ export function startScene(T,Reflector,canvas,onFailure){
  vertexShader:postVertex,fragmentShader:`
   varying vec2 vUv;uniform sampler2D source,bloom;
   void main(){
-   vec3 c=texture2D(source,vUv).rgb+texture2D(bloom,vUv).rgb*.21;
+   vec3 c=texture2D(source,vUv).rgb+texture2D(bloom,vUv).rgb*.16;
    vec2 p=(vUv-.5)*2.;float vignette=1.-.13*smoothstep(.65,1.40,length(p));
    gl_FragColor=vec4(c*vignette,1.);
    #include <tonemapping_fragment>
@@ -302,10 +311,11 @@ export function startScene(T,Reflector,canvas,onFailure){
  const screenQuad=new T.Mesh(new T.PlaneGeometry(2,2),blurMaterial);screenQuad.frustumCulled=false;postScene.add(screenQuad);
  function renderCinematic(){
   renderer.setRenderTarget(sceneTarget);renderer.render(scene,camera);
-  screenQuad.material=blurMaterial;blurMaterial.uniforms.source.value=sceneTarget.texture;
-  blurMaterial.uniforms.stepUV.value.set(1.8/bloomA.width,0);blurMaterial.uniforms.extract.value=1;
+  screenQuad.material=extractMaterial;renderer.setRenderTarget(bloomExtract);renderer.render(postScene,postCamera);
+  screenQuad.material=blurMaterial;blurMaterial.uniforms.source.value=bloomExtract.texture;
+  blurMaterial.uniforms.stepUV.value.set(1.4/bloomA.width,0);
   renderer.setRenderTarget(bloomA);renderer.render(postScene,postCamera);
-  blurMaterial.uniforms.source.value=bloomA.texture;blurMaterial.uniforms.stepUV.value.set(0,1.8/bloomA.height);blurMaterial.uniforms.extract.value=0;
+  blurMaterial.uniforms.source.value=bloomA.texture;blurMaterial.uniforms.stepUV.value.set(0,1.4/bloomA.height);
   renderer.setRenderTarget(bloomB);renderer.render(postScene,postCamera);
   screenQuad.material=compositeMaterial;renderer.setRenderTarget(null);renderer.render(postScene,postCamera);
  }
@@ -316,14 +326,15 @@ export function startScene(T,Reflector,canvas,onFailure){
   mirror.material.uniforms.texel.value.set(1/mirror.getRenderTarget().width,1/mirror.getRenderTarget().height);
   sceneTarget.setSize(canvas.width,canvas.height);
   const bw=Math.max(1,Math.ceil(canvas.width/4)),bh=Math.max(1,Math.ceil(canvas.height/4));
-  bloomA.setSize(bw,bh);bloomB.setSize(bw,bh);
+  bloomExtract.setSize(bw,bh);bloomA.setSize(bw,bh);bloomB.setSize(bw,bh);
+  extractMaterial.uniforms.sourceTexel.value.set(1/canvas.width,1/canvas.height);
   status.setAttribute("data-ke-resolution",canvas.width+"x"+canvas.height);
  }
  function save(){try{sessionStorage.setItem(keyName,JSON.stringify({rgb,tone,phase:phase(performance.now()),savedAt:Date.now()}));}catch(_){}}
  function stop(){stopped=true;if(raf)cancelAnimationFrame(raf);raf=0;}
  function start(){if(failed||document.hidden)return;stopped=false;if(!raf)raf=requestAnimationFrame(draw);}
  let observer=null;
- function dispose(){stop();for(const off of listeners)off();observer?.disconnect();scene.traverse(o=>{o.geometry?.dispose();if(o.material){for(const m of [].concat(o.material))m.dispose();}});for(const t of resources)t.dispose();mirror.getRenderTarget().dispose();studioTarget?.dispose();hdr.dispose();pmrem.dispose();sceneTarget.dispose();bloomA.dispose();bloomB.dispose();screenQuad.geometry.dispose();blurMaterial.dispose();compositeMaterial.dispose();renderer.dispose();}
+ function dispose(){stop();for(const off of listeners)off();observer?.disconnect();scene.traverse(o=>{o.geometry?.dispose();if(o.material){for(const m of [].concat(o.material))m.dispose();}});for(const t of resources)t.dispose();mirror.getRenderTarget().dispose();studioTarget?.dispose();hdr.dispose();pmrem.dispose();sceneTarget.dispose();bloomExtract.dispose();bloomA.dispose();bloomB.dispose();screenQuad.geometry.dispose();extractMaterial.dispose();blurMaterial.dispose();compositeMaterial.dispose();renderer.dispose();}
  function fail(e){if(failed)return;failed=true;try{dispose();}finally{onFailure(e);}}
  function draw(now){
   raf=0;if(stopped||failed||document.hidden)return;
