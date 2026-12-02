@@ -424,4 +424,4 @@ def test_legacy_retains_original_contour_and_renderer_diagnostics():
     assert 'float metalPatina' in themed
     assert 'float stoneWear' in themed
     assert 'data-ke-pbr-fallback' in themed
-    assert 'ke-renderer-status' in themed
+    assert 'ke-ice-renderer-status' in themed
