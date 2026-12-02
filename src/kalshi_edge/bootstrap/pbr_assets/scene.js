@@ -95,7 +95,7 @@ export function startScene(T,Reflector,canvas,onFailure){
  const key=new T.DirectionalLight(0xe7ecf5,2.8);key.position.set(-16,17,14);key.target.position.set(0,-1,-4);key.castShadow=true;
  key.shadow.mapSize.set(ultra?2048:1024,ultra?2048:1024);Object.assign(key.shadow.camera,{left:-29,right:29,top:25,bottom:-25,near:1,far:85});key.shadow.camera.updateProjectionMatrix();key.shadow.bias=-.00022;key.shadow.normalBias=.035;key.shadow.radius=3;scene.add(key,key.target);
  const fill=new T.DirectionalLight(0xbec9df,.55);fill.position.set(12,5,-17);scene.add(fill,new T.HemisphereLight(0x9aa5b6,0x171416,.32));
- const ribbon=makeRibbon(T,ultra?200:144,ultra?80:56),hero=new T.Mesh(ribbon.geometry,chrome);hero.castShadow=true;hero.receiveShadow=true;hero.position.y=.28;scene.add(hero);
+ const ribbon=makeRibbon(T,ultra?200:144,ultra?80:56),hero=new T.Mesh(ribbon.geometry,chrome);hero.castShadow=true;hero.receiveShadow=true;hero.scale.set(.85,.67,.65);hero.position.set(0,-.35,9.5);scene.add(hero);
  const floorGroup=new T.Group();scene.add(floorGroup);
  const mirror=new Reflector(new T.PlaneGeometry(54,90),{color:0x4d4e51,textureWidth:768,textureHeight:384,clipBias:.003,multisample:2});
  mirror.rotation.x=-Math.PI/2;mirror.position.set(0,floorY-.035,-24);floorGroup.add(mirror);
@@ -103,9 +103,22 @@ export function startScene(T,Reflector,canvas,onFailure){
  const tile=new T.InstancedMesh(tileGeo,stone,18*30);tile.receiveShadow=true;tile.renderOrder=2;const dummy=new T.Object3D();let tileIndex=0;
  for(let x=-27;x<27;x+=3)for(let z=-69;z<21;z+=3){dummy.position.set(x+1.5,floorY,z+1.5);dummy.updateMatrix();tile.setMatrixAt(tileIndex,dummy.matrix);tile.setColorAt(tileIndex,new T.Color().setScalar(.75+.24*(.5+.5*Math.sin(x*1.27+z*.87))));tileIndex++;}
  floorGroup.add(tile);
- // Wider finite floor joints: multisampling rather than subpixel infinite strips.
- for(let x=-24;x<=24;x+=6)box(floorGroup,.07,.008,36,x,floorY+.005,-1,x%12===0?jointAccent:jointWhite,false);
- for(let z=-18;z<=15;z+=6)box(floorGroup,48,.008,.07,0,floorY+.005,z,z%12===0?jointAccent:jointWhite,false);
+ // Mip-filtered light coverage on the recessed joint plane. The separate slab
+ // geometry remains; light intensity survives minification without flicker.
+ function jointMask(accent){
+  const n=256,data=new Uint8Array(n*n*4);
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+   const u=(x+.5)*12/n,v=(y+.5)*12/n;
+   const d0=Math.min(u,12-u,v,12-v),d6=Math.min(Math.abs(u-6),Math.abs(v-6));
+   const d=accent?d0:d6,alpha=clamp((.045+6/n-d)/(12/n),0,1),i=(y*n+x)*4;
+   data.set([255,255,255,Math.round(alpha*255)],i);
+  }
+  const texture=new T.DataTexture(data,n,n,T.RGBAFormat);texture.wrapS=texture.wrapT=T.RepeatWrapping;texture.repeat.set(4,3);texture.generateMipmaps=true;texture.minFilter=T.LinearMipmapLinearFilter;texture.magFilter=T.LinearFilter;texture.needsUpdate=true;resources.push(texture);return texture;
+ }
+ for(const [accent,material] of [[true,jointAccent],[false,jointWhite]]){
+  material.map=jointMask(accent);material.transparent=true;material.depthWrite=false;
+  const mesh=new T.Mesh(new T.PlaneGeometry(48,36),material);mesh.rotation.x=-Math.PI/2;mesh.position.set(0,floorY-.012,-0);mesh.renderOrder=1;floorGroup.add(mesh);
+ }
  const cards=new T.Group();scene.add(cards);
  const cardMaterial=new T.MeshBasicMaterial({color:new T.Color(3.2,3.2,3.2),toneMapped:false}),colorCard=new T.MeshBasicMaterial({color:0xffffff,toneMapped:false});
  box(cards,18,.12,4,0,7,5,cardMaterial,false);box(cards,12,3,.12,-7,1,10,cardMaterial,false);
