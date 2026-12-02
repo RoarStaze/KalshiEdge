@@ -1,7 +1,7 @@
-"""Original offline arctic visual system for the unified dashboard.
+"""Self-contained monochrome WebGL snowfield for the local dashboard.
 
-Decorative SVG and CSS only. No fetches, timers, canvas rendering, order
-handlers or credentials. The same theme wraps every HTML route at startup.
+The rendering layer is decorative and has no network, storage, credentials,
+trading callbacks, or external assets. All GLSL is original.
 """
 from __future__ import annotations
 
@@ -9,186 +9,270 @@ import re
 from .site_motion import MOTION_SCRIPT
 
 ARCTIC_STYLE = r"""
-html{color-scheme:dark;scrollbar-color:#667785 #15212b}
+html{color-scheme:dark;scrollbar-color:#929399 #45474d}
 html body{
- --bg:#0c1720;--panel:#172630;--panel2:#202f3a;--line:#536573;
- --text:#f2f6f8;--fg:#f2f6f8;--muted:#b3c2cc;--cyan:#b9e6f8;
- --accent:#b9e6f8;--edge:#637985;--border:#637985;
- --mint:#8be9c4;--pink:#ff9aa9;--amber:#f4cf91;--radius:4px;
+ --bg:#777a81;--panel:#484b51;--panel2:#51545a;--line:#a5a6aa;
+ --text:#fff;--fg:#fff;--muted:#e1e2e5;--cyan:#e7eff5;
+ --accent:#edf2f5;--edge:#a6a8ad;--border:#a6a8ad;
+ --mint:#a1f2ce;--pink:#ffb0b7;--amber:#ffe0ab;--radius:2px;
  margin:0;min-height:100vh;position:relative;isolation:isolate;
- background:#111e29!important;color:var(--text);
- font-family:"Segoe UI",system-ui,sans-serif;
+ background:#74777e!important;color:var(--text);
+ font-family:"IBM Plex Mono","Cascadia Mono",Consolas,monospace;
 }
-html body::before,html body::after{
- content:none!important;background:none!important;animation:none!important;
- filter:none!important;transform:none!important;will-change:auto!important
-}
-.ke-arctic-world{
- position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;
- background:radial-gradient(ellipse at 49% 12%,#d8e7ee 0%,#8c9fac 29%,#3b505e 66%,#172733 100%);
-}
-.ke-arctic-world svg{display:block;width:100%;height:100%;position:absolute;inset:0;
- transform-origin:50% 60%;animation:ke-ice-drift 38s ease-in-out infinite alternate}
-.ke-arctic-world::after{
- content:"";position:absolute;inset:0;pointer-events:none;
- background:linear-gradient(180deg,#101e2a46 0%,#101c2b56 33%,#101d28a1 100%),
- radial-gradient(ellipse at 50% 48%,transparent 5%,#0b19275c 100%);
-}
-@keyframes ke-ice-drift{from{transform:scale(1.01)}to{transform:scale(1.065) translateX(-.4%)}}
+html body::before,html body::after{content:none!important;background:none!important;
+ animation:none!important;filter:none!important;transform:none!important;will-change:auto!important}
+.ke-arctic-world{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;
+ background:radial-gradient(ellipse at 70% 25%,#c6c7cb,transparent 55%),linear-gradient(160deg,#a4a6ac,#686b72 58%,#43464d)}
+#ke-ice-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity .4s}
+#ke-ice-canvas.ke-ready{opacity:1}
+.ke-arctic-world::after{content:"";position:absolute;inset:0;pointer-events:none;
+ background:linear-gradient(180deg,#22242a55,transparent 22%,#292c3240 68%,#14171d75),
+ radial-gradient(ellipse at 52% 44%,transparent 30%,#24262b42 100%)}
+.ke-ice-frame{position:fixed;inset:14px;pointer-events:none;z-index:0;
+ background:linear-gradient(#fff8,#fff8) left top/19px 1px no-repeat,
+ linear-gradient(#fff8,#fff8) left top/1px 19px no-repeat,
+ linear-gradient(#fff8,#fff8) right top/19px 1px no-repeat,
+ linear-gradient(#fff8,#fff8) right top/1px 19px no-repeat,
+ linear-gradient(#fff8,#fff8) left bottom/19px 1px no-repeat,
+ linear-gradient(#fff8,#fff8) left bottom/1px 19px no-repeat,
+ linear-gradient(#fff8,#fff8) right bottom/19px 1px no-repeat,
+ linear-gradient(#fff8,#fff8) right bottom/1px 19px no-repeat}
 html body :is(.shell,main){position:relative;z-index:1}
-html body :is(.site-header,header){border-bottom:1px solid #b7cbd65c}
-html body :is(.name,.market,.tag,.eyebrow,.panel-label,.wx-kicker,.gp-kicker,.kpi-label,.datum-label,th,.caption,.site-nav-link){
- font-family:"Cascadia Mono","Consolas","Courier New",monospace;
- letter-spacing:.07em
-}
+html body :is(.site-header,header){border-bottom:1px solid #fff6}
+html body :is(.name,.market){font-family:"Segoe UI",system-ui,sans-serif;font-weight:900;letter-spacing:-.055em;font-size:21px}
+html body :is(.tag,.eyebrow,.panel-label,.wx-kicker,.gp-kicker,.kpi-label,.datum-label,th,.caption,.site-nav-link){
+ font-family:inherit;letter-spacing:.035em;text-transform:uppercase;font-weight:500}
 html body :is(h1,h2,h3,.direction,.big,.metric,.kpi-num,.confidence-value){
- font-weight:550;letter-spacing:-.035em
-}
-html body :is(.tag,.eyebrow,.panel-label,.wx-kicker,.gp-kicker){
- color:#d3e8f2!important;text-shadow:0 1px 4px #101a22
-}
-html body :is(.subtitle,.tag,.header-right,.datum-label,.kpi-label,.caption,.sub,small){
- color:#c0d0d9
-}
-html body :is(.mark,.market-picker-symbol){
- background:linear-gradient(135deg,#ecf8ff,#8ba6bb 55%,#577589)!important;
- border:1px solid #e8f7ffad!important;border-radius:3px!important;
- color:#122630!important;box-shadow:inset 0 1px #fff9,0 4px 18px #182e454a!important
-}
+ font-family:inherit;font-weight:500;letter-spacing:-.05em}
+html body :is(.tag,.eyebrow,.panel-label,.wx-kicker,.gp-kicker){color:#f7f8fb!important}
+html body :is(.subtitle,.tag,.header-right,.datum-label,.kpi-label,.caption,.sub,small){color:#e8e9ed}
+html body :is(.site-header,.wx-heading,.gp-heading,.section-intro){text-shadow:0 1px 5px #24252a}
+html body :is(.mark,.market-picker-symbol){background:#eceff3!important;color:#3c3e44!important;
+ border:1px solid #fff!important;border-radius:5px!important;
+ box-shadow:0 0 18px #fff5,inset 0 1px #fff!important;text-shadow:none}
 html body[data-page] :is(.site-nav,.forecast,.context>.manual-trade,.training-card,.history-view .card,.api-card).ke-neon-target,
 html body[data-page] :is(.site-nav,.forecast,.context>.manual-trade,.training-card,.history-view .card,.api-card),
 html body :is(.card,.wx-panel,.gp-panel,.site-nav,.market-picker summary,.market-picker-menu){
  animation:none!important;
- border:1px solid #a9c0cf91!important;border-radius:4px!important;
- background:linear-gradient(143deg,#263a48ed 0%,#14232fed 45%,#0e1b25f2 100%)!important;
- box-shadow:inset 0 1px 0 #d7efff28,inset 1px 0 0 #abc5d21e,0 12px 36px #07131e66!important;
+ border:1px solid #e7e8ed66!important;border-radius:2px!important;
+ background:linear-gradient(155deg,#34363dcf,#25272edc)!important;
+ box-shadow:0 10px 30px #1a1b2140,inset 0 1px #ffffff21!important;
  backdrop-filter:none!important;-webkit-backdrop-filter:none!important
 }
-html body :is(.site-nav,.market-picker summary){
- background:linear-gradient(140deg,#283d4bf5,#172730f5)!important
-}
-html body :is(.site-nav-link,nav a){border-radius:2px!important;color:#d0e0e9;font-weight:550}
+html body :is(.site-nav,.market-picker summary){background:#3c3e45d9!important;box-shadow:none!important}
+html body :is(.site-nav-link,nav a){border-radius:1px!important;color:#f0f1f4;font-weight:500;font-size:11px;text-transform:uppercase}
 html body :is(.site-nav-link.is-active,nav a.active,nav a.current,nav a[aria-current="page"]){
- background:#c7deeb!important;color:#152630!important;
- box-shadow:inset 0 0 0 1px #e8f5ff!important;border-color:#d8edf8!important
-}
-html body :is(.site-nav-link,nav a):hover{background:#405867;color:#fff;transform:none}
-html body :is(.market-picker-menu a):hover{background:#334b5b!important;color:#fff!important}
+ background:#eef0f3!important;color:#31333a!important;box-shadow:none!important;border-color:#f3f4f6!important}
+html body :is(.site-nav-link,nav a):hover{background:#f4f5f628;color:#fff;transform:none}
+html body .market-picker-menu a:hover{background:#ffffff20!important;color:#fff!important}
 html body :is(.datum,.wx-stat,.gp-stat,.gp-feature,.wx-station,.training-step,.training-count,.rule,.forecast .hero-price-surface,.mt-inputbox,.training-forward){
- background:linear-gradient(145deg,#263744a8,#13222cc7)!important;
- border-color:#859ba959!important;border-radius:3px!important;box-shadow:none!important
-}
+ background:#f0f1f409!important;border-color:#e1e2e536!important;border-radius:2px!important;box-shadow:none!important}
 html body :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea,.filter){
- background:#14232f!important;border:1px solid #6d8595!important;
- color:#f2f6f8!important;border-radius:3px!important
-}
+ background:#30323a!important;border:1px solid #bfc1c777!important;color:#fff!important;border-radius:2px!important}
 html body :is(button,input,select,textarea){font-family:inherit}
-html body button{border-radius:3px!important;box-shadow:none!important}
-html body :is(button.secondary,button:not([class]),.train-button,.training-launch .train-button):not(:disabled){
- background:linear-gradient(145deg,#d3e6ef,#91adbe)!important;
- color:#152630!important;border:1px solid #d8ecf7!important
-}
-html body :is(button.secondary,.train-pause-button){
- background:#253b49!important;color:#e2eff5!important;border-color:#7e96a6!important
-}
-html body :is(.market-picker summary,.market-picker-menu a,.header-right .chip){
- color:#d5e7f1!important
-}
-html body :is(.time-value,.datum-number,.confidence-value,.kpi-num,.metric,.big,.wx-stat strong,.gp-stat strong){
- font-variant-numeric:tabular-nums;font-family:"Cascadia Mono","Consolas",monospace
-}
-html body :is(.site-nav-link,nav a){text-transform:uppercase;font-size:11px}
-html body :is(.wx-panel,.gp-panel,.card) h2{font-size:13px;text-transform:uppercase}
-html body :is(.site-header,.wx-heading,.gp-heading){text-shadow:0 1px 5px #14232f80}
-html body :is(.mark,.market-picker-symbol){text-shadow:none}
-
+html body button{border-radius:2px!important;box-shadow:none!important}
+html body :is(button:not([class]),.train-button,.training-launch .train-button):not(:disabled){
+ background:#e9ecf0!important;color:#25272c!important;border:1px solid #fff!important}
+html body :is(button.secondary,.train-pause-button){background:#4c4e55!important;color:#fff!important;border-color:#c4c6ca!important}
+html body :is(.market-picker summary,.market-picker-menu a,.header-right .chip){color:#f1f2f5!important}
 html body button:not(:disabled):hover{filter:brightness(1.12)}
 html body button:disabled{cursor:not-allowed}
-html body :is(button,a,input,select,textarea,summary):focus-visible{
- outline:2px solid #c9f0ff!important;outline-offset:3px
-}
-html body :is(.chip,.badge,.wx-badge,.gp-badge,.training-pill,.pill){border-radius:3px!important}
-html body th{background:#253744!important;color:#e0ebf1!important}
-html body td{border-color:#8096a43d;color:#e1ebf2}
-html body tr:hover td{background:#304351}
-html body :is(.progress,.training-bar,.wx-bucket-track){background:#485c69;border-radius:2px}
-html body :is(.progress>div,.training-bar>div,.wx-bucket-fill){
- background:linear-gradient(90deg,#6d9ab7,#d5f0ff);border-radius:2px
-}
-html body :is(.wx-panel,.gp-panel,.card) h2{
- color:#e3eff6;font-family:"Cascadia Mono","Consolas",monospace;
- font-weight:600;letter-spacing:.025em
-}
+html body :is(button,a,input,select,textarea,summary):focus-visible{outline:2px solid white!important;outline-offset:3px}
+html body :is(.chip,.badge,.wx-badge,.gp-badge,.training-pill,.pill){border-radius:2px!important}
+html body th{background:#45474e!important;color:#f0f1f3!important}
+html body td{border-color:#e2e3e52b;color:#f4f4f6}
+html body tr:hover td{background:#ffffff12}
+html body :is(.progress,.training-bar,.wx-bucket-track){background:#65676e;border-radius:1px}
+html body :is(.progress>div,.training-bar>div,.wx-bucket-fill){background:linear-gradient(90deg,#a1a4ac,#f4f7fa);border-radius:1px}
+html body :is(.wx-panel,.gp-panel,.card) h2{color:#f0f1f3;font-family:inherit;font-weight:500;
+ letter-spacing:.035em;font-size:13px;text-transform:uppercase}
 html body :is(.status-indicator,.status-indicator.on){box-shadow:none}
-html body[data-market="weather"]{--mint:#8be9c4}
-html body[data-market="gold"]{--mint:#8be9c4}
-@media(max-width:700px){.ke-arctic-world svg{animation:none;transform:none}}
-@media(prefers-reduced-motion:reduce){
- .ke-arctic-world svg{animation:none!important;transform:none!important}
+html body[data-market="weather"]{--mint:#a1f2ce}
+html body[data-market="gold"]{--mint:#a1f2ce}
+@media(max-width:700px){.ke-ice-frame{inset:5px}}
+@media(prefers-reduced-motion: reduce){
+ #ke-ice-canvas{transition:none}
  html body :is(.card,.wx-panel,.gp-panel,.site-nav,.ke-neon-target){animation:none!important}
 }
 """
 
-# Layered mountain silhouettes, triangulated ice facets, a perspective survey
-# grid, and drifting atmosphere. All paths are original and self-contained.
 ARCTIC_WORLD = r"""
 <div class="ke-arctic-world" aria-hidden="true">
-<svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" focusable="false" xmlns="http://www.w3.org/2000/svg">
-<defs>
- <linearGradient id="ke-ice-sky" x2="0" y2="1"><stop stop-color="#dce7ed"/><stop offset=".58" stop-color="#96aebb"/><stop offset="1" stop-color="#4d6577"/></linearGradient>
- <linearGradient id="ke-ice-ground" x2="0" y2="1"><stop stop-color="#aabec9"/><stop offset="1" stop-color="#354c5e"/></linearGradient>
- <linearGradient id="ke-ice-facet" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f0f8fb" stop-opacity=".9"/><stop offset=".5" stop-color="#a9d1e0" stop-opacity=".65"/><stop offset="1" stop-color="#38586f" stop-opacity=".8"/></linearGradient>
- <radialGradient id="ke-ice-haze"><stop stop-color="#f0f8ff" stop-opacity=".74"/><stop offset="1" stop-color="#d7e8f5" stop-opacity="0"/></radialGradient>
-</defs>
-<rect width="1600" height="900" fill="url(#ke-ice-sky)"/>
-<ellipse cx="810" cy="225" rx="680" ry="310" fill="url(#ke-ice-haze)"/>
-<path d="M0 455 120 306 205 380 335 230 439 381 533 303 660 431 811 274 938 393 1041 236 1186 375 1332 213 1450 340 1600 251V900H0Z" fill="#a4b7c3"/>
-<path d="M0 495 141 365 253 455 390 305 495 431 640 362 799 479 972 310 1092 429 1226 351 1390 456 1511 334 1600 410V900H0Z" fill="#859da9"/>
-<path d="M0 528 133 438 252 488 390 305 357 425 495 431 635 520 767 473 972 310 918 441 1092 429 1226 351 1201 479 1390 456 1511 334 1472 447 1600 410V900H0Z" fill="#dce7e9" opacity=".52"/>
-<path d="M0 603 198 509 325 550 456 478 601 570 746 520 916 580 1070 493 1215 550 1420 473 1600 558V900H0Z" fill="#7891a1"/>
-<path d="M0 660Q340 520 800 582T1600 620V900H0Z" fill="url(#ke-ice-ground)"/>
-<g fill="none" stroke="#e4f1f7" stroke-opacity=".24" stroke-width="1">
- <path d="M800 510 0 900M800 510 200 900M800 510 400 900M800 510 600 900M800 510 800 900M800 510 1000 900M800 510 1200 900M800 510 1400 900M800 510 1600 900"/>
- <path d="M0 633H1600M0 667H1600M0 715H1600M0 787H1600M0 884H1600"/>
-</g>
-<g stroke="#e7f6ff" stroke-opacity=".57" stroke-width="1.3" stroke-linejoin="round">
- <path d="M18 823 69 606 158 518 210 700 149 840Z" fill="url(#ke-ice-facet)"/>
- <path d="M69 606 149 840 18 823Z" fill="#7897ae" fill-opacity=".76"/>
- <path d="M69 606 158 518 149 840Z" fill="#e8f4fc" fill-opacity=".28"/>
- <path d="M158 518 210 700 149 840Z" fill="#456b84" fill-opacity=".65"/>
- <path d="M124 835 221 655 274 631 301 818 218 865Z" fill="url(#ke-ice-facet)"/>
- <path d="M221 655 218 865 124 835Z" fill="#c4e2ed" fill-opacity=".48"/>
- <path d="M274 631 301 818 218 865Z" fill="#56778e" fill-opacity=".7"/>
- <path d="M1340 813 1402 553 1485 456 1541 671 1500 848Z" fill="url(#ke-ice-facet)"/>
- <path d="M1402 553 1500 848 1340 813Z" fill="#a6c5d5" fill-opacity=".47"/>
- <path d="M1485 456 1541 671 1500 848Z" fill="#4a6e88" fill-opacity=".65"/>
- <path d="M1402 553 1485 456 1500 848Z" fill="#e0f3fb" fill-opacity=".34"/>
- <path d="M1502 848 1558 615 1600 576V900Z" fill="url(#ke-ice-facet)"/>
- <path d="M1558 615 1600 900 1502 848Z" fill="#7096aa" fill-opacity=".6"/>
-</g>
-<g fill="none" stroke="#f2faff" stroke-opacity=".34" stroke-width="1">
- <path d="M69 606 95 693 75 720 149 840M158 518 128 663 175 699 149 840M221 655 255 735 218 865"/>
- <path d="M1402 553 1431 658 1412 707 1500 848M1485 456 1454 632 1516 690 1500 848M1558 615 1574 746 1543 791"/>
-</g>
-<ellipse cx="800" cy="560" rx="690" ry="120" fill="url(#ke-ice-haze)" opacity=".45"/>
-<g stroke="#e3eef5" fill="none" stroke-width="1" opacity=".47">
- <path d="M34 75V34H75M1525 34H1566V75M34 825V866H75M1525 866H1566V825"/>
- <path d="M800 28V45M790 36H810M800 855V872M790 864H810"/>
-</g>
-</svg>
-</div>
+ <canvas id="ke-ice-canvas" aria-hidden="true" tabindex="-1"></canvas>
+</div><div class="ke-ice-frame" aria-hidden="true"></div>
 """
+
+# A full-screen original ray-marched ice scene. Heightfield snow, segmented
+# dome, tunnel, directional illumination and distance-based atmospheric fog.
+ARCTIC_SCRIPT = r"""<script>
+(function(){
+"use strict";
+const canvas=document.getElementById("ke-ice-canvas");
+if(!canvas)return;
+let gl;
+try{gl=canvas.getContext("webgl",{alpha:false,antialias:false,depth:false,stencil:false,powerPreference:"low-power",preserveDrawingBuffer:false});}
+catch(_){return;}
+if(!gl)return;
+const vertex="attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}";
+const fragment=`
+precision highp float;
+uniform vec2 res;
+uniform vec2 mouse;
+uniform float clock;
+float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float noise(vec2 p){
+ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);
+}
+float fbm(vec2 p){return noise(p)*.57+noise(p*2.07+13.1)*.28+noise(p*4.13-5.7)*.15;}
+float terrain(vec2 p){
+ float farH=smoothstep(8.,28.,p.y)*7.;
+ float side=smoothstep(4.,12.,abs(p.x))*1.7;
+ float h=fbm(p*.18)*(1.1+farH+side)+.14*noise(p*1.7);
+ float flat=smoothstep(2.7,6.0,length(p-vec2(0.,5.5)));
+ return mix(.22,h,flat);
+}
+float arch(vec3 p,float radius){
+ return length(vec2(p.x,max(p.y-.66,0.)))-radius;
+}
+float seams(vec3 p){
+ float elev=asin(clamp(p.y/max(length(p),.001),0.,1.));
+ float row=elev*3.7;
+ float a=atan(p.z,p.x)*2.55+floor(row)*.5;
+ float h=min(fract(row),1.-fract(row));
+ float v=min(fract(a),1.-fract(a));
+ return min(h,v);
+}
+float dome(vec3 p){
+ vec3 q=p-vec3(0.,.22,5.5);
+ float r=length(q);
+ float seam=1.-smoothstep(.012,.09,seams(q));
+ float shell=max(abs(r-2.27)-.20+.13*seam,-q.y);
+ float hole=max(arch(q,.66),max(q.z+.65,-q.z-3.5));
+ shell=max(shell,-hole);
+ float portal=max(abs(arch(q,.85))-.19,abs(q.z+2.18)-.88);
+ portal=max(portal,-q.y);
+ portal=max(portal,-hole);
+ return min(shell,portal);
+}
+vec2 scene(vec3 p){
+ float ground=p.y-terrain(p.xz);
+ float ice=dome(p);
+ return ground<ice?vec2(ground,0.):vec2(ice,1.);
+}
+vec3 normalAt(vec3 p){
+ vec2 e=vec2(.014,0.);
+ return normalize(vec3(scene(p+e.xyy).x-scene(p-e.xyy).x,
+ scene(p+e.yxy).x-scene(p-e.yxy).x,scene(p+e.yyx).x-scene(p-e.yyx).x));
+}
+void main(){
+ vec2 uv=(gl_FragCoord.xy-.5*res)/res.y;
+ vec3 ro=vec3(mouse.x*.24,2.65+mouse.y*.12,-5.8);
+ vec3 fw=normalize(vec3(0.,1.17,5.5)-ro);
+ vec3 rt=normalize(cross(vec3(0.,1.,0.),fw));
+ vec3 up=cross(fw,rt);
+ vec3 rd=normalize(fw*1.62+rt*uv.x+up*uv.y);
+ vec3 sky=mix(vec3(.68,.69,.72),vec3(.86,.87,.89),clamp(rd.y*1.3+.42,0.,1.));
+ float d=.1;float mat=-1.;vec3 p=ro;
+ for(int i=0;i<100;i++){
+  p=ro+rd*d;vec2 s=scene(p);
+  if(s.x<.023){mat=s.y;break;}
+  d+=clamp(s.x*.48,.025,1.5);
+  if(d>80.)break;
+ }
+ vec3 color=sky;
+ if(mat>=0.){
+  vec3 n=normalAt(p),light=normalize(vec3(-.6,.85,-.25));
+  float diff=max(dot(n,light),0.);
+  float grain=fbm(p.xz*13.+p.y*5.);
+  float rough=noise(p.xz*72.+p.y*19.);
+  float snow=clamp(.54+diff*.31+(grain-.5)*.24+(rough-.5)*.12,0.,1.);
+  color=vec3(snow*.98,snow,snow*1.04);
+  if(mat>.5){
+   vec3 q=p-vec3(0.,.22,5.5);
+   float seam=1.-smoothstep(.018,.075,seams(q));
+   float rim=pow(1.-max(dot(n,-rd),0.),3.);
+   float portal=1.-smoothstep(.03,.12,abs(fract((q.z+3.3)*2.5)-.5));
+   float glint=max(seam*.78,portal*.16);
+   float stone=.29+diff*.33+(grain-.5)*.20+(rough-.5)*.15;
+   color=vec3(stone*.96,stone,stone*1.06)+vec3(.28,.32,.38)*rim;
+   color=mix(color,vec3(.93,.97,1.),glint*.85);
+  }else{
+   float shadow=1.-.28*exp(-.22*dot(p.xz-vec2(.45,5.5),p.xz-vec2(.45,5.5)));
+   color*=shadow;
+  }
+  float mist=1.-exp(-d*.022);
+  color=mix(color,sky,mist);
+ }
+ float fogBand=exp(-pow((uv.y+.09)*5.,2.))*fbm(vec2(uv.x*2.1+clock*.014,uv.y*8.+12.));
+ color=mix(color,vec3(.82,.83,.85),fogBand*.19);
+ float vignette=clamp(1.-.19*dot(uv,uv),.66,1.);
+ color*=vignette;
+ color+=(hash(gl_FragCoord.xy)-.5)*.025;
+ gl_FragColor=vec4(clamp(color,0.,1.),1.);
+}
+`;
+function shader(kind,source){
+ const s=gl.createShader(kind);gl.shaderSource(s,source);gl.compileShader(s);
+ if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){gl.deleteShader(s);return null;}return s;
+}
+const vs=shader(gl.VERTEX_SHADER,vertex),fs=shader(gl.FRAGMENT_SHADER,fragment);
+if(!vs||!fs){if(vs)gl.deleteShader(vs);if(fs)gl.deleteShader(fs);return;}
+const program=gl.createProgram();gl.attachShader(program,vs);gl.attachShader(program,fs);gl.linkProgram(program);
+gl.deleteShader(vs);gl.deleteShader(fs);
+if(!gl.getProgramParameter(program,gl.LINK_STATUS)){gl.deleteProgram(program);return;}
+gl.useProgram(program);
+const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+const a=gl.getAttribLocation(program,"a");gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
+const res=gl.getUniformLocation(program,"res"),mouse=gl.getUniformLocation(program,"mouse"),clock=gl.getUniformLocation(program,"clock");
+const reduced=window.matchMedia("(prefers-reduced-motion: reduce)");
+let frame=0,last=-1e9,lost=false,px=0,py=0;
+function resize(){
+ const scale=Math.min(1,800/Math.max(1,window.innerWidth),450/Math.max(1,window.innerHeight));
+ canvas.width=Math.max(1,Math.round(window.innerWidth*scale));
+ canvas.height=Math.max(1,Math.round(window.innerHeight*scale));
+ gl.viewport(0,0,canvas.width,canvas.height);
+}
+function draw(now){
+ frame=0;
+ if(lost||document.hidden)return;
+ if(now-last>=125||reduced.matches){
+  last=now;
+  gl.uniform2f(res,canvas.width,canvas.height);
+  gl.uniform2f(mouse,reduced.matches?0:px,reduced.matches?0:py);
+  gl.uniform1f(clock,reduced.matches?0:now/1000);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  canvas.classList.add("ke-ready");
+ }
+ if(!reduced.matches)frame=requestAnimationFrame(draw);
+}
+function start(){
+ if(lost||document.hidden)return;
+ if(!frame){last=-1e9;frame=requestAnimationFrame(draw);}
+}
+function stop(){if(frame)cancelAnimationFrame(frame);frame=0;}
+window.addEventListener("resize",()=>{if(!lost){resize();start();}},{passive:true});
+window.addEventListener("pointermove",e=>{px=e.clientX/Math.max(1,innerWidth)*2-1;py=1-e.clientY/Math.max(1,innerHeight)*2;},{passive:true});
+document.addEventListener("visibilitychange",()=>{if(document.hidden)stop();else start();});
+if(reduced.addEventListener)reduced.addEventListener("change",()=>{stop();start();});
+canvas.addEventListener("webglcontextlost",e=>{e.preventDefault();lost=true;stop();canvas.classList.remove("ke-ready");});
+window.addEventListener("pagehide",stop);
+window.addEventListener("pageshow",start);
+resize();start();
+})();
+</script>"""
 
 
 def apply_arctic_theme(page: str) -> str:
-    """Add a late, offline visual layer without changing functional HTML."""
+    """Apply the scene to an entire document while retaining all controls."""
     if 'id="ke-arctic-theme"' in page:
         return page
-    body = re.search(r"<body\b[^>]*>", page, flags=re.IGNORECASE)
-    if body is None or "</head>" not in page:
+    if re.search(r"<body\b[^>]*>", page, flags=re.IGNORECASE) is None or "</head>" not in page:
         raise ValueError("Arctic theme requires a complete HTML document")
-    # Remove the legacy mutation observer; the old CSS is overridden by the
-    # final style block. Do not change any application scripts or form markup.
+    if "</body>" not in page:
+        raise ValueError("Arctic theme requires a closing body tag")
     page = page.replace(MOTION_SCRIPT, "")
     page = page.replace("</head>", '<style id="ke-arctic-theme">' + ARCTIC_STYLE + "</style></head>", 1)
-    return re.sub(r"<body\b[^>]*>", lambda match: match.group(0) + ARCTIC_WORLD, page, count=1, flags=re.IGNORECASE)
+    page = re.sub(r"<body\b[^>]*>", lambda match: match.group(0) + ARCTIC_WORLD, page, count=1, flags=re.IGNORECASE)
+    return page.replace("</body>", ARCTIC_SCRIPT + "</body>", 1)
