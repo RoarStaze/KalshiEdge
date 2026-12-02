@@ -167,8 +167,20 @@ def run_experiment(x,y,price,names,*,rounds=120,threads=4):
                 **_summaries(np.asarray(labels),{k:np.asarray(v) for k,v in pooled.items()},"binary_xgb"))
 
 
-def load_targets(root,frozen):
-    """Read two checkpoints only from already-consumed groups in exact V5 dataset."""
+def select_target_source(official,proxy,first_fit,*,official_only=False):
+    """Never impute official targets; retain V9's original fallback by default."""
+    official=np.asarray(official,dtype=float)
+    proxy=np.asarray(proxy,dtype=float)
+    if official.shape!=proxy.shape:
+        raise ValueError("target shape mismatch")
+    if official_only or np.isfinite(official[first_fit]).mean()>=.95:
+        return official,"KALSHI_ARCHIVED_EXPIRATION_VALUE"
+    return proxy,"BINANCE_PRICE_10_SECONDS_BEFORE_CLOSE_PROXY"
+
+
+def load_targets(root,frozen,*,official_only=False):
+    """Read only already-consumed groups in exact V5 dataset."""
+
     import pyarrow.parquet as pq
     from .training import _verified_dataset_metadata,_metadata_groups,_previous_lockbox_end_ts_ns,_table_to_rows,_group
     from .leakage import audit_dataset_rows
@@ -189,7 +201,7 @@ def load_targets(root,frozen):
     cols=["market_ticker","market_date","split_group_id","checkpoint_ts_ns","label_yes",*names]
     cols.extend(k for k in pq.read_schema(path).names if k.startswith("source_ts__"))
     table=pq.read_table(path,columns=cols,filters=[("checkpoint_ts_ns","<=",cutoff),
-                                                   ("seconds_remaining","in",[480.,10.])])
+                                                   ("seconds_remaining","in",[480.] if official_only else [480.,10.])])
     rows=tuple(r for r in _table_to_rows(table,names) if _group(r) in allowed)
     if not rows or not audit_dataset_rows(rows).passed:
         raise ValueError("checkpoint rows failed leakage audit")
@@ -228,12 +240,7 @@ def load_targets(root,frozen):
     # validation, not based on which proxy agrees with binary labels.
     first_fit=research_folds(n)[0][0]
     official_coverage=float(np.isfinite(official[first_fit]).mean())
-    if official_coverage>=.95:
-        price=official
-        source="KALSHI_ARCHIVED_EXPIRATION_VALUE"
-    else:
-        price=proxy
-        source="BINANCE_PRICE_10_SECONDS_BEFORE_CLOSE_PROXY"
+    price,source=select_target_source(official,proxy,first_fit,official_only=official_only)
     valid=np.isfinite(price)
     y=np.asarray([r.label_yes for r in early])
     strike=np.asarray([r.features["strike"] for r in early])
@@ -243,7 +250,7 @@ def load_targets(root,frozen):
         target_source_is_proxy=source.startswith("BINANCE"))
 
 
-def run(root,rounds=120,threads=4):
+def run(root,rounds=120,threads=4,*,official_only=False,experiment=None,fit=None,score=None):
     from .live import load_default_bundle
     from .evaluate import _predict_bundle_candidate,_holdout_executor
     from .final_history import _forecasts
@@ -253,22 +260,26 @@ def run(root,rounds=120,threads=4):
     root=Path(root).resolve()
     frozen=load_frozen(root/FILENAME)
     bundle=load_default_bundle(root)
-    print("V9: verify continuous targets against original dataset provenance",file=sys.stderr,flush=True)
-    rows,n,names,price,audit=load_targets(root,frozen)
+    version="V10" if official_only else "V9"
+    experiment=run_experiment if experiment is None else experiment
+    fit=_fit if fit is None else fit
+    score=_score if score is None else score
+    print(f"{version}: verify continuous targets against original dataset provenance",file=sys.stderr,flush=True)
+    rows,n,names,price,audit=load_targets(root,frozen,official_only=official_only)
     x=np.asarray([[r.features[k] for k in names] for r in rows])
     y=np.asarray([r.label_yes for r in rows])
-    print("V9: three chronological distribution folds",file=sys.stderr,flush=True)
-    development=run_experiment(x[:n],y[:n],price[:n],names,rounds=rounds,threads=threads)
+    print(f"{version}: three chronological distribution folds",file=sys.stderr,flush=True)
+    development=experiment(x[:n],y[:n],price[:n],names,rounds=rounds,threads=threads)
     w=n//10
     enc=np.arange(n-3*w-4)
     cal,gate=split_calibration(np.arange(n-2*w,n))
-    print("V9: final distribution refit and incumbent replay",file=sys.stderr,flush=True)
-    stage=_fit(x[:n],y[:n],price[:n],names,enc,cal,gate,rounds=rounds,threads=threads)
+    print(f"{version}: final distribution refit and incumbent replay",file=sys.stderr,flush=True)
+    stage=fit(x[:n],y[:n],price[:n],names,enc,cal,gate,rounds=rounds,threads=threads)
     tail=rows[n:]
     with _holdout_executor() as executor:
         q=np.asarray(_predict_bundle_candidate(bundle,tail,structural_executor=executor,gpu_backends={}))
     p=replay_frozen(frozen,tail)
-    values,quant=_score(stage,x[n:],names,threads)
+    values,quant=score(stage,x[n:],names,threads)
     values.update(incumbent=q,v5=p)
     historical=dict(**_summaries(y[n:],values,"incumbent"),scored_markets=len(tail),
                     distribution_diagnostics=_diagnostics(x[n:],price[n:],names,quant),
@@ -293,7 +304,7 @@ def run(root,rounds=120,threads=4):
     live=dict(meta,scored_markets=len(valid),feature_replay_excluded=len(pairs)-len(valid),prospective=False)
     if valid:
         yy,pp,qq,xx=zip(*valid)
-        pred,_=_score(stage,np.asarray(xx),names,threads)
+        pred,_=score(stage,np.asarray(xx),names,threads)
         pred.update(incumbent=np.asarray(qq),v5=np.asarray(pp))
         live.update(_summaries(np.asarray(yy),pred,"incumbent"),
                     frozen_gate={k:gate_metrics(np.asarray(yy),pred[k],t) for k,t in stage[3].items()})
