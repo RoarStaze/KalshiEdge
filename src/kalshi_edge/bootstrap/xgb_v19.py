@@ -77,9 +77,17 @@ def parse_metrics(raw,name,day):
             raise ValueError("metrics date mismatch")
         t.append(ts)
         a.append([_metric_value(v) for v in row[2:]])
-    if not t or np.any(np.diff(t)<=0):
-        raise ValueError("empty or unsorted metrics archive")
-    return np.asarray(t,dtype=np.int64),np.asarray(a,dtype=float)
+    timestamps=np.asarray(t,dtype=np.int64)
+    values=np.asarray(a,dtype=float).reshape(-1,len(METRIC_COLUMNS))
+    if not len(timestamps):
+        print(f"V19: {name}: verified header-only archive; no observations",file=sys.stderr,flush=True)
+        return timestamps,values
+    if np.any(np.diff(timestamps)<=0):
+        print(f"V19: {name}: normalizing unordered/duplicate timestamps; retain all records for global conflict audit",file=sys.stderr,flush=True)
+    # Keep all duplicate rows until merge_metrics can compare them across
+    # both this file and neighboring files. Never choose last/first on conflict.
+    order=np.argsort(timestamps,kind="stable")
+    return timestamps[order],values[order]
 
 
 def merge_metrics(parts):
@@ -286,7 +294,10 @@ class Cache:
                     self.missing.add(relative)
                 return None
         sha=verify_checksum(raw,checksum,path.name)
-        t,a=parser(raw,path.name)
+        try:
+            t,a=parser(raw,path.name)
+        except (ValueError,TypeError,zipfile.BadZipFile) as exc:
+            raise ValueError(f"invalid verified archive {relative}: {exc}") from exc
         if not cached:
             path.parent.mkdir(parents=True,exist_ok=True)
             for dest,value in ((path,raw),(check,checksum)):
@@ -374,7 +385,8 @@ def load_positioning(root,t,*,offline=False):
             print(f"V19: aligned {j+1}/{len(t)} markets",file=sys.stderr,flush=True)
     p,r,d=(np.asarray(a) for a in (p,r,d))
     return p,r,d,pnames,(*rnames,*enames),dict(archives=cache.files,missing_archives=sorted(cache.missing),
-        download_requests=cache.requests,download_bytes=cache.bytes,metrics_days=len(parts),
+        download_requests=cache.requests,download_bytes=cache.bytes,metrics_days=sum(bool(len(p[0])) for p in parts),
+        empty_metrics_days=sum(not len(p[0]) for p in parts),
         metrics_rows=len(mt),funding_rows=len(ftime),mark_minutes=len(mark[0]),index_minutes=len(index[0]),
         premium_minutes=len(premium[0]),**duplicates,positioning_lag_minutes=METRIC_LAG,
         stress_lag_minutes=STRESS_LAG,actual_network_receipt_verified=False)
