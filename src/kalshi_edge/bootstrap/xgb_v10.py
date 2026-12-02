@@ -69,7 +69,7 @@ def _fit(x,y,price,names,enc,cal,gate,*,rounds,threads):
         joint.fit(xx,yy,sample_weight=weight)
 
         def raw(idx):
-            return _raw(models,baseline,joint,x[idx],z[idx])
+            return _raw(models,baseline,joint,x[idx],z[idx])[0]
         pc,pg=raw(cal),raw(gate)
         calibrators={k:LogisticRegression(max_iter=500).fit(_logit(p).reshape(-1,1),y[cal])
                      for k,p in pc.items()}
