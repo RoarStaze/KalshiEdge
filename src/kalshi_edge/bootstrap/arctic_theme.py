@@ -294,9 +294,9 @@ vec3 sculptedLoft(float x,float k,float phaseTime){
  float r1=-.56+.20*sin(x*.42-.6)+.10*sin(x*.66-t*.32);
  float r2=.06+.21*sin(x*.32+1.8);
  float r3=.58+.12*sin(x*.55+.3);
- float A=bell((k-r1)/(.31+.07*bell(x*.17)));
- float B=bell((k-r2)/(.34+.06*sin(x*.23+1.)));
- float C=bell((k-r3)/(.29+.07*bell((x-5.)*.20)));
+ float A=bell((k-r1)/(.25+.06*bell(x*.17)));
+ float B=bell((k-r2)/(.29+.06*sin(x*.23+1.)));
+ float C=bell((k-r3)/(.22+.07*bell((x-5.)*.20)));
  float depth=(1.05+.64*bell((x+6.)*.19))*A-(.70+.78*bell((x-1.)*.20))*B+(.48+1.10*bell((x-5.)*.20))*C;
  depth+=.55*k*sin(x*.32+.9)+.22*sin(x*.58-k*3.2-t*.60);
  float y=width*k+.36*k*k*sin(x*.29-.7);
@@ -307,9 +307,7 @@ vec3 sculptedLoft(float x,float k,float phaseTime){
 vec3 liquidDeform(vec2 st){
  float a=st.y*6.28318530718,x=(st.x-.5)*30.,k=cos(a);
  vec3 p=sculptedLoft(x,k,time);
- vec3 sectionTangent=sculptedLoft(x,k+.002,time)-sculptedLoft(x,k-.002,time);
- vec3 sectionNormal=normalize(vec3(0.,-sectionTangent.z,sectionTangent.y)+vec3(0.,0.,.00001));
- p+=sectionNormal*sin(a)*(.16+.045*(1.-k*k));
+ p.z+=sin(a)*(.20+.045*(1.-k*k));
  float h=viscousHeight(x);
  p.y+=h*.10;p.z+=h*.05;
  return p;
@@ -369,8 +367,8 @@ float hallShadowVisibility(vec3 p,vec3 n){
  return visible*.25;
 }
 vec3 studio(vec3 p,vec3 r,float roughness){
- float a=.055*sin(time*.31)+pointer.x*.055*.42;
- float b=.045*cos(time*.27)+pointer.y*.038*.42;
+ float a=.055*sin(time*.31)+pointer.x*.055;
+ float b=.045*cos(time*.27)+pointer.y*.038;
  mat3 Y=mat3(cos(a),0.,-sin(a),0.,1.,0.,sin(a),0.,cos(a));
  mat3 X=mat3(1.,0.,0.,0.,cos(b),sin(b),0.,-sin(b),cos(b));
  vec3 ray=Y*X*r;
@@ -445,8 +443,37 @@ float reflectedFixture(vec3 p,vec3 r,vec3 lamp,float height,float rough){
  float spread=.065+rough*t;
  return exp(-dx*dx/(spread*spread)-dy*dy/(spread*spread*3.))*exp(-t*.035);
 }
+// Integrate a periodic light strip over the pixel footprint, rather than
+// rasterizing a subpixel emissive polygon that can vanish between samples.
+float stripIntegral(float x,float period,float width){
+ float q=(x+width*.5)/period;
+ return floor(q)*width+clamp(fract(q)*period,0.,width);
+}
+float periodicStripCoverage(float x,float period,float width,float footprint){
+ float h=max(footprint,.0001)*.5;
+ return clamp((stripIntegral(x+h,period,width)-stripIntegral(x-h,period,width))/(2.*h),0.,1.);
+}
+vec4 filteredFloorLights(vec3 p,float dist){
+ // Analytic pixel footprint for the level, lens-shifted architectural camera.
+ float depth=max(eye.z-p.z,.1),height=max(eye.y-p.y,.1);
+ float pixel=2.*depth*tan(.83*.5)/max(viewport.y,1.);
+ float wz=min(150.,pixel*depth/height);
+ float wx=min(150.,pixel+pixel*abs(p.x-eye.x)/height);
+ float allX=periodicStripCoverage(p.x,3.,.044,wx);
+ float allZ=periodicStripCoverage(p.z,3.,.044,wz);
+ float redX=periodicStripCoverage(p.x+3.,9.,.044,wx);
+ float redZ=periodicStripCoverage(p.z+3.,6.,.044,wz);
+ float whiteX=max(0.,allX-redX)*.64;
+ float whiteZ=max(0.,allZ-redZ)*.64;
+ float a=1.-(1.-redX)*(1.-redZ),w=1.-(1.-whiteX)*(1.-whiteZ);
+ float coverage=a+w*(1.-a);
+ vec3 lit=(accentLight*a+vec3(.76,.81,.87)*w*(1.-a))/max(coverage,.0001);
+ float fade=.35+.65*exp(-abs(p.z-6.)*.055);
+ return vec4(architecturalFog(pow(film(lit*.50*fade),vec3(.4545)),dist),coverage);
+}
 vec4 architectureMaterial(vec3 p,vec3 n){
  float dist=length(eye-p);
+ if(alloy>6.5)return filteredFloorLights(p,dist);
  if(alloy>5.5){
   float fade=.35+.65*exp(-abs(p.z-6.)*.055);
   return vec4(architecturalFog(pow(film(vec3(.075,.083,.095)*fade),vec3(.4545)),dist),1.);
@@ -613,6 +640,8 @@ function buildBrutalistRoom(){
  },upload(){return upload(v,i);}};}
  const solid=batch(),floor=batch(),white=batch(),accent=batch(),joints=batch(),jointLights=batch(),jointWhite=batch();
  const hallFloor=-3.2;
+ const floorLightPlane=batch();
+ floorLightPlane.quad([[-30,hallFloor+.025,-81],[-30,hallFloor+.025,21],[30,hallFloor+.025,21],[30,hallFloor+.025,-81]],[0,1,0]);
  // Separate beveled slabs, recessed grout and luminous diffusers, batched by material.
  function buildTiledFloor(){
   const gap=.075,bevel=.025,drop=.018,step=3;
@@ -657,7 +686,7 @@ function buildBrutalistRoom(){
   }
  }
  for(const x of [-5.4,5.4])white.box(x-.065,hallCeiling-.08,-76,x+.065,hallCeiling-.035,20);
- return {solid:solid.upload(),floor:floor.upload(),white:white.upload(),accent:accent.upload(),joints:joints.upload(),jointLights:jointLights.upload(),jointWhite:jointWhite.upload()};
+ return {solid:solid.upload(),floor:floor.upload(),white:white.upload(),accent:accent.upload(),joints:joints.upload(),jointLights:jointLights.upload(),jointWhite:jointWhite.upload(),floorLightPlane:floorLightPlane.upload()};
 }
 const room=buildBrutalistRoom();
 
@@ -964,14 +993,18 @@ function draw(now){
   mesh(room.solid,2,0,0);mesh(room.white,2,0,2);mesh(room.accent,2,0,3);
   // Mirror the live metal beneath the floor plane, then composite the stone over it.
   gl.uniform1f(uni.mirrorPass,1);mesh(hero,0,0,0);gl.uniform1f(uni.mirrorPass,0);
-  mesh(room.joints,2,0,4);mesh(room.jointLights,2,0,5);mesh(room.jointWhite,2,0,6);
+  mesh(room.joints,2,0,4);
   gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
-  mesh(room.floor,2,0,1);gl.disable(gl.BLEND);
+  mesh(room.floor,2,0,1);
+  // Continuous light coverage sits over the physical gaps, is occluded by walls,
+  // and never writes depth across the transparent parts of the plane.
+  gl.depthMask(false);mesh(room.floorLightPlane,2,0,7);gl.depthMask(true);
+  gl.disable(gl.BLEND);
   // Restore the hero camera before the foreground and subsequent depth-normal pass.
   gl.uniformMatrix4fv(uni.vp,false,vp);gl.uniform3fv(uni.eye,eye);
   // The hero is the foreground layer; retain depth testing within the metal.
   gl.clear(gl.DEPTH_BUFFER_BIT);mesh(hero,0,0,0);
-  status.setAttribute("data-ke-architecture","gallery-v20");
+  status.setAttribute("data-ke-architecture","gallery-v21");
   if(atmosphere)atmosphere.finish();
   if(frames===0){
    const error=gl.getError();
