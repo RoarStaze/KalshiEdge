@@ -20,6 +20,7 @@ from .manual_trade_ui import integrate_manual_trade
 from .round_price_ui import integrate_round_price_hero
 from .api_credentials_ui import integrate_api_credentials
 from .site_pages import render_site_page
+from .pbr_theme import DASHBOARD_CSP, renderer_asset
 from kalshi_edge.gold.research_ui import render_gold_page
 from kalshi_edge.gold.experiment import gold_experiment_status
 from kalshi_edge.weather.research_ui import render_weather_page
@@ -221,8 +222,7 @@ def make_preview_handler(*, asset_path: Path | None = None) -> type[BaseHTTPRequ
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy",
-                             "default-src 'none'; style-src 'unsafe-inline'; "
-                             "script-src 'unsafe-inline'; connect-src 'self'; img-src 'self'")
+                             DASHBOARD_CSP)
             self.end_headers()
             self.wfile.write(content)
 
@@ -237,6 +237,13 @@ def make_preview_handler(*, asset_path: Path | None = None) -> type[BaseHTTPRequ
                 self._json(403, {"error": "Preview accepts only localhost requests"})
                 return
             path = urlsplit(self.path).path
+            if path.startswith("/assets/ke-pbr/"):
+                data = renderer_asset(path)
+                if data is None:
+                    self.send_error(404)
+                    return
+                self._reply(200, data, "text/javascript; charset=utf-8")
+                return
             if path == "/":
                 self.send_response(302)
                 self.send_header("Location", "/train")
