@@ -98,7 +98,7 @@ html body[data-market="gold"]{--mint:#76efc5}
  html body[data-page="trade"] .site-header{padding:20px 0 24px}
  html body[data-page="trade"] .layout{
   grid-template-columns:minmax(380px,460px) minmax(0,1fr) minmax(380px,460px);
-  gap:24px;align-items:start;flex:1;min-height:0
+  gap:24px;grid-template-rows:minmax(0,1fr);align-items:start;flex:1;min-height:0
  }
  html body[data-page="trade"] .layout>.forecast{grid-column:1;align-self:start;height:auto;max-height:100%;
   padding:20px 20px 18px;overflow-y:auto;scrollbar-width:thin}
@@ -150,6 +150,9 @@ if(!gl)return;
 const VS=`
 attribute vec3 position;
 attribute vec3 normal;
+attribute float shade;
+uniform float material;
+varying float visibility;
 uniform mat4 vp;
 uniform vec3 offset;
 uniform vec2 rotation;
@@ -162,6 +165,8 @@ vec3 spin(vec3 p){
  return vec3(xz.x,yz.x,xz.y);
 }
 void main(){
+ visibility=shade;
+ if(material>3.5){world=position;norm=normal;gl_Position=vec4(position.xy,.9999,1.);return;}
  world=spin(position)+offset;norm=spin(normal);
  gl_Position=vp*vec4(world,1.);
 }
@@ -172,6 +177,7 @@ uniform vec3 eye;
 uniform float material;
 varying vec3 world;
 varying vec3 norm;
+varying float visibility;
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x),f.y);}
@@ -186,8 +192,13 @@ vec3 sky(vec3 d){
  return mix(vec3(.49,.53,.60),vec3(.78,.81,.86),v);
 }
 void main(){
+ if(material>3.5){
+  vec2 p=world.xy;float cloud=fbm(p*vec2(1.3,3.5)+vec2(5.,1.));
+  vec3 haze=mix(vec3(.61,.64,.69),vec3(.86,.88,.91),smoothstep(-.6,1.,p.y));
+  haze+=.032*(cloud-.4);gl_FragColor=vec4(haze,1.);return;
+ }
  vec3 n=normalize(norm);vec3 view=normalize(eye-world);
- vec3 light=normalize(vec3(-.63,.79,-.36));
+ vec3 light=normalize(vec3(-.57,.54,-.45));
  float dist=length(eye-world);
  vec3 col;
  if(material<.5){
@@ -195,19 +206,20 @@ void main(){
   float base=fbm(p*.53), fine=fbm(p*4.8), grain=noise(p*28.);
   float dx=fbm((p+vec2(.025,0.))*4.8)-fine;
   float dz=fbm((p+vec2(0.,.025))*4.8)-fine;
-  n=normalize(n+vec3(-dx*1.8,0.,-dz*1.8));
+  n=normalize(n+vec3(-dx*3.3,0.,-dz*3.3));
   float slope=1.-clamp(n.y,0.,1.);
-  float snow=smoothstep(.08,.57,n.y*.62+base*.36-.32);
-  vec3 rock=mix(vec3(.105,.122,.151),vec3(.30,.33,.39),base);
-  vec3 frost=mix(vec3(.33,.37,.43),vec3(.66,.70,.76),fine);
+  float snow=smoothstep(.17,.68,n.y*.62+base*.38-.24);
+  vec3 rock=mix(vec3(.048,.058,.073),vec3(.22,.25,.30),base);
+  vec3 frost=mix(vec3(.20,.24,.30),vec3(.56,.60,.66),fine);
   vec3 albedo=mix(rock,frost,snow);
-  albedo*=.80+.37*grain+.12*sin(world.y*9.+base*10.)*slope;
+  albedo*=.75+.34*grain+.21*sin(world.y*8.+base*12.)*slope;
   float diff=max(dot(n,light),0.);
-  float ambient=.34+.22*max(n.y,0.);
-  float contact=1.-.45*exp(-dot(p-vec2(.4,5.0),p-vec2(.4,5.0))*.20);
+  float ambient=.16+.25*max(n.y,0.);
+  vec2 shadowP=(p-vec2(1.0,5.8))*vec2(.67,1.0);
+  float contact=1.-.52*exp(-dot(shadowP,shadowP)*.24);
   float occlusion=.78+.22*base;
   float sheen=pow(max(dot(reflect(-light,n),view),0.),20.)*.12*snow;
-  col=albedo*(ambient+.66*diff)*contact*occlusion+sheen;
+  col=albedo*(ambient+.95*diff*visibility)*contact*occlusion+sheen*.55;
  }else{
   vec2 p=world.xz+world.y*vec2(.73,1.1);
   float detail=fbm(p*7.),grain=noise(p*65.);
@@ -216,18 +228,21 @@ void main(){
   float spec=pow(max(dot(n,h),0.),28.);
   float fresnel=pow(1.-max(dot(n,view),0.),4.);
   vec3 reflection=sky(reflect(-view,n));
-  if(material>1.5){
+  if(material>2.5){
+   col=vec3(.10,.13,.18)*(.42+diff*1.2)+reflection*(.17+.6*fresnel)+vec3(.85,.95,1.)*spec*.65;
+  }else if(material>1.5){
    col=vec3(.93,.96,1.)*(1.1+.3*fresnel);
   }else{
-   float tone=.17+detail*.16+grain*.05;
-   col=vec3(tone*.91,tone*.97,tone*1.09)*(.58+.95*diff);
-   col+=reflection*(.10+.39*fresnel)+vec3(.95,.98,1.)*spec*.37;
+   float tone=.045+detail*.12+grain*.035;
+   col=vec3(tone*.91,tone*.97,tone*1.09)*(.42+1.10*diff);
+   col+=reflection*(.035+.36*fresnel)+vec3(.95,.98,1.)*spec*.75;
   }
  }
- float fog=1.-exp(-dist*.018-dist*dist*.000055);
- col=mix(col,vec3(.56,.60,.67),fog);
+ float fogDist=max(0.,dist-12.);
+ float fog=1.-exp(-fogDist*.014-fogDist*fogDist*.00016);
+ col=mix(col,vec3(.48,.51,.57),fog);
  col=pow(clamp(col,0.,1.6),vec3(.4545));
- col+=vec3((hash(gl_FragCoord.xy)-.5)*.025);
+ col+=vec3((hash(gl_FragCoord.xy)-.5)*.014);
  gl_FragColor=vec4(clamp(col,0.,1.),1.);
 }
 `;
@@ -242,7 +257,7 @@ const program=gl.createProgram();gl.attachShader(program,vs);gl.attachShader(pro
 gl.deleteShader(vs);gl.deleteShader(fs);
 if(!gl.getProgramParameter(program,gl.LINK_STATUS)){gl.deleteProgram(program);return;}
 gl.useProgram(program);
-const loc={p:gl.getAttribLocation(program,"position"),n:gl.getAttribLocation(program,"normal"),
+const loc={p:gl.getAttribLocation(program,"position"),n:gl.getAttribLocation(program,"normal"),s:gl.getAttribLocation(program,"shade"),
  vp:gl.getUniformLocation(program,"vp"),eye:gl.getUniformLocation(program,"eye"),
  offset:gl.getUniformLocation(program,"offset"),rotation:gl.getUniformLocation(program,"rotation"),
  tilt:gl.getUniformLocation(program,"tilt"),material:gl.getUniformLocation(program,"material")};
@@ -270,13 +285,13 @@ function height(x,z){
  const wx=x+(fbm(x*.08,z*.08)-.5)*7;
  const wz=z+(fbm(x*.09+23,z*.09)-.5)*7;
  const far=smooth(10,42,z);
- const peaks=[[ -20,34,15,10],[8,48,19,14],[28,32,12,9],[-36,13,8,11],[31,8,6,10]];
+ const peaks=[[ -22,39,11,17],[5,55,16,21],[30,40,10,15],[-36,13,7,12],[31,8,6,10]];
  let mountain=0;
  for(const [px,pz,h,w] of peaks){const d=((wx-px)**2+(wz-pz)**2)/(w*w);mountain+=h*Math.exp(-d);}
  mountain*=.65+.65*fbm(wx*.18,wz*.18,4);
- let hills=(fbm(wx*.16,wz*.16,5)-.36)*5.0+mountain+far*.7;
+ let hills=(fbm(wx*.16,wz*.16,5)-.36)*6.2+mountain+far*.7;
  let ridges=1-Math.abs(2*noise(wx*.24,wz*.24)-1);
- hills+=ridges*ridges*(.55+far*1.15)+(fbm(x*.88,z*.88,3)-.5)*.50;
+ hills+=ridges*ridges*(.55+far*1.15)+(fbm(x*.88,z*.88,3)-.5)*.90;
  const center=smooth(2.8,7.4,Math.hypot(x*.8,z-5));
  return mix(.30+.12*fbm(x*.8,z*.8,3),hills,center);
 }
@@ -292,7 +307,10 @@ function terrainMesh(){
  for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
   const x=xmin+i*stepX,z=zmin+j*stepZ,y=height(x,z);
   const normal=unit([height(x-.11,z)-height(x+.11,z),.22,height(x,z-.11)-height(x,z+.11)]);
-  vertices.push(x,y,z,...normal);
+  let occ=0;
+  for(const d of [1.2,2.8,5.5,10,18])occ=Math.max(occ,height(x-d*.78,z-d*.62)-y-d*.68);
+  const shade=1-.78*smooth(.06,.85,occ);
+  vertices.push(x,y,z,...normal,shade);
  }
  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
   const a=j*(n+1)+i,b=a+n+1;
@@ -303,8 +321,8 @@ function terrainMesh(){
 function face(v,i,pts,expected){
  let normal=unit(cross(sub(pts[1],pts[0]),sub(pts[2],pts[0])));
  if(dot(normal,expected)<0)normal=normal.map(x=>-x);
- const a=v.length/6;
- for(const p of pts)v.push(...p,...normal);
+ const a=v.length/7;
+ for(const p of pts)v.push(...p,...normal,1);
  for(let k=1;k+1<pts.length;k++)i.push(a,a+k,a+k+1);
 }
 /* Chamfered, solid annular blocks. Rounded-profile bevels produce real edge
@@ -337,8 +355,9 @@ function coreMesh(){
  }
  return upload(v,ind);
 }
-const terrain=terrainMesh(),outer=sculptureMesh(2.13,.60,.82,Math.PI*2/12-.052),
- inner=sculptureMesh(1.22,.10,.16,Math.PI*2/4-.035),
+const skyMesh=upload([-1,-1,0,0,0,1,1,3,-1,0,0,0,1,1,-1,3,0,0,0,1,1],[0,1,2]);
+const terrain=terrainMesh(),outer=sculptureMesh(2.55,.72,1.04,Math.PI*2/12-.052),
+ inner=sculptureMesh(1.45,.10,.18,Math.PI*2/4-.035),
  core=coreMesh();
 function multiply(a,b){
  const out=new Float32Array(16);
@@ -368,13 +387,14 @@ function segmentMesh(meshAngle,r,w,d,arc){
  return upload(v,ind);
 }
 const outerBlocks=[outer],innerBlocks=[inner];
-for(let k=1;k<12;k++)outerBlocks.push(segmentMesh(k*Math.PI/6,2.13,.60,.82,Math.PI/6-.052));
-for(let k=1;k<4;k++)innerBlocks.push(segmentMesh(k*Math.PI/2,1.22,.10,.16,Math.PI/2-.035));
+for(let k=1;k<12;k++)outerBlocks.push(segmentMesh(k*Math.PI/6,2.55,.72,1.04,Math.PI/6-.052));
+for(let k=1;k<4;k++)innerBlocks.push(segmentMesh(k*Math.PI/2,1.45,.10,.18,Math.PI/2-.035));
 gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
-gl.enableVertexAttribArray(loc.p);gl.enableVertexAttribArray(loc.n);
+gl.enableVertexAttribArray(loc.p);gl.enableVertexAttribArray(loc.n);gl.enableVertexAttribArray(loc.s);
 function renderMesh(mesh,offset,yaw,tilt,mat){
  gl.bindBuffer(gl.ARRAY_BUFFER,mesh.vb);
- gl.vertexAttribPointer(loc.p,3,gl.FLOAT,false,24,0);gl.vertexAttribPointer(loc.n,3,gl.FLOAT,false,24,12);
+ gl.vertexAttribPointer(loc.p,3,gl.FLOAT,false,28,0);gl.vertexAttribPointer(loc.n,3,gl.FLOAT,false,28,12);
+ gl.vertexAttribPointer(loc.s,1,gl.FLOAT,false,28,24);
  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,mesh.ib);
  gl.uniform3fv(loc.offset,offset);gl.uniform2f(loc.rotation,Math.cos(yaw),Math.sin(yaw));
  gl.uniform1f(loc.tilt,tilt);gl.uniform1f(loc.material,mat);
@@ -397,20 +417,21 @@ function draw(now){
    if(samples%24===0&&dtSum/samples>55&&quality>.65){quality=Math.max(.65,quality*.83);resize();dtSum=0;samples=0;slow++;}}
   smX=mix(smX,px,.10);smY=mix(smY,py,.10);
   const t=reduced.matches?0:now*.001;
-  const yaw=orbit+(reduced.matches?0:smX*.045+Math.sin(t*.11)*.025);
+  const yaw=orbit+(reduced.matches?0:smX*.045+Math.sin(t*.11)*.014);
   const eye=[Math.sin(yaw)*15,5.2+pitch+(reduced.matches?0:smY*.35),5-Math.cos(yaw)*15];
   const vp=multiply(perspective(.79,canvas.width/canvas.height,.12,150),look(eye,[0,3.0,5]));
   gl.clearColor(.77,.80,.85,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   gl.uniformMatrix4fv(loc.vp,false,vp);gl.uniform3fv(loc.eye,eye);
+  renderMesh(skyMesh,[0,0,0],0,0,4);
   renderMesh(terrain,[0,0,0],0,0,0);
-  const centerY=3.55+Math.sin(t*.65)*.16,spin=.28+Math.sin(t*.23)*.20;
+  const centerY=4.0+Math.sin(t*.65)*.16,spin=.52+Math.sin(t*.23)*.20;
   for(let k=0;k<outerBlocks.length;k++){
-   const a=k*Math.PI/6,flare=.10+.13*Math.sin(t*.80+k*.75);
-   const dx=Math.cos(a)*flare,dY=Math.sin(a)*flare,dz=Math.sin(t*.43+k*.51)*.18;
+   const a=k*Math.PI/6,flare=.10+.16*Math.sin(t*.80+k*.75)+.38*Math.max(0,Math.sin(a));
+   const dx=Math.cos(a)*flare,dY=Math.sin(a)*flare,dz=Math.sin(t*.43+k*.51)*.27;
    renderMesh(outerBlocks[k],[dx,centerY+dY,5+dz],spin,.10,1);
   }
   for(let k=0;k<innerBlocks.length;k++)renderMesh(innerBlocks[k],[0,centerY,5],-spin-.3,-.32,2);
-  renderMesh(core,[0,centerY,5],t*.24,.12,2);
+  renderMesh(core,[0,centerY,5],t*.24,.12,3);
   canvas.classList.add("ke-ready");
  }
  if(!reduced.matches)frame=requestAnimationFrame(draw);
