@@ -18,6 +18,12 @@ from typing import Iterable
 _DASHBOARD_FILES = (
     "bootstrap/final_history.py",
     "bootstrap/arctic_theme.py",
+    "bootstrap/pbr_theme.py",
+    "bootstrap/pbr_assets/scene.js",
+    "bootstrap/pbr_assets/three.core.min.js",
+    "bootstrap/pbr_assets/three.module.min.js",
+    "bootstrap/pbr_assets/Reflector.js",
+    "bootstrap/pbr_assets/LICENSE",
     "bootstrap/site_pages.py",
     "bootstrap/strat_ui.py",
     "bootstrap/strat_value_ui.py",
