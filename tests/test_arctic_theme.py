@@ -1,0 +1,48 @@
+from html.parser import HTMLParser
+
+from kalshi_edge.bootstrap.arctic_theme import apply_arctic_theme
+from kalshi_edge.bootstrap.site_motion import MOTION_SCRIPT
+
+
+class Controls(HTMLParser):
+    def __init__(self, page):
+        super().__init__()
+        self.ids = []
+        self.scripts = 0
+        self.feed(page)
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "script":
+            self.scripts += 1
+        if "id" in dict(attrs) and tag != "style" and not dict(attrs)["id"].startswith("ke-ice-"):
+            self.ids.append(dict(attrs)["id"])
+
+
+def test_theme_preserves_controls_and_script():
+    page = '<html><head><style>body{color:white}</style></head><body data-page="trade"><main><button id="buy">Buy</button><input id="amount"><script>fetch("/api/live")</script></main></body></html>'
+    themed = apply_arctic_theme(page)
+    assert Controls(themed).ids == Controls(page).ids
+    assert Controls(themed).scripts == Controls(page).scripts
+    assert '<script>fetch("/api/live")</script>' in themed
+    assert 'data-page="trade"' in themed
+    assert 'pointer-events:none' in themed
+    assert 'prefers-reduced-motion:reduce' in themed
+
+
+def test_theme_removes_legacy_animation_and_is_idempotent():
+    page = '<html><head></head><body><main></main>' + MOTION_SCRIPT + '</body></html>'
+    themed = apply_arctic_theme(page)
+    assert MOTION_SCRIPT not in themed
+    assert themed.count('id="ke-arctic-theme"') == 1
+    assert themed.count('class="ke-arctic-world"') == 1
+    assert apply_arctic_theme(themed) == themed
+    assert 'aria-hidden="true"' in themed
+
+
+def test_theme_applies_to_all_page_layouts():
+    for attrs in ('', ' data-page="trade"', ' data-page="weather" data-market="weather"', ' data-page="gold" data-market="gold"'):
+        page = '<html><head></head><body' + attrs + '><main class="shell"></main></body></html>'
+        themed = apply_arctic_theme(page)
+        assert 'class="ke-arctic-world"' in themed
+        assert '<body' + attrs + '>' in themed
+        assert '<main class="shell"></main>' in themed
