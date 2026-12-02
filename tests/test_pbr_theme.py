@@ -108,7 +108,7 @@ def test_vendored_renderer_accepts_windows_checkout_line_endings(tmp_path, monke
 def test_weathered_pbr_scene_has_distinct_material_maps_and_local_shadow_lights():
     scene = (Path(pbr_theme.__file__).parent / "pbr_assets" / "scene.js").read_text(encoding="utf-8")
     for token in ("function materialNoise", "chromeMaps=texture(2)", "new T.SpotLight",
-                  "spot.castShadow=true", "pbr-hall-v27", "floorWear"):
+                  "spot.castShadow=true", "pbr-hall-v28", "floorWear"):
         assert token in scene
     assert "fetch(" not in scene
 
@@ -164,3 +164,31 @@ for(let i=0;i<360;i++)for(let j=1;j<90;j++){
 if(low<.015||high<3||colored<1000)throw Error("inadequate studio dynamic range");
 """, encoding="utf-8")
     subprocess.run([node, str(script)], check=True, timeout=60)
+
+def test_cinematic_composition_has_visible_side_curvature_and_hdr_composite(tmp_path):
+    import shutil
+    import subprocess
+    import pytest
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node unavailable")
+    source = (Path(pbr_theme.__file__).parent / "pbr_assets" / "scene.js").read_text(encoding="utf-8")
+    (tmp_path / "scene.mjs").write_text(source, encoding="utf-8")
+    script = tmp_path / "composition.mjs"
+    script.write_text("""
+import {loft, shellPoint, studioRadiance} from "./scene.mjs";
+// At this camera distance, the visible side regions are near x=6..10.
+for(const t of [0,2,5,10,20,40,60]){
+ const left=loft(-9,0,t)[1]-loft(-5,0,t)[1];
+ const right=loft(5,0,t)[1]-loft(10,0,t)[1];
+ if(left<1.0||right<1.0)throw Error("straight visible ribbon shoulder");
+ for(let x=-12;x<=12;x+=.25)for(let j=0;j<64;j++){
+  const p=shellPoint(x,j*Math.PI/32,t);
+  if(!p.every(Number.isFinite))throw Error("invalid surface");
+ }
+}
+""", encoding="utf-8")
+    subprocess.run([node, str(script)], check=True, timeout=60)
+    assert "function renderCinematic" in source
+    assert "sceneTarget" in source and "bloomThreshold" in source
+    assert "wallWash" in source
