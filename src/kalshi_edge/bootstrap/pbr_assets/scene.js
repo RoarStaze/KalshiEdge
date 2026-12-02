@@ -21,17 +21,28 @@ export function shellPoint(x,a,t){
  return p.map((v,i)=>v+n[i]*offset);
 }
 export function makeRibbon(T,rows=144,sides=56){
- const count=(rows+1)*sides,positions=new Float32Array(count*3),uvs=new Float32Array(count*2),indices=[];
- for(let i=0;i<=rows;i++)for(let j=0;j<sides;j++){
-  const n=i*sides+j;uvs[n*2]=i/rows;uvs[n*2+1]=j/sides;
-  if(i<rows){const next=i*sides+(j+1)%sides;indices.push(n,next,n+sides,next,next+sides,n+sides);}
+ const stride=sides+1,count=(rows+1)*stride,positions=new Float32Array(count*3),uvs=new Float32Array(count*2),indices=[];
+ for(let i=0;i<=rows;i++)for(let j=0;j<=sides;j++){
+  const n=i*stride+j;uvs[n*2]=i/rows;uvs[n*2+1]=j/sides;
+  if(i<rows&&j<sides)indices.push(n,n+1,n+stride,n+1,n+stride+1,n+stride);
  }
  const geometry=new T.BufferGeometry(),position=new T.BufferAttribute(positions,3);position.setUsage(T.DynamicDrawUsage);
  geometry.setAttribute("position",position);geometry.setAttribute("uv",new T.BufferAttribute(uvs,2));geometry.setIndex(indices);
- function update(t){for(let i=0;i<=rows;i++)for(let j=0;j<sides;j++){
-  const p=shellPoint(-18+36*i/rows,j*TAU/sides,t),n=(i*sides+j)*3;
-  positions[n]=p[0]*1.55;positions[n+1]=p[1]-.16;positions[n+2]=p[2];
- }position.needsUpdate=true;geometry.computeVertexNormals();geometry.computeBoundingSphere();}
+ function update(t){
+  for(let i=0;i<=rows;i++)for(let j=0;j<=sides;j++){
+   const p=shellPoint(-18+36*i/rows,(j===sides?0:j)*TAU/sides,t),n=(i*stride+j)*3;
+   positions[n]=p[0]*1.55;positions[n+1]=p[1]-.16;positions[n+2]=p[2];
+  }
+  position.needsUpdate=true;geometry.computeVertexNormals();
+  // Both copies of the UV seam occupy the same point and share a smooth normal.
+  const normals=geometry.attributes.normal.array;
+  for(let i=0;i<=rows;i++){
+   const a=i*stride*3,b=(i*stride+sides)*3;
+   const x=normals[a]+normals[b],y=normals[a+1]+normals[b+1],z=normals[a+2]+normals[b+2],d=Math.max(1e-9,Math.hypot(x,y,z));
+   normals[a]=normals[b]=x/d;normals[a+1]=normals[b+1]=y/d;normals[a+2]=normals[b+2]=z/d;
+  }
+  geometry.attributes.normal.needsUpdate=true;geometry.computeBoundingSphere();
+ }
  update(0);return {geometry,update};
 }
 export function startScene(T,Reflector,canvas,onFailure){
@@ -139,8 +150,8 @@ export function startScene(T,Reflector,canvas,onFailure){
   const css=rgb.map(v=>Math.round(255*Math.pow(v,.4545))).join(" ");status.style.setProperty("--ke-rgb",css);status.setAttribute("data-ke-accent",css);status.setAttribute("data-ke-forecast-tone",tone);
  }
  function capture(now){
-  if(envColor&&now-lastEnv<250)return;
-  if(envColor&&Math.max(...rgb.map((v,i)=>Math.abs(v-envColor[i])))<.035)return;
+  if(envColor&&!reduced()&&now-lastEnv<250)return;
+  if(envColor&&Math.max(...rgb.map((v,i)=>Math.abs(v-envColor[i])))<(reduced()?1e-7:.008))return;
   const previous=scene.environment;scene.environment=null;hero.visible=false;floorGroup.visible=false;cards.visible=true;
   try{probe.update(renderer,scene);scene.environment=cubeTarget.texture;envColor=rgb.slice();lastEnv=now;}catch(e){scene.environment=previous;throw e;}finally{hero.visible=true;floorGroup.visible=true;cards.visible=false;}
  }
