@@ -250,13 +250,17 @@ def _external(stage,x,y,names,p,q,threads):
     with threadpool_limits(limits=threads):
         values=_score(stage,x,names)
     values.update(v5=p,incumbent=q)
-    return dict(**_summaries(y,values,"incumbent"),scored_markets=len(y),
+    z=x[:,names.index("btc_normalized_distance")]
+    regimes={}
+    for name,mask in (("near_strike",np.abs(z)<=NEAR),("outside_near_strike",np.abs(z)>NEAR)):
+        regimes[name]=dict(n=int(mask.sum()),metrics={k:_metrics(y[mask],p[mask]) for k,p in values.items()}) if mask.any() else dict(n=0)
+    return dict(**_summaries(y,values,"incumbent"),scored_markets=len(y),regime_metrics=regimes,
                 frozen_gate={k:gate_metrics(y,values[k],t) for k,t in stage[5].items()})
 
 
 def run(root,*,rounds=160,threads=4,device="cpu"):
     from .live import load_default_bundle
-    from .evaluate import _predict_bundle_candidate,_holdout_executor
+    from .evaluate import _predict_bundle_candidate,_holdout_executor,_verified_pipeline
     from .final_history import _forecasts
     from .forward_feature_evidence_480 import load_forward_snapshot
     from .features import derive_causal_interactions
@@ -265,6 +269,10 @@ def run(root,*,rounds=160,threads=4,device="cpu"):
     root=Path(root).resolve()
     frozen=load_frozen(root/FILENAME)
     bundle=load_default_bundle(root)
+    incumbent=_verified_pipeline(bundle)
+    architecture=dict(outcome_model_name=incumbent.outcome_model_name,
+                      outcome_feature_count=len(incumbent.outcome_feature_names),
+                      weights=incumbent.stacker.weights)
     x,rows,n,names=load_sequences(root,frozen)
     names=list(names)
     x=x.astype(float)
@@ -281,7 +289,7 @@ def run(root,*,rounds=160,threads=4,device="cpu"):
     tail=rows[n:]
     with _holdout_executor() as executor:
         q=np.asarray(_predict_bundle_candidate(bundle,tail,structural_executor=executor,gpu_backends={}))
-    p=replay_frozen(frozen,tail)
+    p=np.asarray(replay_frozen(frozen,tail),dtype=float)
     xx=x[n:,-1,:]
     yy=y[n:]
     historical=_external(stage,xx,yy,names,p,q,threads)
@@ -311,7 +319,7 @@ def run(root,*,rounds=160,threads=4,device="cpu"):
         saved.update(_external(stage,np.asarray(vectors),np.asarray(labels),names,np.asarray(pp),np.asarray(qq),threads))
     return dict(status="HISTORICAL_RESEARCH_ONLY",promotion_allowed=False,production_changed=False,
         protected_lockbox_used=False,development_markets=n,checkpoints=list(CHECKPOINTS),
-        inference_checkpoint=480,device=device,development=development,final_fit=stage[4],
+        inference_checkpoint=480,device=device,incumbent_architecture=architecture,development=development,final_fit=stage[4],
         final_thresholds=stage[5],reserved_history=historical,saved_live_history=saved,
         dataset_sha256=frozen.metadata["dataset_sha256"],v5_sha256=frozen.metadata["sha256"],
         incumbent_sha256=bundle.bundle_sha256)
