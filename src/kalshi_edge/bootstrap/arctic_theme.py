@@ -84,6 +84,24 @@ html body :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea,.
 }
 html body :is(button,input,select,textarea){font-family:inherit}
 html body button{border-radius:3px!important;box-shadow:none!important}
+html body :is(button.secondary,button:not([class]),.train-button,.training-launch .train-button):not(:disabled){
+ background:linear-gradient(145deg,#d3e6ef,#91adbe)!important;
+ color:#152630!important;border:1px solid #d8ecf7!important
+}
+html body :is(button.secondary,.train-pause-button){
+ background:#253b49!important;color:#e2eff5!important;border-color:#7e96a6!important
+}
+html body :is(.market-picker summary,.market-picker-menu a,.header-right .chip){
+ color:#d5e7f1!important
+}
+html body :is(.time-value,.datum-number,.confidence-value,.kpi-num,.metric,.big,.wx-stat strong,.gp-stat strong){
+ font-variant-numeric:tabular-nums;font-family:"Cascadia Mono","Consolas",monospace
+}
+html body :is(.site-nav-link,nav a){text-transform:uppercase;font-size:11px}
+html body :is(.wx-panel,.gp-panel,.card) h2{font-size:13px;text-transform:uppercase}
+html body :is(.site-header,.wx-heading,.gp-heading){text-shadow:0 1px 5px #14232f80}
+html body :is(.mark,.market-picker-symbol){text-shadow:none}
+
 html body button:not(:disabled):hover{filter:brightness(1.12)}
 html body button:disabled{cursor:not-allowed}
 html body :is(button,a,input,select,textarea,summary):focus-visible{
