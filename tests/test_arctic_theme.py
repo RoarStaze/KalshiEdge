@@ -249,3 +249,12 @@ def test_brutalist_room_and_forecast_palette_are_live_and_decorative():
     assert 'pointerdown' not in themed
     assert 'grid-template-columns:' not in themed
     assert 'fetch(' not in themed
+
+
+def test_architectural_hall_has_textured_concrete_and_polished_floor():
+    themed = apply_arctic_theme('<html><head></head><body data-page="trade"><div id="direction">DOWN</div></body></html>')
+    for token in ('float concreteNoise', 'float formTie', 'float floorFresnel', 'const hallFloor=-3.2', 'function buildBrutalistRoom', 'vec3 sculptedLoft', 'uniform vec3 accentLight', 'function advancePalette', 'function scheduleFrame'):
+        assert token in themed
+    assert 'pointerdown' not in themed
+    assert 'grid-template-columns:' not in themed
+    assert 'fetch(' not in themed
