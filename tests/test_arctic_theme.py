@@ -262,7 +262,7 @@ def test_architectural_hall_has_textured_concrete_and_polished_floor():
 
 def test_brutalist_gallery_reference_background():
     themed = apply_arctic_theme('<html><head></head><body data-page="trade"><div id="direction">DOWN</div></body></html>')
-    for token in ('vec3 fixtureRadiance', 'float reflectedFixture', 'const pierDepths=[6.6,4,-2.5,-14,-28,-44]', 'wing(10.8,3.9,-56,13.6,5.8,19)', 'data-ke-architecture","gallery-v18"', 'float floorFresnel', 'function advancePalette'):
+    for token in ('vec3 fixtureRadiance', 'float reflectedFixture', 'const pierDepths=[6.6,4,-2.5,-14,-28,-44]', 'wing(10.8,3.9,-56,13.6,5.8,19)', 'data-ke-architecture","gallery-v19"', 'float floorFresnel', 'function advancePalette'):
         assert token in themed
     assert 'pointerdown' not in themed
     assert 'grid-template-columns:' not in themed
@@ -314,3 +314,31 @@ if(Math.abs(top[0]-bottom[0])>.005)throw Error('leaning pillar');
 if(horizon<.60||horizon>.70||bottom[1]<.76||bottom[1]>.84)throw Error('floor framing');
 """
     subprocess.run([node, "-e", helpers+matrices+camera+check], check=True, timeout=10)
+
+
+def test_gallery_shadow_map_covers_architecture_and_liquid_chrome():
+    themed = apply_arctic_theme('<html><head></head><body></body></html>')
+    for token in (
+        'function portalWall', 'function createHallShadowMap()',
+        'uniform sampler2D hallShadowMap', 'mesh(room.solid,2,0,0);mesh(hero,0,0,0)',
+        'hallShadowVisibility(p,n)', 'hallShadowVisibility(shadowPoint,shadowNormal)',
+        'hallShadows.render()', 'data-ke-shadows', 'depth-pcf',
+    ):
+        assert token in themed
+    assert 'fetch(' not in themed
+
+
+def test_scene_navigation_carries_visual_state_without_intercepting_controls():
+    themed = apply_arctic_theme('<html><head></head><body><button id="buy">Buy</button></body></html>')
+    for token in (
+        '@view-transition{navigation:auto}', 'ke-scene-continuity-v1',
+        'sessionStorage.getItem(continuityKey)', 'sessionStorage.removeItem(continuityKey)',
+        'window.addEventListener("pagehide",saveSceneContinuity)',
+        'sceneTime(now)', 'data-ke-scene-restored', 'data-ke-studio-cache',
+        'ke-studio-map-v14-256', 'ke-route-enter',
+    ):
+        assert token in themed
+    assert '<button id="buy">Buy</button>' in themed
+    assert 'fetch(' not in themed
+    assert 'history.pushState' not in themed
+    assert 'preventDefault()' not in themed.replace('e.preventDefault();if(lost)', 'if(lost)')
