@@ -14,7 +14,7 @@ import numpy as np
 from .platonic import _logit,_metrics,research_folds
 from .xgb_v4 import split_calibration,choose_gate,gate_metrics
 from .xgb_v5 import FILENAME,load_frozen
-from .xgb_v5_historical import historical_rows,replay_frozen
+from .xgb_v5_historical import replay_frozen
 from .xgb_v8 import _summaries
 from .provenance import sha256_file
 
@@ -44,7 +44,7 @@ def micro_features(t,a,cutoff):
     t=np.asarray(t)
     a=np.asarray(a,dtype=float)
     _validate_bars(t,a)
-    if not isinstance(cutoff,(int,np.integer)) or cutoff<0:
+    if not isinstance(cutoff,(int,np.integer)) or cutoff<0 or cutoff%NS:
         raise ValueError("invalid cutoff")
     end=int(np.searchsorted(t,cutoff-NS,side="right"))
     out={}
@@ -116,7 +116,9 @@ def load_micro(root,rows,hashes,*,symbol="BTCUSDT"):
         if not expected or sha256_file(path)!=expected:
             raise ValueError(f"Binance day does not match dataset provenance: {relative}")
         table=pq.read_table(path,columns=["ts_ns",*COLUMNS])
-        t=np.asarray(table["ts_ns"].to_numpy(),dtype=np.int64)
+        if any(column.null_count for column in table.columns):
+            raise ValueError("null normalized Binance candle data")
+        t=np.asarray(table["ts_ns"].to_numpy())
         a=np.column_stack([table[k].to_numpy() for k in COLUMNS]).astype(float)
         _validate_bars(t,a)
         day_start=int(datetime.combine(d,datetime.min.time(),tzinfo=timezone.utc).timestamp())*NS
@@ -267,6 +269,12 @@ def load_rows(root,frozen):
 def run(root,*,rounds=160,threads=4,device="cpu"):
     from .live import load_default_bundle
     from .evaluate import _predict_bundle_candidate,_holdout_executor
+    if min(rounds,threads)<1 or device not in ("cpu","cuda"):
+        raise ValueError("invalid training settings")
+    if device=="cuda":
+        from xgboost import build_info
+        if not build_info().get("USE_CUDA",False):
+            raise ValueError("CUDA XGBoost build is required; use --device cpu or install the research-gpu build")
     root=Path(root).resolve()
     frozen=load_frozen(root/FILENAME)
     bundle=load_default_bundle(root)
