@@ -38,7 +38,7 @@ class ProductionPolicyHandler(SimpleHTTPRequestHandler):
 
 
 with tempfile.TemporaryDirectory() as tmp:
-    html = apply_arctic_theme('<html><head><meta charset="utf-8"></head><body data-page="trade"><main><div id="direction">DOWN</div><button id="buy" onclick="this.dataset.clicked=1">Test control</button></main></body></html>')
+    html = apply_arctic_theme('<html><head><meta charset="utf-8"></head><body data-page="trade"><main><div id="direction">DOWN</div><button id="buy" onclick="this.dataset.clicked=1">Test control</button><button id="change-tone" onclick="document.getElementById(&quot;direction&quot;).textContent=&quot;UP&quot;">Test forecast</button></main></body></html>')
     Path(tmp, "index.html").write_text(html, encoding="utf-8")
     server = ThreadingHTTPServer(("127.0.0.1", 0), partial(ProductionPolicyHandler, directory=tmp))
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -51,18 +51,18 @@ with tempfile.TemporaryDirectory() as tmp:
             url = f"http://127.0.0.1:{server.server_port}/index.html"
             response = page.goto(url+"?motion=off")
             assert response.headers['content-security-policy'] == DASHBOARD_CSP
-            page.wait_for_function("document.documentElement.dataset.keRenderer==='three-pbr-r180'", timeout=120000)
+            page.locator('html[data-ke-renderer="three-pbr-r180"]').wait_for(state="attached", timeout=120000)
             assert page.locator("html").get_attribute("data-ke-forecast-tone") == "DOWN"
             assert page.locator('html').get_attribute('data-ke-architecture') == 'pbr-hall-v26'
             assert page.locator('html').get_attribute('data-ke-pbr-fallback') is None
             page.locator("#buy").click()
             assert page.locator("#buy").get_attribute("data-clicked") == "1"
-            page.locator("#direction").evaluate("(n)=>n.textContent='UP'")
-            page.wait_for_function("document.documentElement.dataset.keAccent==='50 248 136'", timeout=120000)
+            page.locator("#change-tone").click()
+            page.locator('html[data-ke-accent="50 248 136"]').wait_for(state="attached", timeout=120000)
             assert not errors, errors
             page.screenshot(path="pbr-smoke.png")
             page.goto(url+"?motion=off&renderer=legacy")
-            page.wait_for_function("document.documentElement.dataset.keRenderer==='webgl-3d'||document.documentElement.dataset.keRenderer==='software-3d'", timeout=120000)
+            page.locator('html[data-ke-renderer="webgl-3d"], html[data-ke-renderer="software-3d"]').wait_for(state="attached", timeout=120000)
             browser.close()
     finally:
         server.shutdown()
