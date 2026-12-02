@@ -184,8 +184,20 @@ def test_environment_reflections_cover_the_full_ribbon():
     themed = apply_arctic_theme('<html><head></head><body></body></html>')
     assert 'vec3 studioLobe' in themed
     assert 'vec3 reflectedPanel' not in themed
-    assert 'float foldA=exp(-q1*q1),foldB=exp(-q2*q2)' in themed
+    assert 'vec2 sheetProfile(float k,float f,float adv)' in themed
+    assert 'p.y+=sin(a)*(.29+.09*(1.-k*k))' in themed
     assert 'center+=fluidY*.10' in themed
     assert 'energyEmission' not in themed
     assert 'channelPhase' not in themed
     assert 'function scheduleFrame' in themed
+
+
+def test_chrome_uses_asymmetric_curled_sheet_geometry():
+    themed = apply_arctic_theme('<html><head></head><body></body></html>')
+    assert 'vec2 sheetProfile' in themed
+    assert 'vec2 p=sheetProfile(k,f,adv)' in themed
+    assert 'x+.90*k*sin(f*.92+.5)+.28*sin(k*3.+f*.82)' in themed
+    assert 'energyEmission' not in themed
+    assert 'channelPhase' not in themed
+    assert 'grid-template-columns:' not in themed
+    assert 'pointerdown' not in themed
