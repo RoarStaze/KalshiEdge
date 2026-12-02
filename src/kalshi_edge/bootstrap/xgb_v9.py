@@ -95,7 +95,7 @@ def _fit(x,y,price,names,enc,cal,gate,*,rounds,threads):
                     learning_rate=.05,max_leaf_nodes=15,min_samples_leaf=30,l2_regularization=4.,
                     early_stopping=False,random_state=73115).fit(x[good],target[good])
                 for level in LEVELS]
-        baseline=XGBClassifier(n_estimators=rounds,max_depth=4,learning_rate=.035,min_child_weight=20,
+        baseline=XGBClassifier(n_estimators=160,max_depth=4,learning_rate=.035,min_child_weight=20,
                     reg_lambda=12.,subsample=.85,colsample_bytree=.85,tree_method="hist",
                     n_jobs=threads,random_state=73115,eval_metric="logloss").fit(x[enc],y[enc])
         def raw(idx):
@@ -150,9 +150,8 @@ def run_experiment(x,y,price,names,*,rounds=120,threads=4):
         calibration,gate=split_calibration(cal)
         stage=_fit(x,y,price,names,enc,calibration,gate,rounds=rounds,threads=threads)
         values,quant=_score(stage,x[val],names,threads)
-        # Selection is based only on earlier tuning cases. Calibration
-        # coefficients are fit later; no validation outcomes choose a variant.
         # Report fixed variants separately; no adaptive selection.
+        # The existing tuning embargo/window is preserved for comparability.
         for k,p in values.items():
             pooled.setdefault(k,[]).extend(p)
         labels.extend(y[val])
@@ -182,6 +181,8 @@ def load_targets(root,frozen):
         or list(names)!=m["feature_names"] or max(g[2] for g in groups)+900*NS!=m["trained_through_ns"]):
         raise ValueError("exact consumed historical dataset cannot be verified")
     allowed={g[0] for g in groups if g[2]<=end}
+    if not allowed:
+        raise ValueError("no consumed historical groups")
     cutoff=max(g[2] for g in groups if g[0] in allowed)
     if any(g[1]<=cutoff for g in groups if g[0] not in allowed):
         raise ValueError("consumed/protected group overlap")
@@ -193,7 +194,10 @@ def load_targets(root,frozen):
     if not rows or not audit_dataset_rows(rows).passed:
         raise ValueError("checkpoint rows failed leakage audit")
     early=sorted((r for r in rows if r.features["seconds_remaining"]==480.),key=lambda r:r.checkpoint_ts_ns)
-    late={r.market_ticker:r for r in rows if r.features["seconds_remaining"]==10.}
+    late_rows=[r for r in rows if r.features["seconds_remaining"]==10.]
+    late={r.market_ticker:r for r in late_rows}
+    if len(late)!=len(late_rows):
+        raise ValueError("duplicate late target checkpoints")
     n=development_count(m)
     if len(early)<=n or len({_group(r) for r in early})!=len(early) or any(
             a.checkpoint_ts_ns>=b.checkpoint_ts_ns for a,b in zip(early,early[1:])):
@@ -236,7 +240,7 @@ def load_targets(root,frozen):
     return early,n,names,price,dict(source=source,counts=dict(counts),
         first_fit_official_coverage=official_coverage,continuous_target_count=int(valid.sum()),
         target_sign_agreement=float(np.mean((price[valid]>=strike[valid])==y[valid])) if valid.any() else None,
-        proxy_is_official_settlement=False if source.startswith("BINANCE") else None)
+        target_source_is_proxy=source.startswith("BINANCE"))
 
 
 def run(root,rounds=120,threads=4):
