@@ -62,15 +62,15 @@ def test_real_time_scene_is_decorative_and_local():
     assert '<svg' not in themed
 
 
-def test_immersive_scene_has_mesh_geometry_and_safe_orbit():
+def test_obsidian_flow_preserves_layout_and_uses_passive_mouse():
     page = '<html><head></head><body data-page="trade"><div class="layout"><button id="buy">Buy</button></div></body></html>'
     themed = apply_arctic_theme(page)
-    assert 'function terrainMesh' in themed
-    assert 'function sculptureMesh' in themed
-    assert 'pointerdown' in themed and 'pointerup' in themed
-    assert 'isSceneTarget' in themed
-    assert 'grid-template-columns:minmax(380px' in themed
+    assert 'function ribbonMesh' in themed
+    assert 'pointermove' in themed
+    assert 'pointer-events:none' in themed
+    for forbidden in ('pointerdown', 'pointerup', 'dblclick', 'grid-column:3', 'grid-template-columns:', 'DRAG EMPTY SPACE', 'function terrainMesh', 'function sculptureMesh'):
+        assert forbidden not in themed
+    assert '<div class="layout"><button id="buy">Buy</button></div>' in themed
     assert 'gl.drawElements' in themed
-    assert '<button id="buy">Buy</button>' in themed
     assert 'document.hidden' in themed
     assert 'fetch(' not in themed
