@@ -4,17 +4,17 @@ const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};
 // A longitudinally monotonic solid section: no folded-back x coordinates.
 export function loft(x,k,t){
  const travel=x*.31-t*.48;
- const center=.78*bell((x+11)/5)-1.12*bell((x+5)/5)+1.06*bell((x-6)/5.8)+.20*Math.sin(travel);
- const width=1.89+.43*bell((x+5)/4.8)+.30*bell((x-7)/5)+.15*Math.sin(x*.28-t*.21);
- const twist=.73*Math.sin(x*.17+.35)+.28*Math.sin(travel)+.14*Math.sin(x*.44+.4);
+ const center=1.45*bell((x+10)/3.8)-1.25*bell((x+4.7)/3.4)+1.72*bell((x-4.7)/3.8)-.75*bell((x-10.8)/3.3)+.16*Math.sin(travel);
+ const width=1.80+.37*bell((x+5)/4.8)+.35*bell((x-7)/5)+.16*Math.sin(x*.39-t*.31);
+ const twist=.93*Math.sin(x*.24+.35)+.24*Math.sin(travel)+.14*Math.sin(x*.44+.4);
  const valley=.12+.18*Math.sin(x*.22-t*.23);
- const fold=(1.04+.27*Math.sin(x*.29-t*.39))*bell((k+.38+.19*Math.sin(travel))/.44)-(.70+.16*Math.sin(x*.35+.8))*bell((k-valley)/.40)+(.46+.24*bell((x-7)/5))*bell((k-.65-.08*Math.sin(travel))/.38);
+ const fold=(1.02+.34*Math.sin(x*.43-t*.39))*bell((k+.38+.21*Math.sin(travel))/.46)-(.70+.23*Math.sin(x*.42+.8))*bell((k-valley)/.44)+(.61+.32*bell((x-7)/5))*bell((k-.65-.10*Math.sin(travel))/.42);
  const y=width*k,z=fold+.28*k*Math.sin(x*.24-t*.24);
- return [x,center+y*Math.cos(twist)-z*Math.sin(twist),.65*Math.sin(x*.16-.5)+y*Math.sin(twist)+z*Math.cos(twist)];
+ return [x,center+y*Math.cos(twist)-z*Math.sin(twist),.85*Math.sin(x*.24-.5)+y*Math.sin(twist)+z*Math.cos(twist)];
 }
 export function shellPoint(x,a,t){
- const k=Math.cos(a),p=loft(x,k,t),twist=.73*Math.sin(x*.17+.35)+.28*Math.sin(x*.31-t*.48)+.14*Math.sin(x*.44+.4);
- const thickness=(.34+.23*(1-k*k)+.09*Math.sin(x*.29-t*.37))*Math.sin(a);
+ const k=Math.cos(a),p=loft(x,k,t),twist=.93*Math.sin(x*.24+.35)+.24*Math.sin(x*.31-t*.48)+.14*Math.sin(x*.44+.4);
+ const thickness=(.32+.24*(1-k*k)+.07*Math.sin(x*.37-t*.37))*Math.sin(a);
  return [p[0],p[1]-thickness*Math.sin(twist),p[2]+thickness*Math.cos(twist)];
 }
 // Continuous linear-HDR radiance field; broad softboxes, not painted surface stripes.
