@@ -103,3 +103,16 @@ def test_vendored_renderer_accepts_windows_checkout_line_endings(tmp_path, monke
     path = tmp_path / "Reflector.js"
     path.write_bytes(path.read_bytes() + b"// unexpected modification")
     assert not pbr_theme.vendor_verified()
+
+
+def test_weathered_pbr_scene_has_distinct_material_maps_and_local_shadow_lights():
+    scene = (Path(pbr_theme.__file__).parent / "pbr_assets" / "scene.js").read_text(encoding="utf-8")
+    for token in ("function materialNoise", "chromeMaps=texture(2)", "new T.SpotLight",
+                  "spot.castShadow=true", "pbr-hall-v25", "floorWear"):
+        assert token in scene
+    assert "fetch(" not in scene
+
+
+def test_missing_bundle_reports_fallback_instead_of_silent_legacy(monkeypatch):
+    monkeypatch.setattr(pbr_theme, "scene_bundle", lambda: {})
+    assert "asset verification or read failed" in pbr_theme.wrap_scene("<script>void 0;</script>")
