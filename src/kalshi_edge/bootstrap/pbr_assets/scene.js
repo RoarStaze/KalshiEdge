@@ -5,15 +5,15 @@ const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};
 export function loft(x,k,t){
  const travel=x*.31-t*.48;
  const center=.78*bell((x+11)/5)-1.12*bell((x+5)/5)+1.06*bell((x-6)/5.8)+.20*Math.sin(travel);
- const width=1.90+.30*bell((x+5)/5)+.23*bell((x-7)/6)+.10*Math.sin(x*.21-t*.21);
- const twist=.73*Math.sin(x*.17+.35)+.16*Math.sin(travel);
+ const width=1.89+.43*bell((x+5)/4.8)+.30*bell((x-7)/5)+.15*Math.sin(x*.28-t*.21);
+ const twist=.73*Math.sin(x*.17+.35)+.28*Math.sin(travel)+.14*Math.sin(x*.44+.4);
  const valley=.12+.18*Math.sin(x*.22-t*.23);
- const fold=.62*bell((k+.42+.12*Math.sin(travel))/.47)-.42*bell((k-valley)/.43)+.30*bell((k-.65)/.42);
+ const fold=(1.04+.27*Math.sin(x*.29-t*.39))*bell((k+.38+.19*Math.sin(travel))/.44)-(.70+.16*Math.sin(x*.35+.8))*bell((k-valley)/.40)+(.46+.24*bell((x-7)/5))*bell((k-.65-.08*Math.sin(travel))/.38);
  const y=width*k,z=fold+.28*k*Math.sin(x*.24-t*.24);
  return [x,center+y*Math.cos(twist)-z*Math.sin(twist),.65*Math.sin(x*.16-.5)+y*Math.sin(twist)+z*Math.cos(twist)];
 }
 export function shellPoint(x,a,t){
- const k=Math.cos(a),p=loft(x,k,t),twist=.73*Math.sin(x*.17+.35)+.16*Math.sin(x*.31-t*.48);
+ const k=Math.cos(a),p=loft(x,k,t),twist=.73*Math.sin(x*.17+.35)+.28*Math.sin(x*.31-t*.48)+.14*Math.sin(x*.44+.4);
  const thickness=(.34+.23*(1-k*k)+.09*Math.sin(x*.29-t*.37))*Math.sin(a);
  return [p[0],p[1]-thickness*Math.sin(twist),p[2]+thickness*Math.cos(twist)];
 }
@@ -21,8 +21,8 @@ export function shellPoint(x,a,t){
 export function studioRadiance(d,rgb){
  const [x,y,z]=d;
  const lobe=(cx,cy,cz,spread)=>Math.exp((x*cx+y*cy+z*cz-1)/spread);
- const white=.035+.16*lobe(0,0,1,.55)+3.8*lobe(-.45,.72,.528,.045)+1.9*lobe(.55,.48,.683,.085)+.95*lobe(.12,-.74,.662,.10);
- const tint=2.7*lobe(.67,.23,-.706,.10)+1.15*lobe(-.78,-.33,.532,.13);
+ const white=.022+.045*lobe(0,0,1,.48)+6.4*lobe(-.45,.72,.528,.026)+3.4*lobe(.55,.48,.683,.045)+1.15*lobe(.12,-.74,.662,.075);
+ const tint=4.1*lobe(.67,.23,-.706,.085)+2.2*lobe(-.78,-.33,.532,.095);
  return rgb.map((v,i)=>white*(i===2?1.04:1)+tint*(.07+.93*v));
 }
 export function makeRibbon(T,rows=144,sides=56){
@@ -115,7 +115,7 @@ export function startScene(T,Reflector,canvas,onFailure){
  const whiteEmit=new T.MeshStandardMaterial({color:0xffffff,emissive:0xffffff,emissiveIntensity:6,roughness:.3});
  const accentEmit=new T.MeshStandardMaterial({color:0xffffff,emissive:0xffffff,emissiveIntensity:4,roughness:.3});
  const jointWhite=new T.MeshBasicMaterial({color:0x85868a}),jointAccent=new T.MeshBasicMaterial({color:0xffffff});
- const chrome=new T.MeshPhysicalMaterial({...chromeMaps,color:0xd0d3da,metalness:.94,roughness:.34,bumpScale:.005,clearcoat:.16,clearcoatRoughness:.25,envMapIntensity:1.15,side:T.DoubleSide});
+ const chrome=new T.MeshPhysicalMaterial({...chromeMaps,color:0x9ca1aa,metalness:.97,roughness:.26,bumpScale:.005,clearcoat:.12,clearcoatRoughness:.20,envMapIntensity:1.20,side:T.DoubleSide});
  // Rounded machined edges catch real light instead of perfectly sharp cuboids.
  function bevelBlock(w,h,d,r){
   const g=new T.BoxGeometry(w,h,d,6,6,6),p=g.attributes.position,n=g.attributes.normal,half=[w/2,h/2,d/2];
@@ -158,16 +158,16 @@ export function startScene(T,Reflector,canvas,onFailure){
  const glowTex=new T.DataTexture(glowData,64,64);glowTex.magFilter=T.LinearFilter;glowTex.needsUpdate=true;resources.push(glowTex);
  function fixture(x,z,colored){
   const h=colored?1.1:2.15;box(fixtures,.055,h,.055,x,floorY+h/2+.03,z,colored?accentEmit:whiteEmit,false);
-  const light=new T.PointLight(colored?0xffffff:0xfff3e7,colored?34:49,14,2);
+  const light=new T.PointLight(colored?0xffffff:0xfff3e7,colored?24:43,14,2);
   light.position.set(x-Math.sign(x)*.26,floorY+.48,z+.35);fixtures.add(light);if(colored)accents.push(light);
   const sprite=new T.Sprite(new T.SpriteMaterial({map:glowTex,color:colored?0xffffff:0xfff4e8,transparent:true,opacity:colored?.15:.10,blending:T.AdditiveBlending,depthWrite:false}));
   sprite.position.set(x,floorY+.13,z+.09);sprite.scale.set(4.5,3.2,1);fixtures.add(sprite);if(colored)glows.push(sprite);
  }
  for(const side of [-1,1])for(const [i,z] of [6.7,3.3,-1.4,-11.9,-25.9,-42.9].entries())fixture(side*15.25,z,i%2===0);
  for(const x of [-4.5,4.5])box(fixtures,.095,.045,63,x,ceilingY-.07,-17,whiteEmit,false);
- const key=new T.DirectionalLight(0xe7ecf5,1.15);key.position.set(-8,7.8,13);key.target.position.set(0,-1,-4);key.castShadow=true;
+ const key=new T.DirectionalLight(0xe7ecf5,.85);key.position.set(-8,7.8,13);key.target.position.set(0,-1,-4);key.castShadow=true;
  key.shadow.mapSize.set(ultra?2048:1024,ultra?2048:1024);Object.assign(key.shadow.camera,{left:-29,right:29,top:25,bottom:-25,near:1,far:85});key.shadow.camera.updateProjectionMatrix();key.shadow.bias=-.00022;key.shadow.normalBias=.035;key.shadow.radius=3;scene.add(key,key.target);
- const fill=new T.DirectionalLight(0xbec9df,.23);fill.position.set(12,5,-17);scene.add(fill,new T.HemisphereLight(0x9aa5b6,0x171416,.055));
+ const fill=new T.DirectionalLight(0xbec9df,.23);fill.position.set(12,5,-17);scene.add(fill,new T.HemisphereLight(0x9aa5b6,0x171416,.14));
  // Shadowed interior pools of light from above, with physical distance falloff.
  for(const side of [-1,1]){
   const spot=new T.SpotLight(0xe6e9f2,250,43,.61,.85,2);
