@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory() as tmp:
             assert response.headers['content-security-policy'] == DASHBOARD_CSP
             page.locator('html[data-ke-renderer="three-pbr-r180"]').wait_for(state="attached", timeout=120000)
             assert page.locator("html").get_attribute("data-ke-forecast-tone") == "DOWN"
-            assert page.locator('html').get_attribute('data-ke-architecture') == 'pbr-hall-v27'
+            assert page.locator('html').get_attribute('data-ke-architecture') == 'pbr-hall-v28'
             assert page.locator('html').get_attribute('data-ke-pbr-fallback') is None
             page.locator("#buy").click()
             assert page.locator("#buy").get_attribute("data-clicked") == "1"
