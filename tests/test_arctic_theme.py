@@ -53,10 +53,24 @@ def test_real_time_scene_is_decorative_and_local():
     themed = apply_arctic_theme(page)
     assert '<canvas id="ke-ice-canvas"' in themed
     assert 'getContext("webgl"' in themed
-    assert 'gl.drawArrays' in themed
+    assert 'gl.drawElements' in themed
     assert 'webglcontextlost' in themed
     assert 'document.hidden' in themed
     assert 'prefers-reduced-motion: reduce' in themed
     assert '<button id="buy">Buy</button>' in themed
     assert 'fetch(' not in themed
     assert '<svg' not in themed
+
+
+def test_immersive_scene_has_mesh_geometry_and_safe_orbit():
+    page = '<html><head></head><body data-page="trade"><div class="layout"><button id="buy">Buy</button></div></body></html>'
+    themed = apply_arctic_theme(page)
+    assert 'function terrainMesh' in themed
+    assert 'function sculptureMesh' in themed
+    assert 'pointerdown' in themed and 'pointerup' in themed
+    assert 'isSceneTarget' in themed
+    assert 'grid-template-columns:minmax(380px' in themed
+    assert 'gl.drawElements' in themed
+    assert '<button id="buy">Buy</button>' in themed
+    assert 'document.hidden' in themed
+    assert 'fetch(' not in themed
