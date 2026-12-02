@@ -150,3 +150,15 @@ def test_viscous_chrome_uses_bounded_fixed_step_motion():
     assert 'wakeStart' not in themed
     assert 'pointerdown' not in themed
     assert 'grid-template-columns:' not in themed
+
+
+def test_optical_chrome_refined_edges_and_supersampling():
+    themed = apply_arctic_theme('<html><head></head><body></body></html>')
+    assert 'rows=464,sides=136' in themed
+    assert (464 + 1) * (136 + 1) <= 65536
+    assert 'float channelPhase(vec2 st)' in themed
+    assert 'pixelRatio=(devicePixelRatio||1)*(ultra?1.5:1)' in themed
+    assert 'quality>.80' in themed
+    assert 'stepFluid(1/120,smX,drive)' in themed
+    assert 'grid-template-columns:' not in themed
+    assert 'pointerdown' not in themed
