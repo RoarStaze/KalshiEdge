@@ -125,3 +125,16 @@ def test_liquid_motion_defaults_to_live_and_has_heartbeat():
     assert 'debug3d' in themed
     assert 'pointerdown' not in themed
     assert 'grid-template-columns:' not in themed
+
+
+def test_liquid_chrome_hd_ripples_preserve_layout():
+    themed = apply_arctic_theme('<html><head></head><body></body></html>')
+    assert 'uniform vec4 wake' in themed
+    assert 'gl.uniform4f(uni.wake' in themed
+    assert 'wakeGlow' in themed
+    assert '3840/w,2160/h' in themed
+    assert 'data-ke-resolution' in themed
+    assert 'quality")==="ultra"' in themed
+    assert 'const hero=ribbonMesh()' in themed
+    assert 'grid-template-columns:' not in themed
+    assert 'pointerdown' not in themed

@@ -104,7 +104,7 @@ let debugPanel=null;
 if(debug){debugPanel=document.createElement("div");debugPanel.id="ke-ice-debug";debugPanel.style.cssText="position:fixed;bottom:12px;left:12px;z-index:9999;pointer-events:none;padding:8px 12px;background:#060a12e8;border:1px solid #647a98;color:#e1efff;font:12px monospace;white-space:pre";document.body.appendChild(debugPanel);}
 function recordMotion(time,frames){
  status.setAttribute("data-ke-frame",String(frames));status.setAttribute("data-ke-time",time.toFixed(3));status.setAttribute("data-ke-motion",reduced.matches?"reduced":"live");status.setAttribute("data-ke-heartbeat",String(Math.round(performance.now())));
- if(debugPanel)debugPanel.textContent=[status.getAttribute("data-ke-renderer"),status.getAttribute("data-ke-motion"),"frame "+frames,"time "+time.toFixed(2)+"s","OS reduced motion: "+systemReduced.matches].join(" | ");
+ if(debugPanel)debugPanel.textContent=[status.getAttribute("data-ke-renderer"),status.getAttribute("data-ke-motion"),"frame "+frames,"time "+time.toFixed(2)+"s","OS reduced motion: "+systemReduced.matches,status.getAttribute("data-ke-resolution")||""].join(" | ");
 }
 // RAF is preferred, but a visible tab with a stalled RAF callback can still draw.
 function scheduleFrame(callback){
@@ -201,6 +201,7 @@ uniform mat4 vp;
 uniform float backdrop;
 uniform float time;
 uniform vec2 pointer;
+uniform vec4 wake;
 uniform float phase;
 varying vec3 world;
 varying vec3 norm;
@@ -213,23 +214,28 @@ vec3 liquidDeform(vec2 st){
  float x=(u-.5)*30.;
  float f=u*6.28318530718;
  float q=f-time*.85;
- float center=-.45-1.95*sin(f*1.06-.52)+.38*sin(f*2.1+1.5);
- center+=.48*sin(q*1.45+1.2)+.20*sin(f*3.-time*.91);
+ float center=-.38-1.80*sin(f*1.06-.52)+.47*sin(f*2.1+1.5);
+ center+=.72*sin(q*1.45+1.2)+.25*sin(f*3.-time*1.14);
  float z=1.10*cos(f*1.07+.3)+.52*sin(q*1.7);
- float twist=.82*sin(f*1.27-.45-time*.29)+.32*cos(f*2.15+time*.32);
+ float twist=.97*sin(f*1.27-.45-time*.43)+.37*cos(f*2.15+time*.48);
  float ca=cos(a),sa=sin(a);
- float width=2.25+.32*sin(f*1.3+time*.45)+.27*cos(f*2.-time*.58);
+ float width=2.65+.42*sin(f*1.3+time*.65)+.32*cos(f*2.-time*.85);
  float y=width*ca;
  // Rounded parallel lobes are carved into one continuous skin, not strips.
  float fold=sin(ca*4.7+1.25*sin(f*1.3-time*.95)+.24*sin(f*3.1-time*1.1)+.8*ca*sin(f*1.8-time*.35));
  float detail=sin(ca*15.+1.8*sin(f*1.25-time*.38));
- float d=(.94+.26*fold+.035*detail)*sa;
+ float d=(.68+.37*fold+.085*detail)*sa;
  float c=cos(twist),s=sin(twist);
  vec2 p=vec2(y*c-d*s,y*s+d*c);
- float mouseD=x*.075-pointer.x*.68;
- float local=exp(-mouseD*mouseD*2.8);
- center+=pointer.y*.27*local;
- z+=pointer.x*.24*local+.19*local*sin(f*2.4-time*1.1);
+ float mouseD=x*.075-pointer.x*.85;
+ float local=exp(-mouseD*mouseD*5.);
+ float age=wake.w;
+ float distance=abs(x*.075-wake.x*.85);
+ float front=distance-age*.72;
+ float ripple=sin(front*24.)*exp(-front*front*19.-age*1.65)*wake.z;
+ center+=pointer.y*.92*local+.57*ripple;
+ z+=pointer.x*.70*local+.42*local*sin(f*2.4-time*1.1)+.72*ripple;
+ p.x+=.17*ca*ripple;
  // Wavefronts flow along the length; subtle asymmetric depth variation.
  p.y+=.15*sa*sin(f*2.5-time*1.15+ca*2.7);
  return vec3(x,center+p.x,z+p.y);
@@ -251,6 +257,7 @@ uniform float backdrop;
 uniform float phase;
 uniform float time;
 uniform vec2 pointer;
+uniform vec4 wake;
 uniform float alloy;
 varying vec3 world;
 varying vec3 norm;
@@ -264,12 +271,14 @@ float softbox(vec3 r,vec3 d,float w,float h){
  return exp(-v2.x*v2.x-v2.y*v2.y)*smoothstep(.02,.38,facing);
 }
 vec3 studio(vec3 r){
- vec3 col=vec3(.0015,.0025,.005);
- col+=vec3(1.35,1.50,1.70)*softbox(r,normalize(vec3(-.48,.76,.72)),1.05,.39);
- col+=vec3(.68,.79,.98)*softbox(r,normalize(vec3(.56,-.52,.78)),1.2,.23);
- col+=vec3(.31,.38,.50)*softbox(r,normalize(vec3(-.8,-.15,-.50)),.24,.75);
- col+=vec3(.006,.058,.28)*softbox(r,normalize(vec3(.9,.14,.56)),.35,.82);
- col+=vec3(.012,.04,.12)*max(r.y,0.);
+ vec3 col=vec3(.0007,.0012,.0027);
+ col+=vec3(1.45,1.56,1.72)*softbox(r,normalize(vec3(-.48,.76,.72)),1.05,.13);
+ col+=vec3(.28,.34,.46)*softbox(r,normalize(vec3(-.48,.76,.72)),1.15,.35);
+ col+=vec3(.69,.79,.94)*softbox(r,normalize(vec3(.56,-.52,.78)),1.2,.10);
+ col+=vec3(.13,.18,.27)*softbox(r,normalize(vec3(.56,-.52,.78)),1.2,.31);
+ col+=vec3(.36,.43,.56)*softbox(r,normalize(vec3(-.8,-.15,-.50)),.19,.75);
+ col+=vec3(.004,.040,.19)*softbox(r,normalize(vec3(.9,.14,.56)),.25,.82);
+ col+=vec3(.006,.016,.045)*max(r.y,0.);
  return col;
 }
 vec3 film(vec3 c){c=max(c,vec3(0.));return clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.);}
@@ -285,8 +294,11 @@ vec3 energyEmission(vec2 st,float fres){
  float pulse=pow(.5+.5*sin(advect),5.);
  float shimmer=.58+.42*sin(u*36.-time*4.+sin(a*3.));
  float d=(u-.5-pointer.x*.40)*3.6;
- float local=.86+.22*exp(-d*d);
- return local*(vec3(.001,.015,.10)*halo*(.14+.86*pulse)+vec3(.002,.16,.87)*core*(.10+.90*pulse)*(.70+.30*shimmer))*(.82+.18*fres);
+ float local=.80+.45*exp(-d*d);
+ float front=abs((u-.5)*2.25-wake.x*.85)-wake.w*.72;
+ float wakeGlow=wake.z*exp(-front*front*30.-wake.w*1.6);
+ float current=pow(.5+.5*sin(u*42.-time*6.2+cos(a)*3.+1.5*sin(u*15.-time*1.4)),3.);
+ return local*(vec3(.0007,.018,.12)*halo*(.20+.65*pulse+.35*current)+vec3(.001,.20,1.05)*core*(.06+.75*pulse+.24*current+.95*wakeGlow)*(.60+.40*shimmer))*(.72+.28*fres);
 }
 void main(){
  if(backdrop>.5){
@@ -302,13 +314,16 @@ void main(){
  vec3 env=studio(r);
  vec3 soft=studio(normalize(r+bitangent*.065))+studio(normalize(r-bitangent*.065));
  env=mix(env,soft*.5,.25);
- vec3 c=vec3(.003,.005,.009)+env*(.64+.36*fres);
- vec3 lamp=normalize(vec3(pointer.x*.66,pointer.y*.46,1.));
+ float crease=sin(cos(tex.y*6.2831853)*4.7+1.25*sin(tex.x*8.16814-time*.95)+.24*sin(tex.x*19.47787-time*1.1)+.8*cos(tex.y*6.2831853)*sin(tex.x*11.30973-time*.35));
+ float occlusion=.56+.44*smoothstep(-.9,.85,crease);
+ vec3 conductor=vec3(.72,.79,.88)+(vec3(1.)-vec3(.72,.79,.88))*fres;
+ vec3 c=vec3(.0008,.0013,.0025)+env*conductor*occlusion;
+ vec3 lamp=normalize(vec3(pointer.x*1.35,pointer.y*.95,1.));
  float highlight=pow(max(dot(r,lamp),0.),42.);
- c+=vec3(.015,.07,.32)*highlight*.62;
+ c+=vec3(.025,.16,.55)*highlight*.72;
  c+=energyEmission(tex,fres);
  c=pow(film(c),vec3(.4545));
- c+=(hash(gl_FragCoord.xy)-.5)*.0035;
+ c+=(hash(gl_FragCoord.xy)-.5)*.0015;
  gl_FragColor=vec4(clamp(c,0.,1.),1.);
 }
 `;
@@ -323,7 +338,7 @@ const program=gl.createProgram();gl.attachShader(program,vs);gl.attachShader(pro
 if(!gl.getProgramParameter(program,gl.LINK_STATUS)){console.error("KalshiEdge 3D link:",gl.getProgramInfoLog(program));gl.deleteProgram(program);startSoftware3D("WebGL program link failed");return;}
 gl.useProgram(program);
 const attr=Object.fromEntries(["position","normal","tangent","uv"].map(n=>[n,gl.getAttribLocation(program,n)]));
-const uni=Object.fromEntries(["vp","backdrop","time","pointer","phase","eye","alloy"].map(n=>[n,gl.getUniformLocation(program,n)]));
+const uni=Object.fromEntries(["vp","backdrop","time","pointer","phase","eye","alloy","wake"].map(n=>[n,gl.getUniformLocation(program,n)]));
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const mix=(a,b,t)=>a+(b-a)*t;
 const add=(a,b)=>a.map((x,i)=>x+b[i]);
@@ -366,26 +381,32 @@ function mesh(m,backdrop,phase,alloy){
  gl.uniform1f(uni.backdrop,backdrop);gl.uniform1f(uni.phase,phase);gl.uniform1f(uni.alloy,alloy);
  gl.drawElements(gl.TRIANGLES,m.count,gl.UNSIGNED_SHORT,0);
 }
+const ultra=new URLSearchParams(window.location.search).get("quality")==="ultra";
 let frame=0,last=-1e9,lost=false,px=0,py=0,smX=0,smY=0,quality=1,samples=0,total=0,frames=0;
+let wakeX=0,wakeY=0,wakeStrength=0,wakeStart=-1e9,lastPointer=-1e9;
 function resize(){
  const w=Math.max(1,innerWidth),h=Math.max(1,innerHeight);
- const scale=Math.min(devicePixelRatio||1,1920/w,1080/h)*quality;
+ const scale=Math.min(devicePixelRatio||1,3840/w,2160/h,Math.sqrt(8294400/(w*h)))*quality;
+ status.setAttribute("data-ke-quality",ultra?"ultra":"adaptive");
  canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
  gl.viewport(0,0,canvas.width,canvas.height);
 }
 function draw(now){
  frame=0;if(lost||document.hidden)return;
- if(now-last>=32||reduced.matches){
+ if(now-last>=15||reduced.matches){
   if(last>=0&&!reduced.matches){total+=Math.min(now-last,500);samples++;}
-  if(samples>=40){if(total/samples>53&&quality>.60){quality=Math.max(.60,quality*.82);resize();}samples=0;total=0;}
+  if(samples>=60){if(!ultra&&total/samples>42&&quality>.70){quality=Math.max(.70,quality*.88);resize();}samples=0;total=0;}
   last=now;
-  smX=reduced.matches?0:mix(smX,px,.075);smY=reduced.matches?0:mix(smY,py,.075);
+  smX=reduced.matches?0:mix(smX,px,.14);smY=reduced.matches?0:mix(smY,py,.14);
   const time=reduced.matches?0:now*.001;
-  const eye=[smX*.55,smY*.35,14.5];
+  const eye=[smX*1.0,smY*.68,14.5];
   const vp=multiply(perspective(.83,canvas.width/canvas.height,.1,100),look(eye,[0,0,0]));
   gl.clearColor(.025,.035,.055,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   gl.uniformMatrix4fv(uni.vp,false,vp);gl.uniform3fv(uni.eye,eye);
   gl.uniform2f(uni.pointer,smX,smY);gl.uniform1f(uni.time,time);
+  const age=Math.max(0,Math.min(8,(now-wakeStart)*.001));
+  gl.uniform4f(uni.wake,wakeX,wakeY,reduced.matches?0:wakeStrength,age);
+  status.setAttribute("data-ke-resolution",canvas.width+"x"+canvas.height);
   mesh(bg,1,0,0);
   mesh(hero,0,0,0);
   if(frames===0){
@@ -400,7 +421,13 @@ function draw(now){
 }
 function start(){if(!lost&&!document.hidden&&!frame){last=-1e9;frame=scheduleFrame(draw);}}
 function stop(){if(frame)cancelScheduledFrame(frame);frame=0;}
-window.addEventListener("pointermove",e=>{if(!reduced.matches){px=clamp(e.clientX/Math.max(1,innerWidth)*2-1,-1,1);py=clamp(1-e.clientY/Math.max(1,innerHeight)*2,-1,1);}},{passive:true});
+window.addEventListener("pointermove",e=>{
+ if(reduced.matches)return;
+ const x=clamp(e.clientX/Math.max(1,innerWidth)*2-1,-1,1),y=clamp(1-e.clientY/Math.max(1,innerHeight)*2,-1,1);
+ const now=performance.now(),delta=Math.hypot(x-px,y-py);
+ if(delta>.025&&now-lastPointer>95){wakeX=x;wakeY=y;wakeStrength=clamp(.22+delta*2.8,.22,1.);wakeStart=now;lastPointer=now;}
+ px=x;py=y;
+},{passive:true});
 function centerPointer(){px=0;py=0;}
 document.documentElement.addEventListener("pointerleave",centerPointer,{passive:true});
 window.addEventListener("blur",centerPointer);
