@@ -1,0 +1,30 @@
+name: PBR renderer smoke
+on:
+  pull_request:
+    paths:
+      - 'src/kalshi_edge/bootstrap/pbr_assets/**'
+      - 'src/kalshi_edge/bootstrap/pbr_theme.py'
+      - 'src/kalshi_edge/bootstrap/arctic_theme.py'
+      - 'tests/browser/pbr_smoke.py'
+      - 'tests/test_pbr_theme.py'
+      - '.github/workflows/pbr-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  scene:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pytest playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m pytest -q tests/test_pbr_theme.py tests/test_arctic_theme.py
+      - run: python tests/browser/pbr_smoke.py
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: pbr-smoke-render
+          path: pbr-smoke.png
