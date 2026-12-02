@@ -215,28 +215,33 @@ float viscousHeight(float x){
  float a=fluid[i>0?i-1:0],b=fluid[i],c=fluid[i+1],d=fluid[i<30?i+2:31];
  return .5*((2.*b)+(-a+c)*t+(2.*a-5.*b+4.*c-d)*t*t+(-a+3.*b-3.*c+d)*t*t*t);
 }
+// Cross-section is a curled sheet mid-surface, not a radial corrugation.
+vec2 sheetProfile(float k,float f,float adv){
+ float c1=-.42+.26*sin(f*1.2+.45),c2=.34+.21*sin(f*.97-1.1);
+ float q1=(k-c1)/(.29+.07*cos(f*.88)),q2=(k-c2)/(.34+.09*sin(f*.72));
+ float A=exp(-q1*q1),B=exp(-q2*q2);
+ float width=2.65+.27*sin(f*.73+.6);
+ float y=width*k+.28*sin(k*2.2+f*1.15)+.25*k*sin(f*1.75+.8);
+ float z=(1.1+.52*sin(f*1.3+.9))*A-(1.22+.46*cos(f*.82-.4))*B+.56*k*sin(f*1.1+.1);
+ z+=.34*sin(k*3.7-adv*1.65)*(.7+.3*cos(k*3.));
+ return vec2(y,z);
+}
 vec3 liquidDeform(vec2 st){
  float a=st.y*6.28318530718,x=(st.x-.5)*30.;
- float f=x*.25,adv=f-time*.34;
- float ca=cos(a),sa=sin(a);
- float center=1.8*sin(f-.24)+.42*sin(f*1.6+.9)+.045*x;
- center+=.25*sin(adv*1.55)+.08*sin(f*2.3-time*.55);
- float z=.85*cos(f+.35)+.23*sin(adv*1.3);
- float twist=1.02*sin(f*.83-.22)+.39*cos(f*1.52+.3)+.12*sin(adv);
- float width=2.46+.40*cos(f*1.12+.7)+.17*sin(adv*1.2);
- // Two broad, drifting folds on a continuous sheet; no repeated corrugation.
- float q1=(ca-.38-.18*sin(f*.91-time*.21))/.47;
- float q2=(ca+.46-.22*cos(f*.77+time*.19))/.50;
- float foldA=exp(-q1*q1),foldB=exp(-q2*q2);
- float bend=(1.18+.48*sin(f*.93+.8))*foldA-(.91+.34*cos(f*.79-.2))*foldB;
- float depth=bend+(.39+.23*(1.-ca*ca))*sa+.18*ca*sin(f*1.4+.4);
- float y=width*ca+.24*sin(a*2.+f*1.1);
+ float f=x*.25,adv=f-time*.34,k=cos(a);
+ float center=1.60*sin(f-.42)+.46*sin(f*1.7+.9)+.055*x;
+ center+=.22*sin(adv*1.55)+.075*sin(f*2.3-time*.55);
+ float z=.72*cos(f+.35)+.22*sin(adv*1.3);
+ float twist=.69*sin(f*.88-.22)+.33*cos(f*1.42+.3)+.11*sin(adv);
+ vec2 p=sheetProfile(k,f,adv);
+ p.y+=sin(a)*(.29+.09*(1.-k*k));
  float c=cos(twist),ss=sin(twist);
- vec2 p=vec2(y*c-depth*ss,y*ss+depth*c);
+ p=vec2(p.x*c-p.y*ss,p.x*ss+p.y*c);
  float fluidY=viscousHeight(x);
  center+=fluidY*.10;
  z+=fluidY*.05;
- return vec3(x+.72*ca*sin(f*.72+.4),center+p.x,z+p.y);
+ // Oblique folds change longitudinal position as well as depth.
+ return vec3(x+.90*k*sin(f*.92+.5)+.28*sin(k*3.+f*.82),center+p.x,z+p.y);
 }
 void main(){
  tex=uv;
@@ -276,23 +281,24 @@ vec3 studioLobe(vec3 r,vec3 direction,vec2 extent,vec3 radiance,float roughness)
  return radiance*profile;
 }
 vec3 studio(vec3 p,vec3 r,float roughness){
- vec3 c=vec3(.0010,.0013,.0019);
- // Broad white key/fill plus softer reflected surroundings.
- vec3 key=normalize(vec3(-.48-.11*sin(p.x*.14),.69,.65));
- vec3 fill=normalize(vec3(.42,-.53,.77));
- c+=studioLobe(r,key,vec2(.62,.19),vec3(1.40,1.49,1.59),roughness);
- c+=studioLobe(r,key,vec2(.83,.40),vec3(.065,.079,.105),roughness);
- c+=studioLobe(r,fill,vec2(.47,.23),vec3(.55,.62,.72),roughness);
- c+=studioLobe(r,normalize(vec3(-.84,-.13,-.48)),vec2(.35,.66),vec3(.44,.49,.57),roughness);
- c+=studioLobe(r,normalize(vec3(.45,.62,-.61)),vec2(.49,.30),vec3(.63,.72,.86),roughness);
- // Broad blue reflected light, distinct from the white light positions.
- vec3 D=vec3(-.64+.11*sin(time*.32),-.30,.70);
- vec3 E=vec3(.83,.21+.09*cos(time*.29),.52);
+ vec3 c=vec3(.00025,.00035,.00055);
+ // Separate, localized virtual photographic sources with smooth falloff.
+ vec3 key=normalize(vec3(-.45-p.x*.025,.80,.58));
+ vec3 fill=normalize(vec3(.42-p.x*.022,-.52,.78));
+ c+=studioLobe(r,key,vec2(.36,.20),vec3(1.65,1.76,1.90),roughness);
+ c+=studioLobe(r,key,vec2(.53,.36),vec3(.083,.10,.13),roughness);
+ c+=studioLobe(r,fill,vec2(.31,.23),vec3(.90,1.00,1.12),roughness);
+ c+=studioLobe(r,vec3(-.86,-.13,-.48),vec2(.24,.52),vec3(.49,.54,.65),roughness);
+ c+=studioLobe(r,vec3(.49,.63,-.61),vec2(.34,.23),vec3(.95,1.02,1.13),roughness);
+ c+=studioLobe(r,vec3(.12,.96,.22),vec2(.32,.13),vec3(.80,.88,.98),roughness);
+ vec3 D=vec3(-.65+.10*sin(time*.32),-.34,.70);
+ vec3 E=vec3(.83,.21+.08*cos(time*.29),.52);
  D.xy+=pointer*vec2(.085,.055);E.xy+=pointer*vec2(.065,.045);
- c+=studioLobe(r,D,vec2(.43,.32),vec3(.004,.10,.29)*(1.+.12*sin(time*.72)),roughness);
- c+=studioLobe(r,E,vec2(.32,.48),vec3(.003,.10,.31)*(1.+.13*cos(time*.63)),roughness);
- c+=studioLobe(r,vec3(.0,-.84,-.54),vec2(.56,.42),vec3(.003,.048,.15),roughness);
- c+=vec3(.006,.008,.011)*pow(max(r.y,0.),1.4);
+ c+=studioLobe(r,D,vec2(.28,.29),vec3(.003,.125,.34)*(1.+.12*sin(time*.72)),roughness);
+ c+=studioLobe(r,E,vec2(.26,.34),vec3(.003,.13,.37)*(1.+.13*cos(time*.63)),roughness);
+ c+=studioLobe(r,vec3(.12,-.84,-.54),vec2(.44,.30),vec3(.001,.055,.16),roughness);
+ c+=studioLobe(r,vec3(-.32,.20,-.92),vec2(.34,.32),vec3(.001,.038,.12),roughness);
+ c+=vec3(.003,.004,.006)*max(r.y,0.);
  return c;
 }
 vec3 film(vec3 c){c=max(c,vec3(0.));return clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.);}
@@ -306,9 +312,9 @@ void main(){
  if(dot(n,v)<0.)n=-n;
  vec3 r=reflect(-v,n);
  float fres=pow(1.-max(dot(n,v),0.),5.);
- float roughness=.023+.012*(.5+.5*sin(world.x*.21+world.z*.38));
+ float roughness=.012+.009*(.5+.5*sin(world.x*.21+world.z*.38));
  // Neutral black chrome. All colored radiance comes from the studio rig.
- vec3 conductor=mix(vec3(.72,.75,.79),vec3(.97),fres);
+ vec3 conductor=mix(vec3(.82,.84,.87),vec3(.97),fres);
  vec3 c=studio(world,r,roughness)*conductor;
  c=pow(film(c),vec3(.4545));
  c+=(hash(gl_FragCoord.xy)-.5)*.0012;
