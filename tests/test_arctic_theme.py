@@ -262,7 +262,7 @@ def test_architectural_hall_has_textured_concrete_and_polished_floor():
 
 def test_brutalist_gallery_reference_background():
     themed = apply_arctic_theme('<html><head></head><body data-page="trade"><div id="direction">DOWN</div></body></html>')
-    for token in ('vec3 fixtureRadiance', 'float reflectedFixture', 'const pierDepths=[4,-10,-24,-38,-52]', 'wing(10.8,3.9,-56,13.6,5.8,19)', 'data-ke-architecture","gallery-v17"', 'float floorFresnel', 'function advancePalette'):
+    for token in ('vec3 fixtureRadiance', 'float reflectedFixture', 'const pierDepths=[6.6,4,-2.5,-14,-28,-44]', 'wing(10.8,3.9,-56,13.6,5.8,19)', 'data-ke-architecture","gallery-v18"', 'float floorFresnel', 'function advancePalette'):
         assert token in themed
     assert 'pointerdown' not in themed
     assert 'grid-template-columns:' not in themed
@@ -281,11 +281,36 @@ def test_open_gallery_has_separate_floor_slabs_and_emissive_joints():
 def test_gallery_camera_is_low_and_restores_hero_projection():
     themed = apply_arctic_theme('<html><head></head><body></body></html>')
     assert 'function architectureCamera(mx,my,aspect)' in themed
-    assert 'const eye=[.15+mx*.30,-2.55+my*.12,16.8]' in themed
-    assert 'const target=[0,1.45,0]' in themed
+    assert 'const eye=[mx*.24,-1.50+my*.08,16.8]' in themed
+    assert 'const target=[eye[0],eye[1],0]' in themed
     room_view = themed.index('gl.uniformMatrix4fv(uni.vp,false,roomCamera.vp)')
     floor = themed.index('mesh(room.floor,2,0,1)', room_view)
     restored = themed.index('gl.uniformMatrix4fv(uni.vp,false,vp)', floor)
     hero = themed.index('gl.clear(gl.DEPTH_BUFFER_BIT);mesh(hero,0,0,0)', restored)
     assert room_view < floor < restored < hero
     assert 'const eye=[.15+smX*.42,1.65+smY*.25,16.8]' in themed
+
+
+def test_architectural_projection_keeps_verticals_and_floor_framing():
+    import shutil
+    import subprocess
+    import pytest
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node is required to exercise the actual WebGL camera matrix")
+    themed = apply_arctic_theme('<html><head></head><body></body></html>')
+    matrices = themed[themed.index('function multiply('):themed.index('gl.enable(gl.DEPTH_TEST)', themed.index('function multiply('))]
+    camera = themed[themed.index('function architectureCamera('):themed.index('function draw(now)', themed.index('function architectureCamera('))]
+    helpers = """
+const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),sub=(a,b)=>a.map((x,i)=>x-b[i]),unit=a=>a.map(x=>x/Math.hypot(...a)),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+"""
+    check = """
+const {eye,vp}=architectureCamera(0,0,2048/754);
+function project(p){let a=[...p,1],q=[0,0,0,0];for(let r=0;r<4;r++)for(let i=0;i<4;i++)q[r]+=vp[i*4+r]*a[i];return [(q[0]/q[3]+1)/2,(1-q[1]/q[3])/2];}
+const top=project([-11.3,3.9,4]),bottom=project([-11.3,-3.2,4]);
+const horizon=project([eye[0],eye[1],-1000])[1];
+if(Math.abs(top[0]-bottom[0])>.005)throw Error('leaning pillar');
+if(horizon<.60||horizon>.70||bottom[1]<.76||bottom[1]>.84)throw Error('floor framing');
+"""
+    subprocess.run([node, "-e", helpers+matrices+camera+check], check=True, timeout=10)
