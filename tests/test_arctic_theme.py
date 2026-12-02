@@ -26,7 +26,7 @@ def test_theme_preserves_controls_and_script():
     assert '<script>fetch("/api/live")</script>' in themed
     assert 'data-page="trade"' in themed
     assert 'pointer-events:none' in themed
-    assert 'prefers-reduced-motion:reduce' in themed
+    assert 'prefers-reduced-motion: reduce' in themed
 
 
 def test_theme_removes_legacy_animation_and_is_idempotent():
