@@ -82,7 +82,7 @@ def wrap_scene(legacy: str) -> str:
 
 _STATUS = r"""
 (function(){
- const root=document.documentElement,el=document.getElementById("ke-renderer-status");
+ const root=document.documentElement,el=document.getElementById("ke-ice-renderer-status");
  if(!el)return;
  function update(){
   const mode=root.getAttribute("data-ke-renderer")||"initializing";
