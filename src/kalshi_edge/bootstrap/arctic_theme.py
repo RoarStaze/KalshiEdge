@@ -223,18 +223,20 @@ vec3 liquidDeform(vec2 st){
  float f=x*.28;
  float adv=f-time*.43;
  float ca=cos(a),sa=sin(a);
- float center=1.85*sin(f-.24)+.33*sin(f*1.7+1.5)+.065*x;
- center+=.24*sin(adv*1.8)+.12*sin(f*3.-time*.64);
- float z=.75*cos(f+.35)+.23*sin(adv*1.5);
- float twist=.83*sin(f*.85-.35)+.25*cos(f*1.53+.28)+.12*sin(adv*1.3);
- float width=2.42+.35*cos(f*1.15+.7)+.19*sin(adv*1.2);
- float y=width*ca+.12*sin(a*2.+f*1.2);
- // Broad asymmetric lobes, with smooth crests and shallow channels.
- float foldPhase=ca*5.7+ .65*sin(f*.8-time*.32)+.36*ca*sin(adv*1.6);
- float lobe=.5+.5*cos(foldPhase);
- float narrow=.5+.5*cos(foldPhase*2.+.35);
- float depth=(.47+.40*lobe+.070*narrow)*sa;
- depth+=.17*ca*sin(f*1.7+.4)+.13*sin(a*3.+f*.9-time*.25);
+ float center=1.66*sin(f-.18)+.28*sin(f*1.8+1.5)+.048*x;
+ center+=.21*sin(adv*1.8)+.09*sin(f*3.-time*.64);
+ float z=.70*cos(f+.35)+.20*sin(adv*1.5);
+ float twist=.78*sin(f*.85-.35)+.38*cos(f*1.53+.28)+.11*sin(adv*1.3);
+ float width=2.48+.34*cos(f*1.15+.7)+.15*sin(adv*1.2);
+ // Continuously rounded, corrugated cross section: three irregular broad
+ // ridges separated by valleys. Their spacing drifts along the ribbon.
+ float phase=ca*7.6+.80*sin(f*.95-time*.30)+1.25*ca*sin(f*.62+.6)+.45*ca*ca*sin(adv*.9);
+ float ridge=.5+.5*cos(phase);
+ float ridge2=.5+.5*cos(phase*2.+.54);
+ float depth=(.31+.68*pow(ridge,1.25)+.08*ridge2)*sa;
+ depth+=.25*ca*sin(f*1.7+.4)+.19*sin(a*3.+f*.9-time*.25);
+ float y=width*ca+.17*sin(a*2.+f*1.2)+.09*sin(phase)*sa;
+ // Fold the whole cross section in 3D, rather than draw stripes on it.
  float c=cos(twist),ss=sin(twist);
  vec2 p=vec2(y*c-depth*ss,y*ss+depth*c);
  float fluidY=viscousHeight(x);
@@ -242,7 +244,7 @@ vec3 liquidDeform(vec2 st){
  center+=fluidY*.7+pointer.y*.12*local;
  z+=fluidY*.38+pointer.x*.09*local;
  p.y+=.085*sa*sin(f*2.2-time*.54+ca*2.3);
- return vec3(x,center+p.x,z+p.y);
+ return vec3(x+.42*ca*sin(f*.72+.4),center+p.x,z+p.y);
 }
 void main(){
  tex=uv;
@@ -270,39 +272,43 @@ varying vec2 tex;
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float softbox(vec3 r,vec3 d,float w,float h){
  vec3 right=normalize(cross(vec3(0.,1.,0.),d));vec3 up=cross(d,right);
- float facing=max(dot(r,d),0.);vec2 v=vec2(dot(r,right)/w,dot(r,up)/h)/max(facing,.035);
- v=clamp(v,vec2(-20.),vec2(20.));vec2 v2=v*v;
- return exp(-v2.x*v2.x-v2.y*v2.y)*smoothstep(.02,.38,facing);
+ float facing=max(dot(r,d),0.);
+ vec2 q=vec2(dot(r,right)/w,dot(r,up)/h)/max(facing,.035);
+ q=clamp(q,vec2(-20.),vec2(20.));
+ return exp(-dot(q,q))*smoothstep(.02,.38,facing);
 }
 vec3 studio(vec3 r){
- // Layered photographic-style strip lights: bright cores, soft penumbras,
- // and unlit gaps. Intensities are in linear light until tone mapping.
- vec3 col=vec3(.00035,.00050,.00085);
- vec3 key=normalize(vec3(-.45,.72,.79));
- col+=vec3(.84,.93,1.02)*softbox(r,key,.95,.072);
- col+=vec3(.12,.18,.26)*softbox(r,key,1.1,.22);
- vec3 fill=normalize(vec3(.52,-.48,.83));
- col+=vec3(.37,.45,.55)*softbox(r,fill,1.0,.095);
- col+=vec3(.042,.063,.098)*softbox(r,fill,1.3,.33);
- col+=vec3(.21,.28,.37)*softbox(r,normalize(vec3(-.83,-.12,-.47)),.18,.60);
- col+=vec3(.002,.036,.11)*softbox(r,normalize(vec3(.85,.18,.48)),.24,.85);
- col+=vec3(.002,.011,.025)*max(r.y,0.);
+ vec3 col=vec3(.00030,.00040,.00060);
+ vec3 key=normalize(vec3(-.44,.77,.68));
+ // White strip light, soft reflection envelope, and a separate neutral fill.
+ col+=vec3(1.04,1.12,1.24)*softbox(r,key,1.05,.145);
+ col+=vec3(.20,.23,.29)*softbox(r,key,.88,.34);
+ col+=vec3(.56,.59,.64)*softbox(r,normalize(vec3(.50,-.48,.83)),.98,.17);
+ col+=vec3(.055,.069,.087)*softbox(r,normalize(vec3(.50,-.48,.83)),1.30,.37);
+ col+=vec3(.38,.42,.48)*softbox(r,normalize(vec3(-.82,-.15,-.49)),.18,.56);
+ col+=vec3(.22,.25,.31)*softbox(r,normalize(vec3(.56,.45,-.60)),.34,.11);
+ col+=vec3(.002,.041,.125)*softbox(r,normalize(vec3(.82,.18,.48)),.32,.65);
+ col+=vec3(.002,.008,.015)*max(r.y,0.);
  return col;
 }
 vec3 film(vec3 c){c=max(c,vec3(0.));return clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.);}
+float channelPhase(vec2 st){
+ float x=(st.x-.5)*30.,a=st.y*6.28318530718;
+ float f=x*.28,adv=f-time*.43,ca=cos(a);
+ return ca*7.6+.80*sin(f*.95-time*.30)+1.25*ca*sin(f*.62+.6)+.45*ca*ca*sin(adv*.9);
+}
 vec3 energyEmission(vec2 st,float fres){
  float x=(st.x-.5)*30.,a=st.y*6.28318530718,ca=cos(a);
- float f=x*.28,adv=f-time*.43;
- float phase=ca*5.7+.65*sin(f*.8-time*.32)+.36*ca*sin(adv*1.6);
+ float f=x*.28,phase=channelPhase(st);
  float valley=.5-.5*cos(phase);
  float channel=pow(valley,5.0);
  float wave=.5+.5*sin(f*3.1-time*1.8+ca*2.1+.45*sin(f*2.-time*.65));
  float fine=.5+.5*sin(f*5.8-time*3.1+ca*3.5);
- float current=.18+.52*wave*wave+.30*fine*fine;
+ float current=.12+.61*wave*wave+.27*fine*fine;
  float local=exp(-((x*.09-pointer.x*.85)*(x*.09-pointer.x*.85))*4.);
  float wakeGlow=clamp(wake.z,0.,.35)*local;
- // Blue is an emissive channel in the valleys, not a uniform material tint.
- return vec3(.0004,.017,.065)*pow(valley,1.6)*current+vec3(.0006,.065,.24)*channel*(current+wakeGlow*.20)*(.85+.15*fres);
+ // Dark troughs retain black chrome; only traveling current illuminates them.
+ return vec3(.0003,.014,.042)*pow(valley,2.6)*current+vec3(.0004,.068,.20)*channel*(current+wakeGlow*.20)*(.85+.15*fres);
 }
 void main(){
  if(backdrop>.5){
@@ -315,17 +321,17 @@ void main(){
  vec3 bitangent=normalize(cross(n,t));
  vec3 r=reflect(-v,n);
  float fres=pow(1.-max(dot(n,v),0.),5.);
- vec3 env=studio(r)*.62;
- env+=studio(normalize(r+bitangent*.038))*.19;
- env+=studio(normalize(r-bitangent*.038))*.19;
- float x=(tex.x-.5)*30.,f=x*.28,ca=cos(tex.y*6.2831853),adv=f-time*.43;
- float crease=.5+.5*cos(ca*5.7+.65*sin(f*.8-time*.32)+.36*ca*sin(adv*1.6));
- float occlusion=.62+.38*smoothstep(0.,.9,crease);
- vec3 conductor=mix(vec3(.76,.81,.87),vec3(1.),fres);
- vec3 c=vec3(.00035,.0005,.00085)+env*conductor*occlusion;
+ // Small directional blur, not broad painted-on white bands.
+ vec3 env=studio(r)*.70;
+ env+=studio(normalize(r+bitangent*.026))*.15;
+ env+=studio(normalize(r-bitangent*.026))*.15;
+ float crease=.5+.5*cos(channelPhase(tex));
+ float occlusion=.45+.55*smoothstep(.08,.88,crease);
+ vec3 conductor=mix(vec3(.83,.86,.91),vec3(1.),fres);
+ vec3 c=vec3(.00025,.00033,.00050)+env*conductor*occlusion;
  vec3 lamp=normalize(vec3(pointer.x*.65,pointer.y*.43,1.));
  float highlight=pow(max(dot(r,lamp),0.),48.);
- c+=vec3(.006,.044,.14)*highlight*.38;
+ c+=vec3(.006,.044,.14)*highlight*.30;
  c+=energyEmission(tex,fres);
  c=pow(film(c),vec3(.4545));
  c+=(hash(gl_FragCoord.xy)-.5)*.0015;
@@ -360,7 +366,7 @@ function upload(vertices,indices){
 }
 /* One indexed, closed cross-section surface, generated entirely by the GPU. */
 function ribbonMesh(){
- const v=[],ind=[],rows=384,sides=128;
+ const v=[],ind=[],rows=464,sides=136;
  for(let i=0;i<=rows;i++){
   const u=-.52+i/rows*2.04;
   for(let j=0;j<=sides;j++)v.push(0,0,0,0,0,1,1,0,0,u,j/sides);
@@ -417,7 +423,8 @@ function advanceFluid(now){
 }
 function resize(){
  const w=Math.max(1,innerWidth),h=Math.max(1,innerHeight);
- const scale=Math.min(devicePixelRatio||1,3840/w,2160/h,Math.sqrt(8294400/(w*h)))*quality;
+ const pixelRatio=(devicePixelRatio||1)*(ultra?1.5:1);
+ const scale=Math.min(pixelRatio,3840/w,2160/h,Math.sqrt(8294400/(w*h)))*quality;
  status.setAttribute("data-ke-quality",ultra?"ultra":"adaptive");
  canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
  gl.viewport(0,0,canvas.width,canvas.height);
@@ -426,7 +433,7 @@ function draw(now){
  frame=0;if(lost||document.hidden)return;
  if(now-last>=15||reduced.matches){
   if(last>=0&&!reduced.matches){total+=Math.min(now-last,500);samples++;}
-  if(samples>=60){if(!ultra&&total/samples>42&&quality>.70){quality=Math.max(.70,quality*.88);resize();}samples=0;total=0;}
+  if(samples>=60){if(!ultra&&total/samples>42&&quality>.80){quality=Math.max(.80,quality*.92);resize();}samples=0;total=0;}
   const smoothing=1-Math.exp(-Math.min(.10,Math.max(.001,(now-last)*.001))*4.6);
   last=now;
   smX=reduced.matches?0:mix(smX,px,smoothing);smY=reduced.matches?0:mix(smY,py,smoothing);
