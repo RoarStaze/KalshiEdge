@@ -262,7 +262,7 @@ def test_architectural_hall_has_textured_concrete_and_polished_floor():
 
 def test_brutalist_gallery_reference_background():
     themed = apply_arctic_theme('<html><head></head><body data-page="trade"><div id="direction">DOWN</div></body></html>')
-    for token in ('vec3 fixtureRadiance', 'float reflectedFixture', 'const pierDepths=[4.2,2,-.5,-14,-32,-56]', 'wing(15.0,5.3,-79.5,21.8,hallCeiling,22)', 'data-ke-architecture","gallery-v22"', 'float floorFresnel', 'function advancePalette'):
+    for token in ('vec3 fixtureRadiance', 'float reflectedFixture', 'const pierDepths=[4.2,2,-.5,-14,-32,-56]', 'wing(15.0,5.3,-79.5,21.8,hallCeiling,22)', 'data-ke-architecture","gallery-v25"', 'float floorFresnel', 'function advancePalette'):
         assert token in themed
     assert 'pointerdown' not in themed
     assert 'grid-template-columns:' not in themed
@@ -426,3 +426,40 @@ def test_right_edge_continuation_and_weathered_fallback():
     assert 'float stoneWear' in themed
     assert 'data-ke-pbr-fallback' in themed
     assert 'ke-renderer-status' in themed
+
+
+def test_right_contour_does_not_fold_back_in_camera_projection(tmp_path):
+    import shutil
+    import subprocess
+    from pathlib import Path
+    import pytest
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node unavailable")
+    from kalshi_edge.bootstrap import pbr_theme
+    source = (Path(pbr_theme.__file__).parent / "pbr_assets" / "scene.js").read_text(encoding="utf-8")
+    (tmp_path / "scene.mjs").write_text(source, encoding="utf-8")
+    script = tmp_path / "projection.mjs"
+    script.write_text("""
+import {loft} from "./scene.mjs";
+const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
+function project(v,mx,my){
+ const eye=[.15+mx*.42,1.65+my*.25,16.8],f=[-eye[0],-.65-eye[1],-16.8],d=Math.hypot(...f),z=f.map(x=>-x/d),u=[z[2],0,-z[0]],a=Math.hypot(...u),x=u.map(v=>v/a),q=v.map((v,i)=>v-eye[i]);
+ return dot(q,x)/(-dot(q,z))/Math.tan(.83/2)/(2048/755);
+}
+let checked=0,oldFolds=0,newFolds=0;
+for(const mx of [-1,0,1])for(const my of [-1,1])for(let t=0;t<=60;t+=3)for(let j=0;j<48;j++){
+ const a=j*Math.PI*2/48,k=Math.cos(a);let prev=null,oldPrev=null;
+ for(let x=4;x<27;x+=.20){
+  const p=loft(x,k,t);p[2]+=Math.sin(a)*(.20+.045*(1-k*k));
+  const old=project(p,mx,my);if(oldPrev!==null&&old>.58&&old<1.1&&old<oldPrev)oldFolds++;oldPrev=old;
+  const u=Math.min(1,Math.max(0,(x-8)/10)),w=u*u*(3-2*u);
+  p[0]+=(x-p[0])*w;p[2]+=((-1.8+.03*(x-18)+.32*k+.10*Math.sin(a))-p[2])*w;p[1]-=.22;
+  const q=project(p,mx,my);
+  if(prev!==null&&q>.58&&q<1.1){checked++;if(q<prev)newFolds++;}prev=q;
+ }
+}
+if(!oldFolds||newFolds||checked<100000)throw Error(JSON.stringify({oldFolds,newFolds,checked}));
+console.log(JSON.stringify({oldFolds,newFolds,checked}));
+""", encoding="utf-8")
+    subprocess.run([node, str(script)], check=True, timeout=60)
