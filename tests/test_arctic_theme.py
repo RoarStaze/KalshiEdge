@@ -213,3 +213,16 @@ def test_chrome_uses_mipmapped_studio_environment():
     assert 'vec3 sculptedLoft' in themed
     assert 'function scheduleFrame' in themed
     assert 'pointerdown' not in themed
+
+
+def test_chrome_atmosphere_has_depth_and_safe_postprocessing():
+    themed = apply_arctic_theme('<html><head></head><body></body></html>')
+    assert 'function createAtmospherePass()' in themed
+    assert 'gl.FRAMEBUFFER_COMPLETE' in themed
+    assert 'vec3 roomRadiance' in themed
+    assert 'float transmittance' in themed
+    assert 'data-ke-atmosphere' in themed
+    assert 'Contrast-adaptive subpixel smoothing' in themed
+    assert 'function scheduleFrame' in themed
+    assert 'pointerdown' not in themed
+    assert 'grid-template-columns:' not in themed
