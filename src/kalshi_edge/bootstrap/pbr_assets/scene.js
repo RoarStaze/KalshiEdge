@@ -116,8 +116,22 @@ export function startScene(T,Reflector,canvas,onFailure){
  const accentEmit=new T.MeshStandardMaterial({color:0xffffff,emissive:0xffffff,emissiveIntensity:4,roughness:.3});
  const jointWhite=new T.MeshBasicMaterial({color:0x85868a}),jointAccent=new T.MeshBasicMaterial({color:0xffffff});
  const chrome=new T.MeshPhysicalMaterial({...chromeMaps,color:0xd0d3da,metalness:.94,roughness:.34,bumpScale:.005,clearcoat:.16,clearcoatRoughness:.25,envMapIntensity:1.15,side:T.DoubleSide});
+ // Rounded machined edges catch real light instead of perfectly sharp cuboids.
+ function bevelBlock(w,h,d,r){
+  const g=new T.BoxGeometry(w,h,d,6,6,6),p=g.attributes.position,n=g.attributes.normal,half=[w/2,h/2,d/2];
+  for(let i=0;i<p.count;i++){
+   const a=[p.getX(i),p.getY(i),p.getZ(i)].map((v,k)=>{
+    const j=Math.round((v/half[k]+1)*3),sgn=j<3?-1:1,m=Math.abs(j-3);
+    return m===0?0:sgn*(half[k]-(m===3?0:m===2?r*.30:r));
+   });
+   const inner=a.map((v,k)=>clamp(v,-half[k]+r,half[k]-r)),delta=a.map((v,k)=>v-inner[k]),len=Math.hypot(...delta);
+   if(len>0){const normal=delta.map(v=>v/len);p.setXYZ(i,...inner.map((v,k)=>v+normal[k]*r));n.setXYZ(i,...normal);}
+  }
+  return g;
+ }
  function box(group,w,h,d,x,y,z,material,shadow=true){
-  const geometry=new T.BoxGeometry(w,h,d);
+  const radius=material===concrete&&Math.min(w,h,d)>.3?Math.min(.085,Math.min(w,h,d)*.12):0;
+  const geometry=radius?bevelBlock(w,h,d,radius):new T.BoxGeometry(w,h,d);
   // World-scale formwork rather than stretching one texture over a huge wall.
   if(material===concrete||material===recess){
    const uv=geometry.attributes.uv,normal=geometry.attributes.normal;
@@ -164,9 +178,18 @@ export function startScene(T,Reflector,canvas,onFailure){
  }
  const ribbon=makeRibbon(T,ultra?200:144,ultra?80:56),hero=new T.Mesh(ribbon.geometry,chrome);hero.castShadow=true;hero.receiveShadow=true;hero.scale.set(.85,.67,.65);hero.position.set(0,-.35,9.5);scene.add(hero);
  const floorGroup=new T.Group();scene.add(floorGroup);
- const mirror=new Reflector(new T.PlaneGeometry(54,90),{color:0x3f4147,textureWidth:1024,textureHeight:512,clipBias:.003,multisample:2});
+ // Use the actual reflected scene with a rough, energy-limited optical response.
+ const floorShader={...Reflector.ReflectorShader,uniforms:{...Reflector.ReflectorShader.uniforms,texel:{value:new T.Vector2(1/1024,1/512)}},fragmentShader:Reflector.ReflectorShader.fragmentShader
+  .replace("varying vec4 vUv;","varying vec4 vUv; uniform vec2 texel;")
+  .replace("vec4 base = texture2DProj( tDiffuse, vUv );",`vec2 uv=vUv.xy/vUv.w;
+   vec3 sum=texture2D(tDiffuse,uv).rgb*.36;
+   sum+=(texture2D(tDiffuse,uv+vec2(texel.x*2.2,0.)).rgb+texture2D(tDiffuse,uv-vec2(texel.x*2.2,0.)).rgb)*.16;
+   sum+=(texture2D(tDiffuse,uv+vec2(0.,texel.y*2.2)).rgb+texture2D(tDiffuse,uv-vec2(0.,texel.y*2.2)).rgb)*.16;
+   vec4 base=vec4(sum,1.);`)
+  .replace("blendOverlay( base.rgb, color )","base.rgb * vec3(.48,.50,.54)")};
+ const mirror=new Reflector(new T.PlaneGeometry(54,90),{color:0x3f4147,textureWidth:1024,textureHeight:512,clipBias:.003,multisample:2,shader:floorShader});
  mirror.rotation.x=-Math.PI/2;mirror.position.set(0,floorY-.035,-24);floorGroup.add(mirror);
- const tileGeo=new T.BoxGeometry(2.94,.10,2.94);
+ const tileGeo=bevelBlock(2.97,.10,2.97,.015);
  const tile=new T.InstancedMesh(tileGeo,stone,18*30);tile.receiveShadow=true;tile.renderOrder=2;const dummy=new T.Object3D();let tileIndex=0;
  for(let x=-27;x<27;x+=3)for(let z=-69;z<21;z+=3){dummy.position.set(x+1.5,floorY-.05,z+1.5);dummy.updateMatrix();tile.setMatrixAt(tileIndex,dummy.matrix);tile.setColorAt(tileIndex,new T.Color().setScalar(.75+.24*(.5+.5*Math.sin(x*1.27+z*.87))));tileIndex++;}
  floorGroup.add(tile);
@@ -228,6 +251,7 @@ export function startScene(T,Reflector,canvas,onFailure){
   const w=Math.max(1,innerWidth),h=Math.max(1,innerHeight),ratio=Math.min((devicePixelRatio||1)*(ultra?1.25:1),3840/w,2160/h);
   renderer.setPixelRatio(ratio);renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();camera.projectionMatrix.elements[9]=.30;camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
   mirror.getRenderTarget().setSize(Math.max(1,Math.min(1536,Math.round(w*ratio*.65))),Math.max(1,Math.min(864,Math.round(h*ratio*.65))));
+  mirror.material.uniforms.texel.value.set(1/mirror.getRenderTarget().width,1/mirror.getRenderTarget().height);
   status.setAttribute("data-ke-resolution",canvas.width+"x"+canvas.height);
  }
  function save(){try{sessionStorage.setItem(keyName,JSON.stringify({rgb,tone,phase:phase(performance.now()),savedAt:Date.now()}));}catch(_){}}
