@@ -21,22 +21,32 @@ export function shellPoint(x,a,t){
  return p.map((v,i)=>v+n[i]*offset);
 }
 export function makeRibbon(T,rows=144,sides=56){
- const stride=sides+1,count=(rows+1)*stride,positions=new Float32Array(count*3),uvs=new Float32Array(count*2),indices=[];
- for(let i=0;i<=rows;i++)for(let j=0;j<=sides;j++){
-  const n=i*stride+j;uvs[n*2]=i/rows;uvs[n*2+1]=j/sides;
-  if(i<rows&&j<sides)indices.push(n,n+1,n+stride,n+1,n+stride+1,n+stride);
+ // Keep every original ring, adding only hidden continuation at both ends.
+ const pad=Math.ceil(8*rows/36),total=rows+2*pad;
+ const stride=sides+1,count=(total+1)*stride,positions=new Float32Array(count*3),uvs=new Float32Array(count*2),indices=[];
+ for(let i=0;i<=total;i++)for(let j=0;j<=sides;j++){
+  const n=i*stride+j;uvs[n*2]=(i-pad)/rows;uvs[n*2+1]=j/sides;
+  if(i<total&&j<sides)indices.push(n,n+1,n+stride,n+1,n+stride+1,n+stride);
  }
  const geometry=new T.BufferGeometry(),position=new T.BufferAttribute(positions,3);position.setUsage(T.DynamicDrawUsage);
  geometry.setAttribute("position",position);geometry.setAttribute("uv",new T.BufferAttribute(uvs,2));geometry.setIndex(indices);
  function update(t){
-  for(let i=0;i<=rows;i++)for(let j=0;j<=sides;j++){
-   const p=shellPoint(-18+36*i/rows,(j===sides?0:j)*TAU/sides,t),n=(i*stride+j)*3;
+  for(let i=0;i<=total;i++)for(let j=0;j<=sides;j++){
+   const x=-18+36*(i-pad)/rows,angle=(j===sides?0:j)*TAU/sides;
+   const end=clamp(x,-18,18),delta=x-end,d=Math.abs(delta);
+   let p=shellPoint(x,angle,t);
+   if(d>0){
+    const anchor=shellPoint(end,angle,t),weight=smooth(d/1.5);
+    p=p.map((v,k)=>v*(1-weight)+(anchor[k]+(k===0?delta:0))*weight);
+    p[2]+=.40*d*smooth(d/2);
+   }
+   const n=(i*stride+j)*3;
    positions[n]=p[0]*1.55;positions[n+1]=p[1]-.16;positions[n+2]=p[2];
   }
   position.needsUpdate=true;geometry.computeVertexNormals();
   // Both copies of the UV seam occupy the same point and share a smooth normal.
   const normals=geometry.attributes.normal.array;
-  for(let i=0;i<=rows;i++){
+  for(let i=0;i<=total;i++){
    const a=i*stride*3,b=(i*stride+sides)*3;
    const x=normals[a]+normals[b],y=normals[a+1]+normals[b+1],z=normals[a+2]+normals[b+2],d=Math.max(1e-9,Math.hypot(x,y,z));
    normals[a]=normals[b]=x/d;normals[a+1]=normals[b+1]=y/d;normals[a+2]=normals[b+2]=z/d;
