@@ -158,7 +158,7 @@ export function startScene(T,Reflector,canvas,onFailure){
  const ribbon=makeRibbon(T,ultra?200:144,ultra?80:56),hero=new T.Mesh(ribbon.geometry,chrome);hero.castShadow=true;hero.receiveShadow=true;hero.scale.set(.85,.67,.65);hero.position.set(0,-.35,9.5);scene.add(hero);
  const floorGroup=new T.Group();scene.add(floorGroup);
  const mirror=new Reflector(new T.PlaneGeometry(54,90),{color:0x3f4147,textureWidth:1024,textureHeight:512,clipBias:.003,multisample:2});
- mirror.rotation.x=-Math.PI/2;mirror.position.set(0,floorY-.012,-24);floorGroup.add(mirror);
+ mirror.rotation.x=-Math.PI/2;mirror.position.set(0,floorY-.035,-24);floorGroup.add(mirror);
  const tileGeo=new T.BoxGeometry(2.94,.10,2.94);
  const tile=new T.InstancedMesh(tileGeo,stone,18*30);tile.receiveShadow=true;tile.renderOrder=2;const dummy=new T.Object3D();let tileIndex=0;
  for(let x=-27;x<27;x+=3)for(let z=-69;z<21;z+=3){dummy.position.set(x+1.5,floorY-.05,z+1.5);dummy.updateMatrix();tile.setMatrixAt(tileIndex,dummy.matrix);tile.setColorAt(tileIndex,new T.Color().setScalar(.75+.24*(.5+.5*Math.sin(x*1.27+z*.87))));tileIndex++;}
