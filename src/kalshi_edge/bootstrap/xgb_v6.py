@@ -148,7 +148,7 @@ def run_experiment(y,p,q,timestamps,*,bid=None,ask=None,incumbent_issued=None):
                 quote_proxy=quotes)
 
 
-def load_saved_pairs(root):
+def load_saved_pairs(root,*,include_features=False):
     """Use only post-dataset, pre-freeze, settled immutable saved checkpoints."""
     from .live import load_default_bundle
     from .final_history import _forecasts,_load_saved_settlement,_close_ns
@@ -191,9 +191,16 @@ def load_saved_pairs(root):
         except (OSError,ValueError,KeyError,TypeError):
             counts["invalid_or_missing_evidence"]+=1
             continue
+        extras=()
+        if include_features:
+            required=("btc_realized_vol_60s","btc_distance_bps","btc_taker_buy_imbalance_60s")
+            if any(k not in row.features or not np.isfinite(row.features[k]) for k in required):
+                counts["missing_residual_features"]+=1
+                continue
+            extras=tuple(float(row.features[k]) for k in required)
         records.append((row.label_yes,p,final.p_yes,final.scheduled_ts_ns,
                         final.kalshi_yes_bid,final.kalshi_yes_ask,final.forecast!="SKIP",
-                        final.fusion_hash or "NONE"))
+                        *extras,final.fusion_hash or "NONE"))
     # Refuse mixing different incumbent fusion policies in a single benchmark.
     identities=Counter(r[-1] for r in records)
     if len(identities)>1:
