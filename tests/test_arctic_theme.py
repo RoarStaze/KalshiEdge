@@ -262,8 +262,17 @@ def test_architectural_hall_has_textured_concrete_and_polished_floor():
 
 def test_brutalist_gallery_reference_background():
     themed = apply_arctic_theme('<html><head></head><body data-page="trade"><div id="direction">DOWN</div></body></html>')
-    for token in ('vec3 fixtureRadiance', 'float reflectedFixture', 'const pierDepths=[6,-4,-14,-24,-34,-44]', 'const face=side*10.8', 'data-ke-architecture","gallery-v15"', 'float floorFresnel', 'function advancePalette'):
+    for token in ('vec3 fixtureRadiance', 'float reflectedFixture', 'const pierDepths=[4,-10,-24,-38,-52]', 'wing(10.8,3.9,-56,13.6,5.8,19)', 'data-ke-architecture","gallery-v16"', 'float floorFresnel', 'function advancePalette'):
         assert token in themed
     assert 'pointerdown' not in themed
     assert 'grid-template-columns:' not in themed
     assert 'fetch(' not in themed
+
+
+def test_open_gallery_has_separate_floor_slabs_and_emissive_joints():
+    themed = apply_arctic_theme('<html><head></head><body data-page="trade"><div id="direction">DOWN</div></body></html>')
+    for token in ('function buildTiledFloor()', 'floor.quad(top,[0,1,0])', 'floor.quad([rim[i],rim[j],top[j],top[i]],ns[i])', 'mesh(room.joints,2,0,4)', 'mesh(room.jointLights,2,0,5)', 'mesh(room.jointWhite,2,0,6)', 'floorJointRadiance', 'const gap=.075,bevel=.025,drop=.018,step=3'):
+        assert token in themed
+    assert 'wing(7.65,hallFloor,4.8,15.5,3.55,5.78)' not in themed
+    assert 'pointerdown' not in themed
+    assert 'grid-template-columns:' not in themed
