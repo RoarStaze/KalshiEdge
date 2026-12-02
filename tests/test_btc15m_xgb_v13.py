@@ -60,3 +60,36 @@ def test_walk_forward_missing_continuous_targets():
     assert set(result["pooled"])=={"binary_xgb","reference_xgb","reference_proxy","learned_gap_xgb","tuned_reference"}
     assert result["matched_coverage"]["reference_xgb"]["0.40"]["selected"]==72
     assert all(f["gap_fit"]<f["fit"] for f in result["folds"])
+
+
+def test_gap_training_sparse_and_empty_prefixes():
+    from kalshi_edge.bootstrap.xgb_v13 import _fit_gap, _gap_predict
+    x=np.arange(600,dtype=float).reshape(300,2)
+    target=np.full(300,np.nan)
+    target[100:160]=3.5
+    target[200:]=999.
+    model,count=_fit_gap(x,target,np.arange(100),1)
+    assert count==0
+    assert np.array_equal(_gap_predict(model,x[200:],1),np.zeros(100))
+    model,count=_fit_gap(x,target,np.arange(200),1)
+    assert count==60
+    assert np.allclose(_gap_predict(model,x[200:],1),3.5)
+
+
+def test_sparse_earliest_prefix_does_not_abort_benchmark():
+    rng=np.random.default_rng(87)
+    n=600
+    z=rng.normal(size=n)
+    names=["btc_close","strike","btc_realized_vol_60s","kalshi_mid","kalshi_quote_available"]
+    x=np.column_stack((100*np.exp(z*.001),np.full(n,100.),np.full(n,.0001),
+                       np.clip(.5+.15*z,.01,.99),np.ones(n)))
+    y=(z+rng.normal(0,.6,n)>0).astype(int)
+    late=x[:,0]*np.exp(rng.normal(0,.001,n))
+    official=late*np.exp(z*.0001)
+    official[:180]=np.nan
+    result=benchmark(x,y,names,z,np.ones(n),official,late,rounds=8,threads=1)
+    assert result["evaluated_markets"]==180
+    assert result["pooled"]["learned_gap_xgb"]["n"]==180
+    assert result["folds"][0]["gap_windows"][0]["mode"]=="ZERO_INSUFFICIENT_PAIRS"
+    assert result["folds"][0]["gap_windows"][0]["pairs"]==0
+    assert all(w["fit"]>=w["pairs"] for f in result["folds"] for w in f["gap_windows"])
