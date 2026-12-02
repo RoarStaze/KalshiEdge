@@ -50,7 +50,7 @@ def test_synthetic_comparison_has_matched_predictions():
 
 
 
-@pytest.mark.parametrize("prior_end,expected", [(799, 640), (699, 560), (None, 640)])
+@pytest.mark.parametrize("prior_end,expected", [(799, 640), (749, 600), (None, 640)])
 def test_historical_loader_does_not_require_fresh_lockbox(tmp_path, prior_end, expected):
     import json
     import pyarrow as pa
