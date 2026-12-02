@@ -22,11 +22,11 @@ def test_theme_preserves_controls_and_script():
     page = '<html><head><style>body{color:white}</style></head><body data-page="trade"><main><button id="buy">Buy</button><input id="amount"><script>fetch("/api/live")</script></main></body></html>'
     themed = apply_arctic_theme(page)
     assert Controls(themed).ids == Controls(page).ids
-    assert Controls(themed).scripts == Controls(page).scripts
+    assert Controls(themed).scripts == Controls(page).scripts + 1
     assert '<script>fetch("/api/live")</script>' in themed
     assert 'data-page="trade"' in themed
     assert 'pointer-events:none' in themed
-    assert 'prefers-reduced-motion:reduce' in themed
+    assert 'prefers-reduced-motion: reduce' in themed
 
 
 def test_theme_removes_legacy_animation_and_is_idempotent():
@@ -46,3 +46,17 @@ def test_theme_applies_to_all_page_layouts():
         assert 'class="ke-arctic-world"' in themed
         assert '<body' + attrs + '>' in themed
         assert '<main class="shell"></main>' in themed
+
+
+def test_real_time_scene_is_decorative_and_local():
+    page = '<html><head></head><body><button id="buy">Buy</button></body></html>'
+    themed = apply_arctic_theme(page)
+    assert '<canvas id="ke-ice-canvas"' in themed
+    assert 'getContext("webgl"' in themed
+    assert 'gl.drawArrays' in themed
+    assert 'webglcontextlost' in themed
+    assert 'document.hidden' in themed
+    assert 'prefers-reduced-motion: reduce' in themed
+    assert '<button id="buy">Buy</button>' in themed
+    assert 'fetch(' not in themed
+    assert '<svg' not in themed
