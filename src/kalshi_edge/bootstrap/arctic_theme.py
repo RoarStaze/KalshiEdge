@@ -36,8 +36,8 @@ html body::before,html body::after{content:none!important;background:none!import
  background:#05080d}
 #ke-ice-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity .4s}
 #ke-ice-canvas.ke-ready{opacity:1}
-#ke-renderer-status{position:fixed;bottom:8px;left:10px;z-index:10000;pointer-events:none;color:#e0e5ed;background:#080b11d9;padding:5px 8px;border:1px solid #ffffff30;border-radius:3px;font:10px/1.4 monospace;max-width:85vw;overflow-wrap:anywhere}
-#ke-renderer-status[hidden]{display:none}
+#ke-ice-renderer-status{position:fixed;bottom:8px;left:10px;z-index:10000;pointer-events:none;color:#e0e5ed;background:#080b11d9;padding:5px 8px;border:1px solid #ffffff30;border-radius:3px;font:10px/1.4 monospace;max-width:85vw;overflow-wrap:anywhere}
+#ke-ice-renderer-status[hidden]{display:none}
 .ke-arctic-world::after{content:"";position:absolute;inset:0;pointer-events:none;
  background:radial-gradient(ellipse at center,transparent 40%,#070a111a 100%)}
 html body :is(.shell,main){position:relative;z-index:1}
@@ -107,7 +107,7 @@ ARCTIC_WORLD = r"""
 <div class="ke-arctic-world" aria-hidden="true">
  <canvas id="ke-ice-canvas" aria-hidden="true" tabindex="-1"></canvas>
 </div>
-<div id="ke-renderer-status" role="status" hidden></div>
+<div id="ke-ice-renderer-status" role="status" hidden></div>
 """
 
 ARCTIC_SCRIPT = r"""<script>
@@ -309,20 +309,12 @@ vec3 sculptedLoft(float x,float k,float phaseTime){
  float z=2.55*sin(x*.18-.7)+.32*sin(x*.44-t*.42)-.095*x;
  return vec3(x+.75*k*sin(x*.31+.7)+.26*k*k*sin(x*.5),center+y*cs-depth*sn,z+y*sn+depth*cs);
 }
-// Projected contour guard: progressively remove depth folds in the far right
-// continuation, preserving the centre and a rounded, nonzero cross-section.
-vec3 stabilizeRightContour(vec3 p,float x,float k,float a){
- float w=smoothstep(8.,18.,x);
- vec3 target=vec3(x,p.y,-1.8+.03*(x-18.)+.32*k+.10*sin(a));
- return mix(p,target,w);
-}
 vec3 liquidDeform(vec2 st){
  float a=st.y*6.28318530718,x=(st.x-.5)*30.,k=cos(a);
  vec3 p=sculptedLoft(x,k,time);
  p.z+=sin(a)*(.20+.045*(1.-k*k));
  float h=viscousHeight(x);
  p.y+=h*.10;p.z+=h*.05;
- p=stabilizeRightContour(p,x,k,a);
  p.y-=.22;
  return p;
 }
@@ -416,7 +408,7 @@ float weatheredConcrete(vec3 p){
  float pores=smoothstep(.66,.94,aggregate);
  float stains=smoothstep(.43,.76,runoff)*smoothstep(.25,.80,cloud);
  float erosion=concreteNoise(p*2.7);float streak=concreteNoise(vec3(p.x*7.5,p.y*.12,p.z*7.5));
- return clamp(.23+.56*cloud+.25*aggregate+.18*erosion-.36*pores-.38*stains-.17*streak,.13,1.05);
+ return clamp(.42+.24*cloud+.13*aggregate+.10*erosion-.12*pores-.04*stains-.04*streak,.30,.83);
 }
 float formTie(vec2 p){vec2 q=mod(p+vec2(1.15,.8),vec2(2.3,1.6))-vec2(1.15,.8);return 1.-smoothstep(.035,.075,length(q));}
 vec3 architecturalFog(vec3 c,float depth){
@@ -583,7 +575,7 @@ vec4 architectureMaterial(vec3 p,vec3 n){
  col+=bounce*(.50+.30*textureFactor)+grazingGalleryLight(p,n);
  // Exposed upper faces catch a broad neutral bounce, not the recess interiors.
  float faceFill=smoothstep(.3,.95,n.z)*smoothstep(4.,5.3,p.y)*exp(-abs(side-16.)*.18);
- col+=vec3(.043,.046,.050)*faceFill*textureFactor;
+ col+=vec3(.016,.017,.019)*faceFill*textureFactor;
  col*=weatheredConcrete(p);
  col*=.76+.24*smoothstep(-3.2,-2.95,p.y);
  col*=1.-.52*max(castSeam,wallSeam);col*=1.-.55*formTie(panelUV);
@@ -1050,7 +1042,7 @@ function draw(now){
   gl.uniformMatrix4fv(uni.vp,false,vp);gl.uniform3fv(uni.eye,eye);
   // The hero is the foreground layer; retain depth testing within the metal.
   gl.clear(gl.DEPTH_BUFFER_BIT);mesh(hero,0,0,0);
-  status.setAttribute("data-ke-architecture","gallery-v25");
+  status.setAttribute("data-ke-architecture","gallery-v26");
   if(atmosphere)atmosphere.finish();
   if(frames===0){
    const error=gl.getError();
