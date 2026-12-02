@@ -95,7 +95,7 @@ def test_background_has_live_3d_fallback_and_renderer_diagnostics():
 def test_liquid_chrome_has_dynamic_geometry_and_energy():
     themed = apply_arctic_theme('<html><head></head><body></body></html>')
     assert 'vec3 liquidDeform' in themed
-    assert 'vec3 reflectedPanel' in themed
+    assert 'vec3 studioLobe' in themed
     assert 'vec3 energyEmission' not in themed
     assert 'uniform float time' in themed
     assert 'uniform vec2 pointer' in themed
@@ -112,7 +112,7 @@ def test_single_liquid_hero_and_motion_clock():
     assert 'data-ke-time' in themed
     assert 'data-ke-motion' in themed
     assert 'vec3 liquidDeform' in themed
-    assert 'vec3 reflectedPanel' in themed
+    assert 'vec3 studioLobe' in themed
     assert 'vec3 energyEmission' not in themed
     assert 'pointerdown' not in themed
     assert 'grid-template-columns:' not in themed
@@ -168,13 +168,24 @@ def test_optical_chrome_refined_edges_and_supersampling():
 
 def test_studio_chrome_uses_spatial_lights_not_material_stripes():
     themed = apply_arctic_theme('<html><head></head><body></body></html>')
-    assert 'vec3 reflectedPanel' in themed
-    assert 'float dist=dot(center-p,facing)/denom' in themed
-    assert 'vec3 delta=p+r*dist-center' in themed
+    assert 'vec3 studioLobe' in themed
+    assert 'float profile=exp(-dot(q/size,q/size)*1.25)' in themed
+    assert 'vec3 right=normalize(cross(vec3(0.,1.,0.),d))' in themed
     assert 'D.xy+=pointer' in themed and 'E.xy+=pointer' in themed
-    assert 'center+=fluidY*.16' in themed
-    assert 'z+=fluidY*.08' in themed
+    assert 'center+=fluidY*.10' in themed
+    assert 'z+=fluidY*.05' in themed
     assert 'energyEmission' not in themed
     assert 'channelPhase' not in themed
     assert 'grid-template-columns:' not in themed
     assert 'pointerdown' not in themed
+
+
+def test_environment_reflections_cover_the_full_ribbon():
+    themed = apply_arctic_theme('<html><head></head><body></body></html>')
+    assert 'vec3 studioLobe' in themed
+    assert 'vec3 reflectedPanel' not in themed
+    assert 'float foldA=exp(-q1*q1),foldB=exp(-q2*q2)' in themed
+    assert 'center+=fluidY*.10' in themed
+    assert 'energyEmission' not in themed
+    assert 'channelPhase' not in themed
+    assert 'function scheduleFrame' in themed
