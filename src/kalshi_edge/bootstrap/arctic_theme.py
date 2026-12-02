@@ -2,7 +2,8 @@
 
 The rendering layer is decorative and has no network, credentials,
 trading callbacks, or external assets. Same-tab session storage caches only
-visual continuity state and generated lighting textures. All geometry and GLSL are original.
+visual continuity state and generated lighting textures. The legacy scene uses original geometry and GLSL; the default PBR scene uses
+locally bundled Three.js under the MIT license.
 """
 from __future__ import annotations
 
