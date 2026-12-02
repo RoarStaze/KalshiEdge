@@ -410,17 +410,31 @@ vec3 architecturalFog(vec3 c,float depth){
 }
 // Lighting is anchored to the real pier faces and their recessed fixtures.
 float galleryPierZ(int i){
- if(i==0)return 8.5;if(i==1)return 1.;if(i==2)return -9.;
- if(i==3)return -24.;if(i==4)return -42.;return -62.;
+ if(i==0)return 4.2;if(i==1)return 2.;if(i==2)return -.5;
+ if(i==3)return -14.;if(i==4)return -32.;return -56.;
+}
+// Grazing illumination along the exposed front face of each concrete return.
+// The rear of each bay remains unlit rather than receiving uniform ambient fill.
+vec3 grazingGalleryLight(vec3 p,vec3 n){
+ vec3 col=vec3(0.);
+ for(int i=0;i<6;i++){
+  float z=galleryPierZ(i)+.72;
+  float dx=abs(abs(p.x)-15.65),dz=abs(p.z-z),h=max(p.y+3.2,0.);
+  vec3 color=mod(float(i),2.)>.5?vec3(.95,.97,1.):accentLight;
+  float onFace=smoothstep(.25,.95,n.z)*exp(-dz*11.);
+  float grazing=exp(-dx*1.9-h*.66)*onFace;
+  col+=color*grazing*(mod(float(i),2.)>.5?.26:.31);
+ }
+ return col;
 }
 vec3 fixtureRadiance(vec3 p,vec3 n){
  vec3 col=vec3(0.);
  for(int i=0;i<6;i++){
-  float z=galleryPierZ(i)+1.08;
+  float z=galleryPierZ(i)+.72;
   vec3 lamp=vec3(sign(p.x)*15.65,-3.12,z),delta=lamp-p;
   float nd=.18+.82*max(dot(n,normalize(delta+vec3(0.,.03,0.))),0.);
   vec3 light=mod(float(i),2.)> .5?vec3(.95,.97,1.):accentLight;
-  col+=light*nd*.90*exp(-length(delta)*1.65);
+  col+=light*nd*1.15*exp(-length(delta)*1.45);
  }
  return col;
 }
@@ -471,6 +485,21 @@ vec4 filteredFloorLights(vec3 p,float dist){
  float fade=.35+.65*exp(-abs(p.z-6.)*.055);
  return vec4(architecturalFog(pow(film(lit*.50*fade),vec3(.4545)),dist),coverage);
 }
+vec3 floorFixtureReflection(vec3 p,vec3 r){
+ vec3 result=vec3(0.);
+ for(int i=0;i<6;i++){
+  float z=galleryPierZ(i)+.72;
+  vec3 light=mod(float(i),2.)>.5?vec3(.95,.97,1.):accentLight;
+  for(int j=0;j<2;j++){
+   float sx=float(j)*2.-1.;vec3 lamp=vec3(sx*15.65,-3.18,z);
+   float height=mod(float(i),2.)>.5?2.13:1.33;
+   float core=reflectedFixture(p,r,lamp,height,.009);
+   float skirt=reflectedFixture(p,r,lamp,height,.032);
+   result+=light*(core*3.2+skirt*.32);
+  }
+ }
+ return result;
+}
 vec4 architectureMaterial(vec3 p,vec3 n){
  float dist=length(eye-p);
  if(alloy>6.5)return filteredFloorLights(p,dist);
@@ -492,9 +521,9 @@ vec4 architectureMaterial(vec3 p,vec3 n){
  float visibility=hallShadowVisibility(p,n);
  // Contact occlusion at the floor and the inside edges of the massive wall returns.
  float nearestPier=100.;for(int i=0;i<6;i++)nearestPier=min(nearestPier,abs(p.z-galleryPierZ(i)));
- float contact=exp(-abs(side-15.)*1.4)*exp(-max(nearestPier-1.05,0.)*2.5);
+ float contact=exp(-abs(side-15.)*1.4)*exp(-max(nearestPier-.69,0.)*2.5);
  float key=max(dot(n,normalize(vec3(-24.,31.,48.))),0.);
- float corner=1.-.78*exp(-max(0.,28.3-side)*.8);
+ float corner=1.-.82*exp(-max(0.,21.8-side)*.8);
  if(alloy>.5){
   vec3 v=normalize(eye-p),r=reflect(-v,n);
   // Fine directional polish rather than a perfectly smooth mirror.
@@ -502,23 +531,15 @@ vec4 architectureMaterial(vec3 p,vec3 n){
   // Roughness broadens the lobe; never jitter the reflection ray per pixel.
   r=normalize(r);
   float floorFresnel=.18+.82*pow(1.-max(dot(v,n),0.),3.);
-  vec3 reflected=vec3(0.);
-  for(int i=0;i<6;i++){
-   float z=galleryPierZ(i)+1.08;
-   vec3 light=mod(float(i),2.)>.5?vec3(.95,.97,1.):accentLight;
-   for(int j=0;j<2;j++){
-    float sx=float(j)*2.-1.;
-    reflected+=light*reflectedFixture(p,r,vec3(sx*15.65,-3.18,z),1.55,.027)*2.4;
-   }
-  }
+  vec3 reflected=floorFixtureReflection(p,r);
   float t=(8.2-p.y)/max(r.y,.0001);vec3 hit=p+r*t;
   float ceiling=softPulse(abs(hit.x)-5.4,.065+.009*t)*exp(-max(0.,abs(hit.z+12.)-24.)*.4);
   reflected+=vec3(.9,.94,1.)*ceiling*.035;
   float tile=grain3(vec3(floor(p.x/3.),0.,floor(p.z/3.)));
   float polish=.62+.38*streak;
   float stone=concreteNoise(vec3(p.x*3.,0.,p.z*6.));
-  vec3 col=vec3(.008,.0088,.010)*textureFactor*(.60+.80*tile)*(.70+.60*stone)+bounce*.73+reflected*floorFresnel*polish*1.16;
-  col+=vec3(.018,.019,.021)*visibility*key*textureFactor;
+  vec3 col=vec3(.004,.0045,.0055)*textureFactor*(.60+.80*tile)*(.70+.60*stone)+bounce*.86+reflected*floorFresnel*polish*1.25;
+  col+=vec3(.009,.010,.012)*visibility*key*textureFactor;
   col*=mix(.22,1.,visibility)*mix(1.,.38,contact);
   col+=floorJointRadiance(p)*(.55+.45*streak);
   col+=vec3(.018)*max(0.,1.-n.y)*(.4+.6*tile);
@@ -529,18 +550,21 @@ vec4 architectureMaterial(vec3 p,vec3 n){
  float castSeam=1.-smoothstep(.010,.036,abs(mod(p.y+1.5,3.)-1.5));
  float wallSeam=1.-smoothstep(.010,.036,abs(mod(panelUV.x+2.25,4.5)-2.25));
  float facing=max(dot(n,normalize(vec3(-sign(p.x)*.72,-.25,.65))),0.);
- float recess=abs(n.x)>.5?mix(.12,1.,smoothstep(0.,5.,25.6-side)):1.;
+ float recess=abs(n.x)>.5?mix(.08,1.,smoothstep(0.,4.,21.8-side)):1.;
  float upper=exp(-abs(p.y-6.2)*.28);
  float patch=concreteNoise(vec3(p.x*.42,p.y*.8,p.z*.65));
  vec3 col=vec3(.0008,.0009,.0011)*textureFactor*corner*recess;
  col+=vec3(.043,.046,.051)*textureFactor*key*visibility*recess;
  col+=vec3(.008,.009,.011)*upper*(.08+.92*facing)*recess*(.65+.7*patch)*mix(.09,1.,visibility);
- float upperSpot=exp(-((side-15.5)/2.8)*((side-15.5)/2.8)-((p.z-8.5)/3.2)*((p.z-8.5)/3.2))*smoothstep(.1,3.1,p.y);
+ float upperSpot=exp(-((side-15.5)/2.8)*((side-15.5)/2.8)-((p.z-4.2)/3.2)*((p.z-4.2)/3.2))*smoothstep(.1,3.1,p.y);
  col+=vec3(.060,.063,.068)*upperSpot*(.15+.85*facing)*textureFactor*mix(.10,1.,visibility);
  // Overhead slab undersides remain near-black; lit vertical faces keep relief.
  col*=mix(.30,1.,smoothstep(-.95,-.15,n.y));
  col*=corner*mix(1.,.42,contact*exp(-max(p.y+3.2,0.)*2.));
- col+=bounce*(.50+.30*textureFactor);
+ col+=bounce*(.50+.30*textureFactor)+grazingGalleryLight(p,n);
+ // Exposed upper faces catch a broad neutral bounce, not the recess interiors.
+ float faceFill=smoothstep(.3,.95,n.z)*smoothstep(4.,5.3,p.y)*exp(-abs(side-16.)*.18);
+ col+=vec3(.043,.046,.050)*faceFill*textureFactor;
  col*=weatheredConcrete(p);
  col*=.76+.24*smoothstep(-3.2,-2.95,p.y);
  col*=1.-.52*max(castSeam,wallSeam);col*=1.-.55*formTie(panelUV);
@@ -669,20 +693,20 @@ function buildBrutalistRoom(){
  // Monumental open gallery: large rectangular openings framed by a single continuous lintel.
  const hallCeiling=8.2;
  solid.box(-29,hallCeiling,-80,29,9.2,22);solid.box(-29,hallFloor,-80,29,hallCeiling,-79.5);
- const pierDepths=[8.5,1,-9,-24,-42,-62];
+ const pierDepths=[4.2,2,-.5,-14,-32,-56];
  function portalWall(side,z,wing){
   // One solid return per bay, with its top flush to the lintel underside.
-  wing(15.0,hallFloor,z-1.05,25.6,5.3,z+1.05);
+  wing(15.0,hallFloor,z-.69,21.8,5.3,z+.69);
  }
  for(const side of [-1,1]){
   function wing(x0,y0,z0,x1,y1,z1){solid.box(Math.min(side*x0,side*x1),y0,z0,Math.max(side*x0,side*x1),y1,z1);}
-  wing(28.3,hallFloor,-79.5,29,hallCeiling,22);
-  wing(15.0,5.3,-79.5,28.3,hallCeiling,22);
+  wing(21.8,hallFloor,-79.5,22.5,hallCeiling,22);
+  wing(15.0,5.3,-79.5,21.8,hallCeiling,22);
   for(const z of pierDepths){
    portalWall(side,z,wing);
    const x=side*15.65;
    const fixture=pierDepths.indexOf(z)%2===1?white:accent;
-   fixture.box(x-.027,hallFloor+.015,z+1.065,x+.027,-1.65,z+1.10);
+   fixture.box(x-.018,hallFloor+.015,z+.705,x+.018,pierDepths.indexOf(z)%2===1?-1.05:-1.85,z+.735);
   }
  }
  for(const x of [-5.4,5.4])white.box(x-.065,hallCeiling-.08,-76,x+.065,hallCeiling-.035,20);
@@ -1004,7 +1028,7 @@ function draw(now){
   gl.uniformMatrix4fv(uni.vp,false,vp);gl.uniform3fv(uni.eye,eye);
   // The hero is the foreground layer; retain depth testing within the metal.
   gl.clear(gl.DEPTH_BUFFER_BIT);mesh(hero,0,0,0);
-  status.setAttribute("data-ke-architecture","gallery-v21");
+  status.setAttribute("data-ke-architecture","gallery-v22");
   if(atmosphere)atmosphere.finish();
   if(frames===0){
    const error=gl.getError();
