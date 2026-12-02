@@ -17,6 +17,7 @@ from typing import Iterable
 # installed packages, including local changes without a new git commit.
 _DASHBOARD_FILES = (
     "bootstrap/final_history.py",
+    "bootstrap/arctic_theme.py",
     "bootstrap/site_pages.py",
     "bootstrap/strat_ui.py",
     "bootstrap/strat_value_ui.py",
