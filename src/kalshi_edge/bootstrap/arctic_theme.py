@@ -2,12 +2,14 @@
 
 The rendering layer is decorative and has no network, credentials,
 trading callbacks, or external assets. Same-tab session storage caches only
-visual continuity state and generated lighting textures. All geometry and GLSL are original.
+visual continuity state and generated lighting textures. The legacy scene uses original geometry and GLSL; the default PBR scene uses
+locally bundled Three.js under the MIT license.
 """
 from __future__ import annotations
 
 import re
 from .site_motion import MOTION_SCRIPT
+from .pbr_theme import wrap_scene
 
 ARCTIC_STYLE = r"""
 /* Keep route changes decorative and preserve normal document/trading lifecycle. */
@@ -1070,4 +1072,4 @@ def apply_arctic_theme(page: str) -> str:
     page = page.replace(MOTION_SCRIPT, "")
     page = page.replace("</head>", '<style id="ke-arctic-theme">' + ARCTIC_STYLE + "</style></head>", 1)
     page = re.sub(r"<body\b[^>]*>", lambda match: match.group(0) + ARCTIC_WORLD, page, count=1, flags=re.IGNORECASE)
-    return page.replace("</body>", ARCTIC_SCRIPT + "</body>", 1)
+    return page.replace("</body>", wrap_scene(ARCTIC_SCRIPT) + "</body>", 1)

@@ -51,6 +51,9 @@ kalshi-edge-gui = "kalshi_edge.control_center:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+"kalshi_edge.bootstrap" = ["pbr_assets/*.js", "pbr_assets/LICENSE"]
+
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
