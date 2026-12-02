@@ -258,3 +258,12 @@ def test_architectural_hall_has_textured_concrete_and_polished_floor():
     assert 'pointerdown' not in themed
     assert 'grid-template-columns:' not in themed
     assert 'fetch(' not in themed
+
+
+def test_brutalist_gallery_reference_background():
+    themed = apply_arctic_theme('<html><head></head><body data-page="trade"><div id="direction">DOWN</div></body></html>')
+    for token in ('vec3 fixtureRadiance', 'float reflectedFixture', 'const pierDepths=[6,-4,-14,-24,-34,-44]', 'const face=side*10.8', 'data-ke-architecture","gallery-v15"', 'float floorFresnel', 'function advancePalette'):
+        assert token in themed
+    assert 'pointerdown' not in themed
+    assert 'grid-template-columns:' not in themed
+    assert 'fetch(' not in themed
