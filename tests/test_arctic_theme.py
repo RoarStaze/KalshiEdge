@@ -185,7 +185,7 @@ def test_environment_reflections_cover_the_full_ribbon():
     assert 'uniform samplerCube studioMap' in themed
     assert 'vec3 reflectedPanel' not in themed
     assert 'vec3 sculptedLoft(float x,float k,float phaseTime)' in themed
-    assert 'p.z+=sin(a)*(.20+.045*(1.-k*k))' in themed
+    assert 'p+=sectionNormal*sin(a)*(.16+.045*(1.-k*k))' in themed
     assert 'p.y+=h*.10' in themed
     assert 'energyEmission' not in themed
     assert 'channelPhase' not in themed
@@ -262,7 +262,7 @@ def test_architectural_hall_has_textured_concrete_and_polished_floor():
 
 def test_brutalist_gallery_reference_background():
     themed = apply_arctic_theme('<html><head></head><body data-page="trade"><div id="direction">DOWN</div></body></html>')
-    for token in ('vec3 fixtureRadiance', 'float reflectedFixture', 'const pierDepths=[6.6,4,-2.5,-14,-28,-44]', 'wing(10.8,3.9,-56,13.6,5.8,19)', 'data-ke-architecture","gallery-v19"', 'float floorFresnel', 'function advancePalette'):
+    for token in ('vec3 fixtureRadiance', 'float reflectedFixture', 'const pierDepths=[8.5,1,-9,-24,-42,-62]', 'wing(15.0,5.3,-79.5,28.3,hallCeiling,22)', 'data-ke-architecture","gallery-v20"', 'float floorFresnel', 'function advancePalette'):
         assert token in themed
     assert 'pointerdown' not in themed
     assert 'grid-template-columns:' not in themed
@@ -281,7 +281,7 @@ def test_open_gallery_has_separate_floor_slabs_and_emissive_joints():
 def test_gallery_camera_is_low_and_restores_hero_projection():
     themed = apply_arctic_theme('<html><head></head><body></body></html>')
     assert 'function architectureCamera(mx,my,aspect)' in themed
-    assert 'const eye=[mx*.24,-1.50+my*.08,16.8]' in themed
+    assert 'const eye=[mx*.12,-1.45+my*.05,20.5]' in themed
     assert 'const target=[eye[0],eye[1],0]' in themed
     room_view = themed.index('gl.uniformMatrix4fv(uni.vp,false,roomCamera.vp)')
     floor = themed.index('mesh(room.floor,2,0,1)', room_view)
@@ -308,10 +308,10 @@ const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),sub=(a,b)=>a.map((x,i)=>x-b[i]),u
     check = """
 const {eye,vp}=architectureCamera(0,0,2048/754);
 function project(p){let a=[...p,1],q=[0,0,0,0];for(let r=0;r<4;r++)for(let i=0;i<4;i++)q[r]+=vp[i*4+r]*a[i];return [(q[0]/q[3]+1)/2,(1-q[1]/q[3])/2];}
-const top=project([-11.3,3.9,4]),bottom=project([-11.3,-3.2,4]);
+const top=project([-15.65,5.3,1]),bottom=project([-15.65,-3.2,1]);
 const horizon=project([eye[0],eye[1],-1000])[1];
 if(Math.abs(top[0]-bottom[0])>.005)throw Error('leaning pillar');
-if(horizon<.60||horizon>.70||bottom[1]<.76||bottom[1]>.84)throw Error('floor framing');
+if(horizon<.60||horizon>.70||bottom[1]<.73||bottom[1]>.84)throw Error('floor framing');
 """
     subprocess.run([node, "-e", helpers+matrices+camera+check], check=True, timeout=10)
 
@@ -342,3 +342,10 @@ def test_scene_navigation_carries_visual_state_without_intercepting_controls():
     assert 'fetch(' not in themed
     assert 'history.pushState' not in themed
     assert 'preventDefault()' not in themed.replace('e.preventDefault();if(lost)', 'if(lost)')
+
+
+def test_reflection_stability_and_ribbon_surface():
+    themed = apply_arctic_theme('<html><head></head><body></body></html>')
+    for token in ('float filteredHallCompare', 'if(mirrorPass>.5&&world.y>=-3.2)discard;', 'vec3 sectionNormal', 'float weatheredConcrete', 'const hallCeiling=8.2', 'const pierDepths=[8.5,1,-9,-24,-42,-62]'):
+        assert token in themed
+    assert 'r=normalize(r+vec3((streak-.5)' not in themed
