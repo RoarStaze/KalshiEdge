@@ -55,7 +55,7 @@ html body[data-page] :is(.site-nav,.forecast,.context>.manual-trade,.training-ca
 html body :is(.card,.wx-panel,.gp-panel,.site-nav,.market-picker summary,.market-picker-menu){
  animation:none!important;
  border:1px solid #e7e8ed66!important;border-radius:2px!important;
- background:linear-gradient(155deg,#34363dcf,#25272edc)!important;
+ background:linear-gradient(155deg,#34363db5,#25272ec7)!important;
  box-shadow:0 10px 30px #1a1b2140,inset 0 1px #ffffff21!important;
  backdrop-filter:none!important;-webkit-backdrop-filter:none!important
 }
@@ -167,7 +167,7 @@ vec3 normalAt(vec3 p){
 }
 void main(){
  vec2 uv=(gl_FragCoord.xy-.5*res)/res.y;
- vec3 ro=vec3(mouse.x*.24,2.65+mouse.y*.12,-5.8);
+ vec3 ro=vec3(1.85+mouse.x*.24,2.65+mouse.y*.12,-5.8);
  vec3 fw=normalize(vec3(0.,1.17,5.5)-ro);
  vec3 rt=normalize(cross(vec3(0.,1.,0.),fw));
  vec3 up=cross(fw,rt);
@@ -193,7 +193,7 @@ void main(){
    float seam=1.-smoothstep(.018,.075,seams(q));
    float rim=pow(1.-max(dot(n,-rd),0.),3.);
    float portal=1.-smoothstep(.03,.12,abs(fract((q.z+3.3)*2.5)-.5));
-   float glint=max(seam*.78,portal*.16);
+   float glint=max(seam*.95,portal*.16);
    float stone=.29+diff*.33+(grain-.5)*.20+(rough-.5)*.15;
    color=vec3(stone*.96,stone,stone*1.06)+vec3(.28,.32,.38)*rim;
    color=mix(color,vec3(.93,.97,1.),glint*.85);
@@ -204,7 +204,8 @@ void main(){
   float mist=1.-exp(-d*.022);
   color=mix(color,sky,mist);
  }
- float fogBand=exp(-pow((uv.y+.09)*5.,2.))*fbm(vec2(uv.x*2.1+clock*.014,uv.y*8.+12.));
+ float fogY=(uv.y+.09)*5.;
+ float fogBand=exp(-fogY*fogY)*fbm(vec2(uv.x*2.1+clock*.014,uv.y*8.+12.));
  color=mix(color,vec3(.82,.83,.85),fogBand*.19);
  float vignette=clamp(1.-.19*dot(uv,uv),.66,1.);
  color*=vignette;
@@ -237,7 +238,7 @@ function resize(){
 function draw(now){
  frame=0;
  if(lost||document.hidden)return;
- if(now-last>=125||reduced.matches){
+ if(now-last>=150||reduced.matches){
   last=now;
   gl.uniform2f(res,canvas.width,canvas.height);
   gl.uniform2f(mouse,reduced.matches?0:px,reduced.matches?0:py);
