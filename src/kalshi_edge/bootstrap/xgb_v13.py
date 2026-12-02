@@ -76,12 +76,25 @@ def gap_targets(official,late):
     return np.log(official/late)*10000
 
 
+class _ConstantGap:
+    def __init__(self,value,mode):
+        self.value=float(value)
+        self.mode=mode
+
+    def predict(self,x):
+        return np.full(len(x),self.value,dtype=float)
+
+
 def _fit_gap(x,target,idx,threads):
     from sklearn.ensemble import HistGradientBoostingRegressor
     from threadpoolctl import threadpool_limits
     good=idx[np.isfinite(target[idx])]
-    if len(good)<max(50,int(np.ceil(.65*len(idx)))):
-        raise ValueError("insufficient paired official/proxy gap targets")
+    # Coverage is evaluated only inside this earlier fitting prefix.
+    # Do not invent price labels or use future observations to fill gaps.
+    if len(good)<50:
+        return _ConstantGap(0.,"ZERO_INSUFFICIENT_PAIRS"),len(good)
+    if len(good)<int(np.ceil(.65*len(idx))):
+        return _ConstantGap(np.median(target[good]),"EARLIER_MEDIAN_SPARSE_PAIRS"),len(good)
     with threadpool_limits(limits=threads):
         model=HistGradientBoostingRegressor(loss="absolute_error",max_iter=60,
             learning_rate=.05,max_leaf_nodes=9,min_samples_leaf=30,l2_regularization=5.,
@@ -93,6 +106,11 @@ def _gap_predict(model,x,threads):
     from threadpoolctl import threadpool_limits
     with threadpool_limits(limits=threads):
         return np.clip(model.predict(x),-100,100)
+
+
+def _gap_window(model,count,size):
+    return dict(fit=size,pairs=count,coverage=count/size if size else 0.,
+                mode=getattr(model,"mode","HIST_GRADIENT_BOOSTING"))
 
 
 def _gap_features(a,p):
@@ -116,13 +134,18 @@ def _fit(x,y,a,target,enc,tune,cal,gate,*,rounds,threads,device):
     edges=np.linspace(len(enc)//3,len(enc),4,dtype=int)
     oof=[]
     ids=[]
+    gap_windows=[]
     for lo,hi in zip(edges[:-1],edges[1:]):
-        model,_=_fit_gap(xa,target,enc[:lo-4],threads)
+        prefix=enc[:lo-4]
+        model,count=_fit_gap(xa,target,prefix,threads)
+        gap_windows.append(_gap_window(model,count,len(prefix)))
         idx=enc[lo:hi]
         oof.extend(_gap_predict(model,xa[idx],threads))
         ids.extend(idx)
     ids=np.asarray(ids,dtype=int)
     gm,count=_fit_gap(xa,target,enc,threads)
+    gap_windows.append(_gap_window(gm,count,len(enc)))
+    print("V13: gap fitting windows "+json.dumps(gap_windows),file=sys.stderr,flush=True)
     g=_gap_predict(gm,xa,threads)
     # No realized target enters inference. Replace only OOF training positions.
     g[ids]=np.asarray(oof)
@@ -153,11 +176,11 @@ def _fit(x,y,a,target,enc,tune,cal,gate,*,rounds,threads,device):
         thresholds[k]=choose_gate(y[gate],q)["threshold"]
     selected=min(trials,key=lambda k:(trials[k],k!="binary_xgb",k))
     thresholds["tuned_reference"]=thresholds[selected]
-    return gm,models,calibrators,thresholds,selected,trials,count,len(ids)
+    return gm,models,calibrators,thresholds,selected,trials,count,len(ids),gap_windows
 
 
 def _score(stage,x,a,threads):
-    gm,models,calibrators,_,selected,_,_,_=stage
+    gm,models,calibrators,_,selected,_,_,_,_=stage
     xa=np.column_stack((x,a))
     p=_gap_predict(gm,xa,threads)
     matrices={"binary_xgb":x,"reference_xgb":xa,"reference_proxy":a,
@@ -175,7 +198,7 @@ def _gap_metrics(target,p):
     y=target[good]
     return dict(n=int(good.sum()),median_bps=float(np.median(y)),
         median_abs_bps=float(np.median(np.abs(y))),zero_mae_bps=float(np.mean(np.abs(y))),
-        learned_mae_bps=float(np.mean(np.abs(y-p[good]))),
+        predicted_gap_mae_bps=float(np.mean(np.abs(y-p[good]))),
         p95_abs_bps=float(np.quantile(np.abs(y),.95)))
 
 
@@ -202,7 +225,7 @@ def benchmark(x,y,names,basis,available,official,late,*,rounds=160,threads=4,dev
         labels.extend(y[val])
         gaps.extend(p)
         actual.extend(target[val])
-        folds.append(dict(fit=len(enc),gap_fit=stage[6],learned_gap_binary_fit=stage[7],
+        folds.append(dict(fit=len(enc),gap_fit=stage[6],learned_gap_binary_fit=stage[7],gap_windows=stage[8],
             tuning=len(tune),calibration=len(c),gate=len(g),validation=len(val),
             selected=stage[4],tuning_brier=stage[5],thresholds=stage[3],
             metrics={k:_metrics(y[val],p) for k,p in values.items()},
@@ -356,7 +379,7 @@ def run(root,*,rounds=160,threads=4,device="cpu"):
         historical["component_after_incumbent_calibration"]=_summaries(y[n:][mask],{k:v[mask] for k,v in parts.items()},"incumbent")
     return dict(status="HISTORICAL_RESEARCH_ONLY",promotion_allowed=False,production_changed=False,
         protected_lockbox_used=False,device=device,development_markets=n,reference_audit=audit,
-        development=development,final_selected=stage[4],final_tuning_brier=stage[5],
+        development=development,final_selected=stage[4],final_tuning_brier=stage[5],final_gap_windows=stage[8],
         reserved_history=historical,saved_live_history={"status":"NOT_REPLAYED","reason":"No verified opening anchor in saved 480s evidence"},
         dataset_sha256=frozen.metadata["dataset_sha256"],v5_sha256=frozen.metadata["sha256"],
         incumbent_sha256=bundle.bundle_sha256)
