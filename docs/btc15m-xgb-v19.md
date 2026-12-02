@@ -30,3 +30,7 @@ Compare snapshot, V18 futures, futures + positioning, futures + reference/fundin
 ```
 
 Use --root from a detached worktree. --offline prohibits new V19 downloads. XGBoost trains on CUDA and uses CPU inference; all parsing and logistic fitting are CPU-side. No additional dependencies.
+
+## Archive normalization fix
+
+A local run passed six tests but stopped in parse_metrics on a verified daily archive after 125 successful days. The original error combined empty and non-increasing timestamps, without identifying the filename. Normalize validated rows by stable timestamp sort; preserve every duplicate until the global conflict audit, including cross-day duplicates. Header-only files contribute zero observations and are reported separately. Conflicting timestamp groups are removed; identical groups are deduplicated. Schema, symbol, date, checksum and the six/eleven-minute availability assumptions remain unchanged. Parser errors now name the exact archive. The existing 90% coverage screen still applies. Regression tests cover within-file disorder/conflicts and header-only input. Previously verified cache entries are reused.
