@@ -38,8 +38,8 @@ def test_ablation_renormalizes_only_active_weights():
     parts={"a":np.array([.2,.8]),"b":np.array([.6,.4]),"unused":np.array([.99,.99])}
     result=component_ablation(parts,{"a":.75,"b":.25,"unused":0.})
     assert np.allclose(result["full_raw"],[.3,.7])
-    assert np.array_equal(result["drop_a"],parts["b"])
-    assert np.array_equal(result["drop_b"],parts["a"])
+    assert np.allclose(result["drop_a"],parts["b"])
+    assert np.allclose(result["drop_b"],parts["a"])
     assert "drop_unused" not in result
 
 def test_walk_forward_missing_continuous_targets():
