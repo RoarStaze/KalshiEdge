@@ -185,7 +185,7 @@ def test_environment_reflections_cover_the_full_ribbon():
     assert 'uniform samplerCube studioMap' in themed
     assert 'vec3 reflectedPanel' not in themed
     assert 'vec3 sculptedLoft(float x,float k,float phaseTime)' in themed
-    assert 'p+=sectionNormal*sin(a)*(.16+.045*(1.-k*k))' in themed
+    assert 'p.z+=sin(a)*(.20+.045*(1.-k*k))' in themed
     assert 'p.y+=h*.10' in themed
     assert 'energyEmission' not in themed
     assert 'channelPhase' not in themed
@@ -262,7 +262,7 @@ def test_architectural_hall_has_textured_concrete_and_polished_floor():
 
 def test_brutalist_gallery_reference_background():
     themed = apply_arctic_theme('<html><head></head><body data-page="trade"><div id="direction">DOWN</div></body></html>')
-    for token in ('vec3 fixtureRadiance', 'float reflectedFixture', 'const pierDepths=[8.5,1,-9,-24,-42,-62]', 'wing(15.0,5.3,-79.5,28.3,hallCeiling,22)', 'data-ke-architecture","gallery-v20"', 'float floorFresnel', 'function advancePalette'):
+    for token in ('vec3 fixtureRadiance', 'float reflectedFixture', 'const pierDepths=[8.5,1,-9,-24,-42,-62]', 'wing(15.0,5.3,-79.5,28.3,hallCeiling,22)', 'data-ke-architecture","gallery-v21"', 'float floorFresnel', 'function advancePalette'):
         assert token in themed
     assert 'pointerdown' not in themed
     assert 'grid-template-columns:' not in themed
@@ -271,7 +271,7 @@ def test_brutalist_gallery_reference_background():
 
 def test_open_gallery_has_separate_floor_slabs_and_emissive_joints():
     themed = apply_arctic_theme('<html><head></head><body data-page="trade"><div id="direction">DOWN</div></body></html>')
-    for token in ('function buildTiledFloor()', 'floor.quad(top,[0,1,0])', 'floor.quad([rim[i],rim[j],top[j],top[i]],ns[i])', 'mesh(room.joints,2,0,4)', 'mesh(room.jointLights,2,0,5)', 'mesh(room.jointWhite,2,0,6)', 'floorJointRadiance', 'const gap=.075,bevel=.025,drop=.018,step=3'):
+    for token in ('function buildTiledFloor()', 'floor.quad(top,[0,1,0])', 'floor.quad([rim[i],rim[j],top[j],top[i]],ns[i])', 'mesh(room.joints,2,0,4)', 'mesh(room.floorLightPlane,2,0,7)', 'float periodicStripCoverage', 'floorJointRadiance', 'const gap=.075,bevel=.025,drop=.018,step=3'):
         assert token in themed
     assert 'wing(7.65,hallFloor,4.8,15.5,3.55,5.78)' not in themed
     assert 'pointerdown' not in themed
@@ -346,6 +346,37 @@ def test_scene_navigation_carries_visual_state_without_intercepting_controls():
 
 def test_reflection_stability_and_ribbon_surface():
     themed = apply_arctic_theme('<html><head></head><body></body></html>')
-    for token in ('float filteredHallCompare', 'if(mirrorPass>.5&&world.y>=-3.2)discard;', 'vec3 sectionNormal', 'float weatheredConcrete', 'const hallCeiling=8.2', 'const pierDepths=[8.5,1,-9,-24,-42,-62]'):
+    for token in ('float filteredHallCompare', 'if(mirrorPass>.5&&world.y>=-3.2)discard;', 'float weatheredConcrete', 'const hallCeiling=8.2', 'const pierDepths=[8.5,1,-9,-24,-42,-62]'):
         assert token in themed
     assert 'r=normalize(r+vec3((streak-.5)' not in themed
+
+
+def test_floor_lighting_uses_integrated_coverage_not_thin_rasterized_strips():
+    import shutil
+    import subprocess
+    import pytest
+    themed = apply_arctic_theme('<html><head></head><body></body></html>')
+    assert 'mesh(room.jointLights,2,0,5)' not in themed
+    assert 'mesh(room.jointWhite,2,0,6)' not in themed
+    assert 'gl.depthMask(false);mesh(room.floorLightPlane,2,0,7);gl.depthMask(true)' in themed
+    assert 'p.z+=sin(a)*(.20+.045*(1.-k*k))' in themed
+    assert 'float A=bell((k-r1)/(.25+.06*bell(x*.17)))' in themed
+    assert 'float B=bell((k-r2)/(.29+.06*sin(x*.23+1.)))' in themed
+    assert 'float C=bell((k-r3)/(.22+.07*bell((x-5.)*.20)))' in themed
+    assert 'if(mirrorPass>.5&&world.y>=-3.2)discard;' in themed
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node needed for numerical shader coverage regression")
+    # These two scalar GLSL functions are valid JS after type translation.
+    source = themed[themed.index('float stripIntegral('):themed.index('vec4 filteredFloorLights')]
+    source = source.replace('float stripIntegral', 'function stripIntegral').replace('float periodicStripCoverage', 'function periodicStripCoverage').replace('float q=', 'let q=').replace('float h=', 'let h=').replace('float ', '')
+    check = """
+const floor=Math.floor,fract=x=>x-Math.floor(x),max=Math.max,clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+for(const period of [3,6,9])for(const footprint of [.005,.044,.08,.5,3,12,100]){
+ let sum=0,N=30000;
+ for(let i=0;i<N;i++){const v=periodicStripCoverage((i+.5)*period/N,period,.044,footprint);if(v<0||v>1||!Number.isFinite(v))throw Error('coverage bounds');sum+=v;}
+ if(Math.abs(sum/N-.044/period)>.0001)throw Error('energy drift');
+}
+for(let x=-3;x<=3;x+=.001){let a=periodicStripCoverage(x,3,.044,.2),b=periodicStripCoverage(x+.0001,3,.044,.2);if(Math.abs(a-b)>.00051)throw Error('discontinuity');}
+"""
+    subprocess.run([node, "-e", source+check], check=True, timeout=10)
