@@ -142,7 +142,7 @@ float boxLight(vec3 r,vec3 d,float width,float height){
  vec3 right=normalize(cross(vec3(0.,1.,0.),d));
  vec3 up=cross(d,right);
  float front=max(dot(r,d),0.);
- float x=dot(r,right)/max(front,.01),y=dot(r,up)/max(front,.01);
+ float x=clamp(dot(r,right)/max(front,.01),-16.,16.),y=clamp(dot(r,up)/max(front,.01),-16.,16.);
  return exp(-pow(abs(x)/width,4.)-pow(abs(y)/height,4.))*smoothstep(.02,.5,front);
 }
 vec3 studio(vec3 r){
@@ -185,7 +185,8 @@ void main(){
  vec3 light=normalize(lamp-world);
  float spec=pow(max(dot(n,normalize(light+v)),0.),30.);
  color+=vec3(.27,.49,.72)*spec*.30/(1.+.04*dot(lamp-world,lamp-world));
- float sweep=exp(-pow((tex.x-fract(time*.025+phase*.09))*12.,2.));
+ float sweepDistance=(tex.x-fract(time*.025+phase*.09))*12.;
+ float sweep=exp(-sweepDistance*sweepDistance);
  color+=vec3(.11,.23,.34)*sweep*fres*.35;
  float farFade=exp(-max(0.,length(eye-world)-10.)*.017);
  color=mix(vec3(.022,.035,.059),color,farFade);
