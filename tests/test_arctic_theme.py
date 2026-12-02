@@ -394,3 +394,25 @@ def test_reference_gallery_places_three_foreground_fixtures_in_view():
     assert 'vec3 floorFixtureReflection' in themed
     assert 'p.z+=sin(a)*(.20+.045*(1.-k*k))' in themed
     assert 'float periodicStripCoverage' in themed
+
+
+def test_legacy_ribbon_preserves_inner_rings_and_has_hidden_extensions():
+    import shutil
+    import subprocess
+    import pytest
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node unavailable")
+    themed = apply_arctic_theme('<html><head></head><body></body></html>')
+    start = themed.index('function ribbonMesh(){')
+    end = themed.index('const bg=upload', start)
+    check = """
+const upload=(v,i)=>({v,i});
+const m=ribbonMesh(),stride=137;
+const rings=m.v.length/(11*stride);
+const pad=(rings-465)/2;
+if(pad<1||m.v.length/11>65536||!m.i.every(i=>i>=0&&i<m.v.length/11))throw Error("invalid extension");
+for(let i=0;i<=464;i++)if(Math.abs(m.v[((pad+i)*stride)*11+9]-(-.52+i/464*2.04))>1e-9)throw Error("original mesh changed");
+if(m.v[9]>-1.3||m.v[m.v.length-2]<2.3)throw Error("insufficient overhang");
+"""
+    subprocess.run([node, "-e", themed[start:end]+check], check=True, timeout=10)
