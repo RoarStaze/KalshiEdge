@@ -95,7 +95,8 @@ def test_background_has_live_3d_fallback_and_renderer_diagnostics():
 def test_liquid_chrome_has_dynamic_geometry_and_energy():
     themed = apply_arctic_theme('<html><head></head><body></body></html>')
     assert 'vec3 liquidDeform' in themed
-    assert 'vec3 energyEmission' in themed
+    assert 'vec3 reflectedPanel' in themed
+    assert 'vec3 energyEmission' not in themed
     assert 'uniform float time' in themed
     assert 'uniform vec2 pointer' in themed
     assert 'data-ke-renderer' in themed
@@ -111,7 +112,8 @@ def test_single_liquid_hero_and_motion_clock():
     assert 'data-ke-time' in themed
     assert 'data-ke-motion' in themed
     assert 'vec3 liquidDeform' in themed
-    assert 'vec3 energyEmission' in themed
+    assert 'vec3 reflectedPanel' in themed
+    assert 'vec3 energyEmission' not in themed
     assert 'pointerdown' not in themed
     assert 'grid-template-columns:' not in themed
 
@@ -131,7 +133,7 @@ def test_liquid_chrome_hd_ripples_preserve_layout():
     themed = apply_arctic_theme('<html><head></head><body></body></html>')
     assert 'uniform vec4 wake' in themed
     assert 'gl.uniform4f(uni.wake' in themed
-    assert 'wakeGlow' in themed
+    assert 'studio(world,r,roughness)' in themed
     assert '3840/w,2160/h' in themed
     assert 'data-ke-resolution' in themed
     assert 'quality")==="ultra"' in themed
@@ -156,9 +158,23 @@ def test_optical_chrome_refined_edges_and_supersampling():
     themed = apply_arctic_theme('<html><head></head><body></body></html>')
     assert 'rows=464,sides=136' in themed
     assert (464 + 1) * (136 + 1) <= 65536
-    assert 'float channelPhase(vec2 st)' in themed
+    assert 'float channelPhase(vec2 st)' not in themed
     assert 'pixelRatio=(devicePixelRatio||1)*(ultra?1.5:1)' in themed
     assert 'quality>.80' in themed
     assert 'stepFluid(1/120,smX,drive)' in themed
+    assert 'grid-template-columns:' not in themed
+    assert 'pointerdown' not in themed
+
+
+def test_studio_chrome_uses_spatial_lights_not_material_stripes():
+    themed = apply_arctic_theme('<html><head></head><body></body></html>')
+    assert 'vec3 reflectedPanel' in themed
+    assert 'float dist=dot(center-p,facing)/denom' in themed
+    assert 'vec3 delta=p+r*dist-center' in themed
+    assert 'D.xy+=pointer' in themed and 'E.xy+=pointer' in themed
+    assert 'center+=fluidY*.16' in themed
+    assert 'z+=fluidY*.08' in themed
+    assert 'energyEmission' not in themed
+    assert 'channelPhase' not in themed
     assert 'grid-template-columns:' not in themed
     assert 'pointerdown' not in themed
