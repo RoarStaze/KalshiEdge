@@ -96,3 +96,31 @@ def test_paired_walk_forward():
     assert not result["promotion_allowed"]
     assert set(result["pooled"])=={"snapshot_xgb","v18_futures_xgb","positioning_xgb",
         "reference_xgb","full_xgb","delayed_full_xgb","full_logistic","tuned"}
+
+
+def test_unordered_daily_rows_keep_duplicate_evidence_until_global_merge():
+    name="BTCUSDT-metrics-2026-07-01.zip"
+    head="create_time,symbol,"+",".join(METRIC_COLUMNS)
+    raw=zipped(name[:-4]+".csv",head+"\n"+
+        "2026-07-01 00:10:00,BTCUSDT,100,10000,1,2,3,1\n"+
+        "2026-07-01 00:05:00,BTCUSDT,101,10000,1,2,3,1\n"+
+        "2026-07-01 00:05:00,BTCUSDT,102,10000,1,2,3,1\n"+
+        "2026-07-01 00:15:00,BTCUSDT,103,10000,1,2,3,1\n"+
+        "2026-07-01 00:15:00,BTCUSDT,103,10000,1,2,3,1\n")
+    t,a=parse_metrics(raw,name,date(2026,7,1))
+    assert len(t)==5 and np.all(np.diff(t)>=0)
+    t,a,info=merge_metrics([(t,a)])
+    assert a[:,0].tolist()==[100.,103.]
+    assert info["conflicting_timestamps"]==1
+    assert info["identical_duplicate_timestamps"]==1
+
+
+def test_header_only_metrics_are_missing_observations():
+    name="BTCUSDT-metrics-2026-07-01.zip"
+    raw=zipped(name[:-4]+".csv","create_time,symbol,"+",".join(METRIC_COLUMNS)+"\n")
+    t,a=parse_metrics(raw,name,date(2026,7,1))
+    assert t.shape==(0,) and a.shape==(0,6)
+    with pytest.raises(ValueError,match="no unambiguous"):
+        merge_metrics([(t,a)])
+    t,a,info=merge_metrics([(t,a),(np.array([1],dtype=np.int64),np.ones((1,6)))])
+    assert t.tolist()==[1]
