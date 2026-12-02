@@ -95,7 +95,7 @@ def test_background_has_live_3d_fallback_and_renderer_diagnostics():
 def test_liquid_chrome_has_dynamic_geometry_and_energy():
     themed = apply_arctic_theme('<html><head></head><body></body></html>')
     assert 'vec3 liquidDeform' in themed
-    assert 'vec3 studioLobe' in themed
+    assert 'uniform samplerCube studioMap' in themed
     assert 'vec3 energyEmission' not in themed
     assert 'uniform float time' in themed
     assert 'uniform vec2 pointer' in themed
@@ -112,7 +112,7 @@ def test_single_liquid_hero_and_motion_clock():
     assert 'data-ke-time' in themed
     assert 'data-ke-motion' in themed
     assert 'vec3 liquidDeform' in themed
-    assert 'vec3 studioLobe' in themed
+    assert 'uniform samplerCube studioMap' in themed
     assert 'vec3 energyEmission' not in themed
     assert 'pointerdown' not in themed
     assert 'grid-template-columns:' not in themed
@@ -168,12 +168,12 @@ def test_optical_chrome_refined_edges_and_supersampling():
 
 def test_studio_chrome_uses_spatial_lights_not_material_stripes():
     themed = apply_arctic_theme('<html><head></head><body></body></html>')
-    assert 'vec3 studioLobe' in themed
-    assert 'float profile=exp(-dot(q/size,q/size)*1.25)' in themed
-    assert 'vec3 right=normalize(cross(vec3(0.,1.,0.),d))' in themed
-    assert 'D.xy+=pointer' in themed and 'E.xy+=pointer' in themed
-    assert 'center+=fluidY*.10' in themed
-    assert 'z+=fluidY*.05' in themed
+    assert 'uniform samplerCube studioMap' in themed
+    assert 'textureCube(studioMap' in themed
+    assert 'gl.generateMipmap(gl.TEXTURE_CUBE_MAP)' in themed
+    assert 'pointer.x*.055' in themed and 'pointer.y*.038' in themed
+    assert 'p.y+=h*.10' in themed
+    assert 'p.z+=h*.05' in themed
     assert 'energyEmission' not in themed
     assert 'channelPhase' not in themed
     assert 'grid-template-columns:' not in themed
@@ -182,11 +182,11 @@ def test_studio_chrome_uses_spatial_lights_not_material_stripes():
 
 def test_environment_reflections_cover_the_full_ribbon():
     themed = apply_arctic_theme('<html><head></head><body></body></html>')
-    assert 'vec3 studioLobe' in themed
+    assert 'uniform samplerCube studioMap' in themed
     assert 'vec3 reflectedPanel' not in themed
-    assert 'vec2 sheetProfile(float k,float f,float adv)' in themed
-    assert 'p.y+=sin(a)*(.29+.09*(1.-k*k))' in themed
-    assert 'center+=fluidY*.10' in themed
+    assert 'vec3 sculptedLoft(float x,float k,float phaseTime)' in themed
+    assert 'p.z+=sin(a)*(.20+.045*(1.-k*k))' in themed
+    assert 'p.y+=h*.10' in themed
     assert 'energyEmission' not in themed
     assert 'channelPhase' not in themed
     assert 'function scheduleFrame' in themed
@@ -194,10 +194,22 @@ def test_environment_reflections_cover_the_full_ribbon():
 
 def test_chrome_uses_asymmetric_curled_sheet_geometry():
     themed = apply_arctic_theme('<html><head></head><body></body></html>')
-    assert 'vec2 sheetProfile' in themed
-    assert 'vec2 p=sheetProfile(k,f,adv)' in themed
-    assert 'x+.90*k*sin(f*.92+.5)+.28*sin(k*3.+f*.82)' in themed
+    assert 'vec3 sculptedLoft' in themed
+    assert 'vec3 p=sculptedLoft(x,k,time)' in themed
+    assert 'x+.75*k*sin(x*.31+.7)+.26*k*k*sin(x*.5)' in themed
     assert 'energyEmission' not in themed
     assert 'channelPhase' not in themed
     assert 'grid-template-columns:' not in themed
+    assert 'pointerdown' not in themed
+
+
+def test_chrome_uses_mipmapped_studio_environment():
+    themed = apply_arctic_theme('<html><head></head><body></body></html>')
+    assert 'function createStudioMap()' in themed
+    assert 'gl.TEXTURE_CUBE_MAP_POSITIVE_X+face' in themed
+    assert 'gl.LINEAR_MIPMAP_LINEAR' in themed
+    assert 'gl.generateMipmap(gl.TEXTURE_CUBE_MAP)' in themed
+    assert 'textureCube(studioMap' in themed
+    assert 'vec3 sculptedLoft' in themed
+    assert 'function scheduleFrame' in themed
     assert 'pointerdown' not in themed
