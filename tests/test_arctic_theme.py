@@ -138,3 +138,15 @@ def test_liquid_chrome_hd_ripples_preserve_layout():
     assert 'const hero=ribbonMesh()' in themed
     assert 'grid-template-columns:' not in themed
     assert 'pointerdown' not in themed
+
+
+def test_viscous_chrome_uses_bounded_fixed_step_motion():
+    themed = apply_arctic_theme('<html><head></head><body></body></html>')
+    assert 'uniform float fluid[32]' in themed
+    assert 'function stepFluid(dt,driveX,driveY)' in themed
+    assert 'stepFluid(1/120,smX,drive)' in themed
+    assert 'gl.uniform1fv(uni["fluid[0]"],fluid)' in themed
+    assert 'data-ke-fluid' in themed
+    assert 'wakeStart' not in themed
+    assert 'pointerdown' not in themed
+    assert 'grid-template-columns:' not in themed
