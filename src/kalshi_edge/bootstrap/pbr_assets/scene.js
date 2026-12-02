@@ -271,25 +271,66 @@ export function startScene(T,Reflector,canvas,onFailure){
   if(chrome.envMap!==studioTarget.texture){chrome.envMap=studioTarget.texture;chrome.needsUpdate=true;}
   envColor=rgb.slice();lastEnv=now;
  }
+ // Linear HDR scene capture, with a quarter-resolution, separable optical bloom.
+ // UI stays outside this pipeline. Only actual high-radiance emitters bloom.
+ const sceneTarget=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:true,samples:Math.min(2,renderer.capabilities.maxSamples||0)});
+ const bloomA=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false});
+ const bloomB=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false});
+ const postScene=new T.Scene(),postCamera=new T.OrthographicCamera(-1,1,1,-1,0,1);
+ const postVertex=`varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}`;
+ const blurMaterial=new T.ShaderMaterial({uniforms:{source:{value:null},stepUV:{value:new T.Vector2()},bloomThreshold:{value:1.2},extract:{value:1}},
+ vertexShader:postVertex,fragmentShader:`
+  varying vec2 vUv;uniform sampler2D source;uniform vec2 stepUV;uniform float bloomThreshold,extract;
+  vec3 lightAt(vec2 p){vec3 c=texture2D(source,clamp(p,0.,1.)).rgb;
+   float peak=max(c.r,max(c.g,c.b));float w=smoothstep(bloomThreshold,bloomThreshold+1.,peak);
+   return mix(c,c*w,extract);}
+  void main(){vec3 c=lightAt(vUv)*.227027;
+   c+=(lightAt(vUv+stepUV*1.384615)+lightAt(vUv-stepUV*1.384615))*.316216;
+   c+=(lightAt(vUv+stepUV*3.230769)+lightAt(vUv-stepUV*3.230769))*.070270;
+   gl_FragColor=vec4(c,1.);
+  }`,depthTest:false,depthWrite:false,toneMapped:false});
+ const compositeMaterial=new T.ShaderMaterial({uniforms:{source:{value:sceneTarget.texture},bloom:{value:bloomB.texture}},
+ vertexShader:postVertex,fragmentShader:`
+  varying vec2 vUv;uniform sampler2D source,bloom;
+  void main(){
+   vec3 c=texture2D(source,vUv).rgb+texture2D(bloom,vUv).rgb*.21;
+   vec2 p=(vUv-.5)*2.;float vignette=1.-.13*smoothstep(.65,1.40,length(p));
+   gl_FragColor=vec4(c*vignette,1.);
+   #include <tonemapping_fragment>
+   #include <colorspace_fragment>
+  }`,depthTest:false,depthWrite:false});
+ const screenQuad=new T.Mesh(new T.PlaneGeometry(2,2),blurMaterial);screenQuad.frustumCulled=false;postScene.add(screenQuad);
+ function renderCinematic(){
+  renderer.setRenderTarget(sceneTarget);renderer.render(scene,camera);
+  screenQuad.material=blurMaterial;blurMaterial.uniforms.source.value=sceneTarget.texture;
+  blurMaterial.uniforms.stepUV.value.set(1.8/bloomA.width,0);blurMaterial.uniforms.extract.value=1;
+  renderer.setRenderTarget(bloomA);renderer.render(postScene,postCamera);
+  blurMaterial.uniforms.source.value=bloomA.texture;blurMaterial.uniforms.stepUV.value.set(0,1.8/bloomA.height);blurMaterial.uniforms.extract.value=0;
+  renderer.setRenderTarget(bloomB);renderer.render(postScene,postCamera);
+  screenQuad.material=compositeMaterial;renderer.setRenderTarget(null);renderer.render(postScene,postCamera);
+ }
  function resize(){
   const w=Math.max(1,innerWidth),h=Math.max(1,innerHeight),ratio=Math.min((devicePixelRatio||1)*(ultra?1.25:1),3840/w,2160/h);
   renderer.setPixelRatio(ratio);renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();camera.projectionMatrix.elements[9]=.30;camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
   mirror.getRenderTarget().setSize(Math.max(1,Math.min(1536,Math.round(w*ratio*.65))),Math.max(1,Math.min(864,Math.round(h*ratio*.65))));
   mirror.material.uniforms.texel.value.set(1/mirror.getRenderTarget().width,1/mirror.getRenderTarget().height);
+  sceneTarget.setSize(canvas.width,canvas.height);
+  const bw=Math.max(1,Math.ceil(canvas.width/4)),bh=Math.max(1,Math.ceil(canvas.height/4));
+  bloomA.setSize(bw,bh);bloomB.setSize(bw,bh);
   status.setAttribute("data-ke-resolution",canvas.width+"x"+canvas.height);
  }
  function save(){try{sessionStorage.setItem(keyName,JSON.stringify({rgb,tone,phase:phase(performance.now()),savedAt:Date.now()}));}catch(_){}}
  function stop(){stopped=true;if(raf)cancelAnimationFrame(raf);raf=0;}
  function start(){if(failed||document.hidden)return;stopped=false;if(!raf)raf=requestAnimationFrame(draw);}
  let observer=null;
- function dispose(){stop();for(const off of listeners)off();observer?.disconnect();scene.traverse(o=>{o.geometry?.dispose();if(o.material){for(const m of [].concat(o.material))m.dispose();}});for(const t of resources)t.dispose();mirror.getRenderTarget().dispose();studioTarget?.dispose();hdr.dispose();pmrem.dispose();renderer.dispose();}
+ function dispose(){stop();for(const off of listeners)off();observer?.disconnect();scene.traverse(o=>{o.geometry?.dispose();if(o.material){for(const m of [].concat(o.material))m.dispose();}});for(const t of resources)t.dispose();mirror.getRenderTarget().dispose();studioTarget?.dispose();hdr.dispose();pmrem.dispose();sceneTarget.dispose();bloomA.dispose();bloomB.dispose();screenQuad.geometry.dispose();blurMaterial.dispose();compositeMaterial.dispose();renderer.dispose();}
  function fail(e){if(failed)return;failed=true;try{dispose();}finally{onFailure(e);}}
  function draw(now){
   raf=0;if(stopped||failed||document.hidden)return;
   try{
    const dt=clamp((now-last)/1000,0,.05);last=now;const k=1-Math.exp(-dt*3);mx+=(px-mx)*k;my+=(py-my)*k;
    if(reduced()){mx=0;my=0;}camera.position.set(mx*.14,-1.5+my*.06,20.5);camera.lookAt(camera.position.x,camera.position.y,0);
-   updatePalette(now);ribbon.update(phase(now));capture(now);renderer.shadowMap.needsUpdate=true;renderer.render(scene,camera);
+   updatePalette(now);ribbon.update(phase(now));capture(now);renderer.shadowMap.needsUpdate=true;renderCinematic();
    if(frames===0){const error=renderer.getContext().getError();if(error!==0)throw Error("PBR draw error "+error);}
    canvas.classList.add("ke-ready");status.setAttribute("data-ke-renderer","three-pbr-r180");status.setAttribute("data-ke-architecture","pbr-hall-v28");
    status.setAttribute("data-ke-frame",String(++frames));status.setAttribute("data-ke-time",phase(now).toFixed(3));status.setAttribute("data-ke-motion",reduced()?"reduced":"live");status.setAttribute("data-ke-heartbeat",String(Math.round(now)));
