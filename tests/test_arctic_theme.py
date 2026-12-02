@@ -239,3 +239,13 @@ def test_liquid_chrome_reflects_visible_folds_with_depth():
     assert 'function scheduleFrame' in themed
     assert 'pointerdown' not in themed
     assert 'grid-template-columns:' not in themed
+
+
+def test_brutalist_room_and_forecast_palette_are_live_and_decorative():
+    themed = apply_arctic_theme('<html><head></head><body data-page="trade"><div id="direction">UP</div></body></html>')
+    for expected in ('function forecastTone()', 'function advancePalette(now)', 'function buildBrutalistRoom()', 'uniform vec3 accentLight', 'uniform float mirrorPass', 'mesh(room.floor,2,0,1)', 'data-ke-forecast-tone', 'function scheduleFrame', 'vec3 traceFoldReflection', 'new MutationObserver', 'NEUTRAL:[1.,1.,1.]', '--ke-rgb'):
+        assert expected in themed
+    assert '<div id="direction">UP</div>' in themed
+    assert 'pointerdown' not in themed
+    assert 'grid-template-columns:' not in themed
+    assert 'fetch(' not in themed
