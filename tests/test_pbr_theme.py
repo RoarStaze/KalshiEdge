@@ -108,7 +108,7 @@ def test_vendored_renderer_accepts_windows_checkout_line_endings(tmp_path, monke
 def test_weathered_pbr_scene_has_distinct_material_maps_and_local_shadow_lights():
     scene = (Path(pbr_theme.__file__).parent / "pbr_assets" / "scene.js").read_text(encoding="utf-8")
     for token in ("function materialNoise", "chromeMaps=texture(2)", "new T.SpotLight",
-                  "spot.castShadow=true", "pbr-hall-v25", "floorWear"):
+                  "spot.castShadow=true", "pbr-hall-v26", "floorWear"):
         assert token in scene
     assert "fetch(" not in scene
 
