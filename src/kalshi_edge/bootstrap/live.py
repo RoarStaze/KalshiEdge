@@ -801,6 +801,16 @@ async def _run_live_async(collector: CollectorSettings, bootstrap: BootstrapSett
                 "READ-ONLY 480S SHADOW DISABLED: invalid frozen artifact "
                 f"({type(exc).__name__})", flush=True,
             )
+    # Optional V5 research model. Never load it as the production default.
+    xgb_v5_model = None
+    xgb_v5_path = bootstrap.bootstrap_dir.resolve() / "research/480_xgb_v5/frozen.json"
+    if xgb_v5_path.is_file():
+        try:
+            from .xgb_v5 import load_frozen
+            xgb_v5_model = load_frozen(xgb_v5_path)
+            print(f"READ-ONLY XGB V5 SHADOW ENABLED: {xgb_v5_model.metadata['sha256']}", flush=True)
+        except Exception as exc:
+            print(f"READ-ONLY XGB V5 SHADOW DISABLED: {type(exc).__name__}", flush=True)
     kalshi = KalshiLiveFeed(collector, series_ticker=bootstrap.series_ticker)
     binance = BinanceLiveFeed(bootstrap.binance_symbol)
 
@@ -906,6 +916,18 @@ async def _run_live_async(collector: CollectorSettings, bootstrap: BootstrapSett
                         f"RESEARCH 480S FEATURE SNAPSHOT FAILED: {type(exc).__name__}",
                         flush=True,
                     )
+            # The incumbent and its causal snapshot have already been persisted.
+            # Never consult challenger output on the decision or trading path.
+            if saved_path is not None and xgb_v5_model is not None:
+                try:
+                    from .xgb_v5 import capture
+                    xgb_path = await asyncio.to_thread(
+                        capture, bootstrap.bootstrap_dir, xgb_v5_model, final,
+                    )
+                    if xgb_path is not None:
+                        print(f"RESEARCH XGB V5 SHADOW: {xgb_path}", flush=True)
+                except Exception as exc:
+                    print(f"RESEARCH XGB V5 SHADOW FAILED: {type(exc).__name__}", flush=True)
             sleep_seconds = max(0.001, 1.0 - ((time.time_ns() - now_ns) / NS))
             await asyncio.sleep(sleep_seconds)
 
