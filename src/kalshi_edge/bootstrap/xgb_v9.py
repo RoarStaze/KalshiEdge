@@ -283,7 +283,7 @@ def run(root,rounds=120,threads=4,*,official_only=False,experiment=None,fit=None
     values.update(incumbent=q,v5=p)
     historical=dict(**_summaries(y[n:],values,"incumbent"),scored_markets=len(tail),
                     distribution_diagnostics=_diagnostics(x[n:],price[n:],names,quant),
-                    frozen_gate={k:gate_metrics(y[n:],values[k],t) for k,t in stage[3].items()},
+                    frozen_gate={k:gate_metrics(y[n:],values[k],t) for k,t in stage[-1].items()},
                     live_fusion_replayed=False)
     mask=np.asarray([r.checkpoint_ts_ns>bundle.boundaries.calibration_end_ts_ns for r in tail])
     if mask.any():
@@ -307,7 +307,7 @@ def run(root,rounds=120,threads=4,*,official_only=False,experiment=None,fit=None
         pred,_=score(stage,np.asarray(xx),names,threads)
         pred.update(incumbent=np.asarray(qq),v5=np.asarray(pp))
         live.update(_summaries(np.asarray(yy),pred,"incumbent"),
-                    frozen_gate={k:gate_metrics(np.asarray(yy),pred[k],t) for k,t in stage[3].items()})
+                    frozen_gate={k:gate_metrics(np.asarray(yy),pred[k],t) for k,t in stage[-1].items()})
     return dict(status="HISTORICAL_RESEARCH_ONLY",promotion_allowed=False,production_changed=False,
                 protected_lockbox_used=False,target_audit=audit,development_markets=n,
                 development=development,reserved_history=historical,saved_live_history=live,
