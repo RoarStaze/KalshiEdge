@@ -130,3 +130,37 @@ def test_production_module_transport_is_same_origin_and_allowlisted():
     assert pbr_theme.renderer_asset("/assets/ke-pbr/LICENSE") is None
     assert "script-src 'self' 'unsafe-inline'" in pbr_theme.DASHBOARD_CSP
     assert "blob:" not in pbr_theme.DASHBOARD_CSP
+
+
+def test_sculpted_ribbon_is_volumetric_and_never_folds_longitudinally(tmp_path):
+    import shutil
+    import subprocess
+    import pytest
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node unavailable")
+    assets = Path(pbr_theme.__file__).parent / "pbr_assets"
+    shutil.copyfile(assets / "scene.js", tmp_path / "scene.mjs")
+    script = tmp_path / "shape.mjs"
+    script.write_text("""
+import {shellPoint,studioRadiance} from "./scene.mjs";
+for(let t=0;t<=60;t+=.5)for(let x=-18;x<=18;x+=.5){
+ for(let j=0;j<32;j++){
+  const a=j*Math.PI/16,p=shellPoint(x,a,t);
+  if(Math.abs(p[0]-x)>1e-8)throw Error("longitudinal fold");
+ }
+ const p=shellPoint(x,Math.PI/2,t),q=shellPoint(x,3*Math.PI/2,t);
+ if(Math.hypot(...p.map((v,i)=>v-q[i]))<.9)throw Error("paper-thin cross section");
+}
+let low=Infinity,high=0,colored=0;
+for(let i=0;i<360;i++)for(let j=1;j<90;j++){
+ const a=i*Math.PI/180,e=(j-45)*Math.PI/90;
+ const d=[Math.cos(e)*Math.cos(a),Math.sin(e),Math.cos(e)*Math.sin(a)];
+ const c=studioRadiance(d,[1,.018,.065]);
+ if(!c.every(v=>Number.isFinite(v)&&v>=0))throw Error("invalid radiance");
+ low=Math.min(low,...c);high=Math.max(high,...c);
+ if(c[0]>c[1]*2)colored++;
+}
+if(low<.015||high<3||colored<1000)throw Error("inadequate studio dynamic range");
+""", encoding="utf-8")
+    subprocess.run([node, str(script)], check=True, timeout=60)
