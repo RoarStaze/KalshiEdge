@@ -46,6 +46,27 @@ def scene_bundle() -> dict[str, str]:
         return {}
 
 
+DASHBOARD_CSP = ("default-src 'none'; style-src 'unsafe-inline'; "
+                 "script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self'")
+_ASSET_ROUTES = {"/assets/ke-pbr/" + name: name for name in
+                 ("three.core.min.js", "three.module.min.js", "Reflector.js", "scene.js")}
+
+
+@lru_cache(maxsize=4)
+def renderer_asset(path: str) -> bytes | None:
+    """Serve only verified, bundled renderer modules; no arbitrary file paths."""
+    name = _ASSET_ROUTES.get(path)
+    if name is None or not vendor_verified():
+        return None
+    try:
+        data = (_ASSETS / name).read_bytes()
+        if name == "Reflector.js":
+            data = data.replace(b"from 'three'", b'from "./three.module.min.js"')
+        return data
+    except OSError:
+        return None
+
+
 def wrap_scene(legacy: str) -> str:
     """Keep a single script tag, with a local-only module loader and fail-safe fallback."""
     assets = scene_bundle()
@@ -56,9 +77,7 @@ def wrap_scene(legacy: str) -> str:
             'document.documentElement.setAttribute("data-ke-pbr-fallback",'
             '"asset verification or read failed");keLegacyStart();</script>'
         )
-    return prefix + _LOADER.replace(
-        "__LOCAL_BUNDLE__", json.dumps(assets, separators=(",", ":"))
-    ) + "</script>"
+    return prefix + _LOADER + "</script>"
 
 
 _STATUS = r"""
@@ -68,7 +87,7 @@ _STATUS = r"""
  function update(){
   const mode=root.getAttribute("data-ke-renderer")||"initializing";
   const error=root.getAttribute("data-ke-pbr-fallback");
-  const label=mode==="three-pbr-r180"?"PBR V25 · Three.js":mode==="pbr-loading"?"PBR · loading":mode==="webgl-3d"?"Legacy WebGL":mode==="software-3d"?"Software renderer":mode;
+  const label=mode==="three-pbr-r180"?"PBR V26 · Three.js":mode==="pbr-loading"?"PBR · loading":mode==="webgl-3d"?"Legacy WebGL":mode==="software-3d"?"Software renderer":mode;
   el.textContent=label+(error?" · fallback: "+error:"");
   el.hidden=false;
  }
@@ -82,30 +101,23 @@ _LOADER = r"""
  const q=new URLSearchParams(location.search),status=document.documentElement;
  if(q.get("renderer")==="legacy"){keLegacyStart();return;}
  const canvas=document.getElementById("ke-ice-canvas");if(!canvas)return;
- const bundle=__LOCAL_BUNDLE__,urls=[];let fallenBack=false;
+ let fallenBack=false;
  function fallback(error){
   if(fallenBack)return;fallenBack=true;
   console.warn("KalshiEdge PBR unavailable; using legacy renderer",error);
   const replacement=canvas.cloneNode(false);replacement.classList.remove("ke-ready");canvas.replaceWith(replacement);
   status.setAttribute("data-ke-pbr-fallback",String(error?.message||error).slice(0,160));keLegacyStart();
  }
- async function decode(value){
-  const bytes=Uint8Array.from(atob(value),c=>c.charCodeAt(0));
-  const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
-  return new Response(stream).text();
- }
- function moduleUrl(source){const url=URL.createObjectURL(new Blob([source],{type:"text/javascript"}));urls.push(url);return url;}
  try{
   status.setAttribute("data-ke-renderer","pbr-loading");
-  const [core,webgl,reflector,scene]=await Promise.all(["three.core.min.js","three.module.min.js","Reflector.js","scene.js"].map(k=>decode(bundle[k])));
-  const coreUrl=moduleUrl(core);
-  const threeUrl=moduleUrl(webgl.replaceAll("./three.core.min.js",coreUrl));
-  const reflectorUrl=moduleUrl(reflector.replace(/from\s*['"]three['"]/g,"from '"+threeUrl+"'"));
-  const sceneUrl=moduleUrl(scene);
-  const [T,R,S]=await Promise.all([import(threeUrl),import(reflectorUrl),import(sceneUrl)]);
+  const [T,R,S]=await Promise.all([
+    import("/assets/ke-pbr/three.module.min.js"),
+    import("/assets/ke-pbr/Reflector.js"),
+    import("/assets/ke-pbr/scene.js")
+  ]);
   if(T.REVISION!=="180")throw Error("Unexpected Three.js revision");
   S.startScene(T,R.Reflector,canvas,fallback);
  }catch(error){fallback(error);}
- finally{for(const url of urls)URL.revokeObjectURL(url);}
+
 })();
 """
