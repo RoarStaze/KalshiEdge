@@ -22,7 +22,9 @@ _VENDOR = {
 def vendor_verified() -> bool:
     try:
         for name, expected in _VENDOR.items():
-            raw = (_ASSETS / name).read_bytes()
+            # Git's Windows text checkout may convert LF to CRLF.
+            # Verify canonical Git blob bytes; no other modification is accepted.
+            raw = (_ASSETS / name).read_bytes().replace(b"\r\n", b"\n")
             actual = hashlib.sha1(f"blob {len(raw)}\0".encode() + raw).hexdigest()
             if actual != expected:
                 return False

@@ -642,12 +642,13 @@ function upload(vertices,indices){
 }
 /* One indexed, closed cross-section surface, generated entirely by the GPU. */
 function ribbonMesh(){
- const v=[],ind=[],rows=464,sides=136;
- for(let i=0;i<=rows;i++){
-  const u=-.52+i/rows*2.04;
+ const v=[],ind=[],rows=464,sides=136,pad=6,total=rows+2*pad;
+ for(let i=0;i<=total;i++){
+  const ring=i-pad;
+  const u=ring<0?-.52+ring*.14:ring>rows?1.52+(ring-rows)*.14:-.52+ring/rows*2.04;
   for(let j=0;j<=sides;j++)v.push(0,0,0,0,0,1,1,0,0,u,j/sides);
  }
- for(let i=0;i<rows;i++)for(let j=0;j<sides;j++){
+ for(let i=0;i<total;i++)for(let j=0;j<sides;j++){
   const a=i*(sides+1)+j,b=a+sides+1;ind.push(a,b,a+1,a+1,b,b+1);
  }
  return upload(v,ind);

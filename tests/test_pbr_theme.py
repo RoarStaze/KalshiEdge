@@ -53,3 +53,53 @@ for(const t of [0,2,5,10,20,40])for(let x=-18;x<=18;x+=.4)for(let k=-.98;k<=.98;
 console.log("Checked "+checked+" transformed vertices using Three.js "+T.REVISION);
 """, encoding="utf-8")
     subprocess.run([node, str(check)], check=True, timeout=60)
+
+
+def test_ribbon_end_rings_stay_outside_ultrawide_frustum(tmp_path):
+    import shutil
+    import subprocess
+    import pytest
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node unavailable")
+    assets = Path(pbr_theme.__file__).parent / "pbr_assets"
+    shutil.copyfile(assets / "three.core.min.js", tmp_path / "core.mjs")
+    shutil.copyfile(assets / "scene.js", tmp_path / "scene.mjs")
+    check = tmp_path / "edge.mjs"
+    check.write_text("""
+import * as T from "./core.mjs";
+import {makeRibbon,shellPoint} from "./scene.mjs";
+for(const [rows,sides] of [[144,56],[200,80]]){
+ const ribbon=makeRibbon(T,rows,sides),stride=sides+1;
+ for(const t of [0,2,5,10,20,40,60]){
+  ribbon.update(t);
+  const p=ribbon.geometry.attributes.position.array;
+  const ringCount=p.length/(3*stride);
+  for(const side of [-1,1])for(let j=0;j<=sides;j++){
+   const i=((side<0?0:ringCount-1)*stride+j)*3;
+   const x=p[i]*.85,z=p[i+2]*.65+9.5;
+   const ndc=(side*x-.14)/((20.5-z)*Math.tan(47.55*Math.PI/360)*5);
+   if(!(ndc>1.15))throw Error("End ring visible: "+ndc);
+  }
+  const extra=(ringCount-rows-1)/2;
+  for(let i=0;i<=rows;i+=12)for(let j=0;j<=sides;j+=4){
+   const v=shellPoint(-18+36*i/rows,(j===sides?0:j)*2*Math.PI/sides,t);
+   const n=((extra+i)*stride+j)*3;
+   if(Math.abs(p[n]-v[0]*1.55)>1e-5||Math.abs(p[n+1]-(v[1]-.16))>1e-5||Math.abs(p[n+2]-v[2])>1e-5)throw Error("Original loft changed");
+  }
+ }
+}
+""", encoding="utf-8")
+    subprocess.run([node, str(check)], check=True, timeout=60)
+
+
+def test_vendored_renderer_accepts_windows_checkout_line_endings(tmp_path, monkeypatch):
+    assets = Path(pbr_theme.__file__).parent / "pbr_assets"
+    for name in pbr_theme._VENDOR:
+        raw = (assets / name).read_bytes()
+        (tmp_path / name).write_bytes(raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    monkeypatch.setattr(pbr_theme, "_ASSETS", tmp_path)
+    assert pbr_theme.vendor_verified()
+    path = tmp_path / "Reflector.js"
+    path.write_bytes(path.read_bytes() + b"// unexpected modification")
+    assert not pbr_theme.vendor_verified()
