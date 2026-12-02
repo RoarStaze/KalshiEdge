@@ -215,33 +215,35 @@ float viscousHeight(float x){
  float a=fluid[i>0?i-1:0],b=fluid[i],c=fluid[i+1],d=fluid[i<30?i+2:31];
  return .5*((2.*b)+(-a+c)*t+(2.*a-5.*b+4.*c-d)*t*t+(-a+3.*b-3.*c+d)*t*t*t);
 }
-// Cross-section is a curled sheet mid-surface, not a radial corrugation.
-vec2 sheetProfile(float k,float f,float adv){
- float c1=-.42+.26*sin(f*1.2+.45),c2=.34+.21*sin(f*.97-1.1);
- float q1=(k-c1)/(.29+.07*cos(f*.88)),q2=(k-c2)/(.34+.09*sin(f*.72));
- float A=exp(-q1*q1),B=exp(-q2*q2);
- float width=2.65+.27*sin(f*.73+.6);
- float y=width*k+.28*sin(k*2.2+f*1.15)+.25*k*sin(f*1.75+.8);
- float z=(1.1+.52*sin(f*1.3+.9))*A-(1.22+.46*cos(f*.82-.4))*B+.56*k*sin(f*1.1+.1);
- z+=.34*sin(k*3.7-adv*1.65)*(.7+.3*cos(k*3.));
- return vec2(y,z);
+// A single continuous loft. Three broad sculpted folds have independent
+// longitudinal paths, so reflections do not follow parallel corrugations.
+float bell(float x){return exp(-x*x);}
+vec3 sculptedLoft(float x,float k,float phaseTime){
+ float t=phaseTime;
+ float center=1.22*bell((x+12.)/4.8)-1.82*bell((x+5.1)/4.7)+1.52*bell((x-4.7)/5.5)+.86*smoothstep(0.,12.,x);
+ center+=.23*sin(x*.46-t*.58)+.12*sin(x*.78-t*.87);
+ float width=2.74+.42*bell((x+5.)/5.)+.43*bell((x-9.)/5.)+.18*sin(x*.21+.9);
+ float curl=.56*sin(x*.20+.35)+.16*sin(x*.36-.4)+.07*sin(x*.32-t*.51);
+ float r1=-.56+.20*sin(x*.42-.6)+.10*sin(x*.66-t*.32);
+ float r2=.06+.21*sin(x*.32+1.8);
+ float r3=.58+.12*sin(x*.55+.3);
+ float A=bell((k-r1)/(.25+.06*bell(x*.17)));
+ float B=bell((k-r2)/(.29+.06*sin(x*.23+1.)));
+ float C=bell((k-r3)/(.22+.07*bell((x-5.)*.20)));
+ float depth=(.88+.50*bell((x+6.)*.19))*A-(.58+.65*bell((x-1.)*.20))*B+( .38+.90*bell((x-5.)*.20))*C;
+ depth+=.55*k*sin(x*.32+.9)+.22*sin(x*.58-k*3.2-t*.60);
+ float y=width*k+.36*k*k*sin(x*.29-.7);
+ float cs=cos(curl),sn=sin(curl);
+ float z=.75*sin(x*.22-.7)+.23*sin(x*.44-t*.42);
+ return vec3(x+.75*k*sin(x*.31+.7)+.26*k*k*sin(x*.5),center+y*cs-depth*sn,z+y*sn+depth*cs);
 }
 vec3 liquidDeform(vec2 st){
- float a=st.y*6.28318530718,x=(st.x-.5)*30.;
- float f=x*.25,adv=f-time*.34,k=cos(a);
- float center=1.60*sin(f-.42)+.46*sin(f*1.7+.9)+.055*x;
- center+=.22*sin(adv*1.55)+.075*sin(f*2.3-time*.55);
- float z=.72*cos(f+.35)+.22*sin(adv*1.3);
- float twist=.69*sin(f*.88-.22)+.33*cos(f*1.42+.3)+.11*sin(adv);
- vec2 p=sheetProfile(k,f,adv);
- p.y+=sin(a)*(.29+.09*(1.-k*k));
- float c=cos(twist),ss=sin(twist);
- p=vec2(p.x*c-p.y*ss,p.x*ss+p.y*c);
- float fluidY=viscousHeight(x);
- center+=fluidY*.10;
- z+=fluidY*.05;
- // Oblique folds change longitudinal position as well as depth.
- return vec3(x+.90*k*sin(f*.92+.5)+.28*sin(k*3.+f*.82),center+p.x,z+p.y);
+ float a=st.y*6.28318530718,x=(st.x-.5)*30.,k=cos(a);
+ vec3 p=sculptedLoft(x,k,time);
+ p.z+=sin(a)*(.20+.045*(1.-k*k));
+ float h=viscousHeight(x);
+ p.y+=h*.10;p.z+=h*.05;
+ return p;
 }
 void main(){
  tex=uv;
@@ -267,39 +269,18 @@ varying vec3 norm;
 varying vec3 along;
 varying vec2 tex;
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-// Continuous HDR-style environment lighting. Angular softboxes remain visible
-// at the ends of the ribbon, unlike the short finite panels in V7.
-vec3 studioLobe(vec3 r,vec3 direction,vec2 extent,vec3 radiance,float roughness){
- vec3 d=normalize(direction);
- vec3 right=normalize(cross(vec3(0.,1.,0.),d));
- vec3 up=cross(d,right);
- float f=dot(r,d);
- vec2 q=vec2(dot(r,right),dot(r,up));
- vec2 size=extent+vec2(roughness);
- // Smooth angular falloff, without ray-plane grazing discontinuities.
- float profile=exp(-dot(q/size,q/size)*1.25)*smoothstep(0.,.65,f);
- return radiance*profile;
-}
+// Reflection radiance is sampled from a real mipmapped 3D environment
+// cubemap. Color does not depend on the mesh's UV coordinates.
+uniform samplerCube studioMap;
 vec3 studio(vec3 p,vec3 r,float roughness){
- vec3 c=vec3(.00025,.00035,.00055);
- // Separate, localized virtual photographic sources with smooth falloff.
- vec3 key=normalize(vec3(-.45-p.x*.025,.80,.58));
- vec3 fill=normalize(vec3(.42-p.x*.022,-.52,.78));
- c+=studioLobe(r,key,vec2(.36,.20),vec3(1.65,1.76,1.90),roughness);
- c+=studioLobe(r,key,vec2(.53,.36),vec3(.083,.10,.13),roughness);
- c+=studioLobe(r,fill,vec2(.31,.23),vec3(.90,1.00,1.12),roughness);
- c+=studioLobe(r,vec3(-.86,-.13,-.48),vec2(.24,.52),vec3(.49,.54,.65),roughness);
- c+=studioLobe(r,vec3(.49,.63,-.61),vec2(.34,.23),vec3(.95,1.02,1.13),roughness);
- c+=studioLobe(r,vec3(.12,.96,.22),vec2(.32,.13),vec3(.80,.88,.98),roughness);
- vec3 D=vec3(-.65+.10*sin(time*.32),-.34,.70);
- vec3 E=vec3(.83,.21+.08*cos(time*.29),.52);
- D.xy+=pointer*vec2(.085,.055);E.xy+=pointer*vec2(.065,.045);
- c+=studioLobe(r,D,vec2(.28,.29),vec3(.003,.125,.34)*(1.+.12*sin(time*.72)),roughness);
- c+=studioLobe(r,E,vec2(.26,.34),vec3(.003,.13,.37)*(1.+.13*cos(time*.63)),roughness);
- c+=studioLobe(r,vec3(.12,-.84,-.54),vec2(.44,.30),vec3(.001,.055,.16),roughness);
- c+=studioLobe(r,vec3(-.32,.20,-.92),vec2(.34,.32),vec3(.001,.038,.12),roughness);
- c+=vec3(.003,.004,.006)*max(r.y,0.);
- return c;
+ float a=.055*sin(time*.31)+pointer.x*.055;
+ float b=.045*cos(time*.27)+pointer.y*.038;
+ mat3 Y=mat3(cos(a),0.,-sin(a),0.,1.,0.,sin(a),0.,cos(a));
+ mat3 X=mat3(1.,0.,0.,0.,cos(b),sin(b),0.,-sin(b),cos(b));
+ vec3 ray=Y*X*r;
+ // Radiance was stored using square-root encoding to retain dark detail.
+ vec3 enc=textureCube(studioMap,ray,roughness*20.).rgb;
+ return enc*enc*4.;
 }
 vec3 film(vec3 c){c=max(c,vec3(0.));return clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.);}
 void main(){
@@ -312,9 +293,9 @@ void main(){
  if(dot(n,v)<0.)n=-n;
  vec3 r=reflect(-v,n);
  float fres=pow(1.-max(dot(n,v),0.),5.);
- float roughness=.012+.009*(.5+.5*sin(world.x*.21+world.z*.38));
+ float roughness=.042+.013*(.5+.5*sin(world.x*.21+world.z*.38));
  // Neutral black chrome. All colored radiance comes from the studio rig.
- vec3 conductor=mix(vec3(.82,.84,.87),vec3(.97),fres);
+ vec3 conductor=mix(vec3(.69,.72,.76),vec3(.97),fres);
  vec3 c=studio(world,r,roughness)*conductor;
  c=pow(film(c),vec3(.4545));
  c+=(hash(gl_FragCoord.xy)-.5)*.0012;
@@ -332,7 +313,7 @@ const program=gl.createProgram();gl.attachShader(program,vs);gl.attachShader(pro
 if(!gl.getProgramParameter(program,gl.LINK_STATUS)){console.error("KalshiEdge 3D link:",gl.getProgramInfoLog(program));gl.deleteProgram(program);startSoftware3D("WebGL program link failed");return;}
 gl.useProgram(program);
 const attr=Object.fromEntries(["position","normal","tangent","uv"].map(n=>[n,gl.getAttribLocation(program,n)]));
-const uni=Object.fromEntries(["vp","backdrop","time","pointer","phase","eye","alloy","wake","fluid[0]"].map(n=>[n,gl.getUniformLocation(program,n)]));
+const uni=Object.fromEntries(["vp","backdrop","time","pointer","phase","eye","alloy","wake","fluid[0]","studioMap"].map(n=>[n,gl.getUniformLocation(program,n)]));
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const mix=(a,b,t)=>a+(b-a)*t;
 const add=(a,b)=>a.map((x,i)=>x+b[i]);
@@ -361,6 +342,47 @@ function ribbonMesh(){
 }
 const bg=upload([-1,-1,0,0,0,1,1,0,0,0,0, 3,-1,0,0,0,1,1,0,0,1,0, -1,3,0,0,0,1,1,0,0,0,1],[0,1,2]);
 const hero=ribbonMesh();
+// Build an offline, linear-light studio environment. The RGB texture uses
+// sqrt(radiance/4) encoding, preserving HDR highlights in WebGL 1.
+function createStudioMap(){
+ const n=256,tex=gl.createTexture(),target=gl.TEXTURE_CUBE_MAP;
+ gl.activeTexture(gl.TEXTURE0);gl.bindTexture(target,tex);
+ const lamps=[
+  [[-.45,.72,.65],.50,.20,[2.05,2.18,2.35]],
+  [[-.45,.72,.65],.80,.43,[.10,.13,.18]],
+  [[.53,-.49,.76],.39,.24,[.86,.92,1.02]],
+  [[.53,-.49,.76],.69,.46,[.06,.07,.095]],
+  [[.32,.76,-.57],.39,.33,[1.25,1.35,1.48]],
+  [[-.86,-.17,-.48],.21,.52,[.58,.65,.73]],
+  [[.08,.97,.17],.35,.23,[.60,.71,.88]],
+  [[-.63,-.32,.72],.36,.30,[.004,.20,.60]],
+  [[.83,.20,.52],.32,.44,[.002,.20,.50]],
+  [[-.22,.16,-.96],.44,.29,[.003,.11,.33]],
+  [[.12,-.85,-.53],.56,.36,[.002,.055,.18]]
+ ].map(([dir,w,h,color])=>{const d=unit(dir),right=unit(cross([0,1,0],d));return {d,right,up:cross(d,right),w,h,color};});
+ const faces=[(u,v)=>[1,-v,-u],(u,v)=>[-1,-v,u],(u,v)=>[u,1,v],(u,v)=>[u,-1,-v],(u,v)=>[u,-v,1],(u,v)=>[-u,-v,-1]];
+ for(let face=0;face<6;face++){
+  const data=new Uint8Array(n*n*4);
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+   const d=unit(faces[face]((i+.5)*2/n-1,(j+.5)*2/n-1));
+   const ambient=.0005+.005*Math.max(d[1],0),c=[ambient*.75,ambient*.85,ambient];
+   for(const L of lamps){
+    const front=dot(d,L.d);if(front<=0)continue;
+    const x=dot(d,L.right)/L.w,y=dot(d,L.up)/L.h;
+    const fall=Math.exp(-1.8*(x*x+y*y))*Math.min(1,front*2);
+    for(let k=0;k<3;k++)c[k]+=L.color[k]*fall;
+   }
+   const o=(j*n+i)*4;for(let k=0;k<3;k++)data[o+k]=Math.round(255*Math.sqrt(clamp(c[k]/4,0,1)));data[o+3]=255;
+  }
+  gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X+face,0,gl.RGBA,n,n,0,gl.RGBA,gl.UNSIGNED_BYTE,data);
+ }
+ gl.texParameteri(target,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(target,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+ gl.texParameteri(target,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(target,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+ gl.generateMipmap(gl.TEXTURE_CUBE_MAP);gl.uniform1i(uni.studioMap,0);
+ return tex;
+}
+const studioTexture=createStudioMap();
+
 function multiply(a,b){const out=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)for(let k=0;k<4;k++)out[c*4+r]+=a[k*4+r]*b[c*4+k];return out;}
 function perspective(fov,aspect,near,far){const f=1/Math.tan(fov/2),nf=1/(near-far);return new Float32Array([f/aspect,0,0,0,0,f,0,0,0,0,(far+near)*nf,-1,0,0,2*far*near*nf,0]);}
 function look(eye,target){const z=unit(sub(eye,target)),x=unit(cross([0,1,0],z)),y=cross(z,x);return new Float32Array([x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-dot(x,eye),-dot(y,eye),-dot(z,eye),1]);}
