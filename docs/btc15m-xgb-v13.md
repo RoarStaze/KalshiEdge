@@ -22,10 +22,10 @@ The verified official expiration vs 10s-remaining Binance close log price gap is
 * Binary XGBoost: original features and established V5 architecture.
 * Reference XGBoost: original plus 12 opening-gap, volatility-normalized distance, quote and diffusion-proxy features.
 * Reference proxy: standardized logistic classifier on those 12 features only.
-* Learned gap XGBoost: median gap regressors fitted on earlier verified pairs (at least 65% and 50 targets), predict the next chronological block with four-market embargo. First third of the fitting prefix serves as warm-up; downstream tree trains only on later out-of-fold predictions. Final gap regressor is fitted on the entire earlier fitting prefix for inference. This candidate uses a smaller binary training sample, so its comparison cannot isolate gap features from sample size.
+* Learned gap XGBoost: median gap regressors fitted on earlier verified pairs (at least 65% and 50 targets; otherwise earlier observed median when at least 50 pairs, or neutral zero prediction when fewer than 50), predict the next chronological block with four-market embargo. First third of the fitting prefix serves as warm-up; downstream tree trains only on later out-of-fold predictions. Final gap regressor is fitted on the entire earlier fitting prefix for inference. This candidate uses a smaller binary training sample, so its comparison cannot isolate gap features from sample size.
 * Tuned reference: chosen on earlier tuning Brier. Independent sigmoid calibration and separate earlier gate selection.
 
-Gap predictions are clipped at +/-100 bps, standardized volatility scale floored at one bp. Report median absolute gap, mean absolute error vs zero-gap baseline, and p95 absolute gap. No claim of exact reference replication. Three expanding folds and final historical refit as before.
+Gap predictions are clipped at +/-100 bps, standardized volatility scale floored at one bp. Report median absolute gap, mean absolute error vs zero-gap baseline, p95 absolute gap, and actual fallback mode/pair coverage for every fitting window. Zero is a neutral prediction, never an imputed target. Sparse-window median estimates may be selection-biased. No claim of exact reference replication. Three expanding folds and final historical refit as before.
 
 ## Incumbent attribution
 
