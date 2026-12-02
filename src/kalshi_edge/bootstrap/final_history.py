@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .final_forecast import FINAL_CHECKPOINT_SECONDS, FinalForecastRecord
 from .dashboard_ui import PAGE as _PAGE
+from .arctic_theme import apply_arctic_theme
 from .round_price_ui import integrate_round_price_hero
 from .site_pages import render_site_page
 from .strat_ui import render_value_strat_page
@@ -377,7 +378,7 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
     )
 
     strat = strat_trader
-    strat_page = render_value_strat_page().encode("utf-8")
+    strat_page = apply_arctic_theme(render_value_strat_page()).encode("utf-8")
 
     # Build the three local routes once. Do not inject AutoTrader UI;
     # legacy signed API routes remain available to authorized localhost tools.
@@ -387,13 +388,13 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
     serving_build_id = dashboard_build_id()
     site_template = integrate_paper_scalp(integrate_api_credentials(
         integrate_manual_trade(integrate_round_price_hero(_PAGE))))
-    routed_pages = {name: render_site_page(site_template, name).encode("utf-8")
+    routed_pages = {name: apply_arctic_theme(render_site_page(site_template, name)).encode("utf-8")
                     for name in ("trade", "train", "history", "api")}
     # Separate static gold research routes never instantiate BTC trading widgets.
-    gold_pages = {name: render_gold_page(name).encode("utf-8")
+    gold_pages = {name: apply_arctic_theme(render_gold_page(name)).encode("utf-8")
                   for name in ("trade", "train", "history", "data")}
     # Independent WeatherEdge pages contain no BTC account or order controls.
-    weather_pages = {name: render_weather_page(name).encode("utf-8")
+    weather_pages = {name: apply_arctic_theme(render_weather_page(name)).encode("utf-8")
                      for name in ("forecast", "train", "history", "data")}
 
     class HistoryHandler(BaseHTTPRequestHandler):
