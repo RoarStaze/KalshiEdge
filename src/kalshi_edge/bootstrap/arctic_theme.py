@@ -77,6 +77,13 @@ html body :is(.wx-panel,.gp-panel,.card) h2{color:#f0f3f8;font-family:"Cascadia 
 html body :is(.status-indicator,.status-indicator.on){box-shadow:none}
 html body[data-market="weather"]{--mint:#76efc5}
 html body[data-market="gold"]{--mint:#76efc5}
+/* Forecast-driven accents are decorative; order buttons retain their semantic colors. */
+html body[data-page="trade"] :is(.forecast,.context>.manual-trade),
+html body[data-page="trade"] :is(.forecast,.context>.manual-trade).ke-neon-target{
+ border-color:rgb(var(--ke-rgb,255 255 255) / .36)!important;
+ box-shadow:0 10px 38px #0006,inset 0 1px rgb(var(--ke-rgb,255 255 255) / .14),0 0 16px rgb(var(--ke-rgb,255 255 255) / .07)!important;
+}
+html body[data-page="trade"] #direction{color:rgb(var(--ke-rgb,255 255 255))!important}
 @media(prefers-reduced-motion: reduce){
  #ke-ice-canvas{transition:none}
  html body :is(.card,.wx-panel,.gp-panel,.site-nav,.ke-neon-target){animation:none!important}
@@ -115,6 +122,34 @@ function scheduleFrame(callback){
  return {cancel};
 }
 function cancelScheduledFrame(ticket){if(ticket)ticket.cancel();}
+// Read only the existing displayed forecast, never the order side or price.
+const tones={UP:[.028,.94,.25],DOWN:[1.,.018,.065],NEUTRAL:[1.,1.,1.]};
+let palette=tones.NEUTRAL.slice(),paletteFrom=palette.slice(),paletteTarget="NEUTRAL",paletteStart=0,paletteDuration=1100,viaWhite=false;
+function forecastTone(){
+ const node=document.body.dataset.page==="trade"?document.getElementById("direction"):null;
+ const value=node?.textContent.trim().toUpperCase();
+ return value==="UP"||value==="DOWN"?value:"NEUTRAL";
+}
+function advancePalette(now){
+ const next=forecastTone();
+ if(next!==paletteTarget){
+  paletteFrom=palette.slice();viaWhite=paletteTarget!=="NEUTRAL"&&next!=="NEUTRAL";
+  paletteTarget=next;paletteStart=now;paletteDuration=viaWhite?1600:1100;
+ }
+ const t=reduced.matches?1:Math.max(0,Math.min(1,(now-paletteStart)/paletteDuration));
+ let a=paletteFrom,b=tones[paletteTarget],u=t;
+ if(viaWhite){if(t<.5){b=tones.NEUTRAL;u=t*2;}else{a=tones.NEUTRAL;u=t*2-1;}}
+ u=u*u*(3-2*u);palette=a.map((v,i)=>v+(b[i]-v)*u);
+ const rgb=palette.map(v=>Math.round(255*Math.pow(v,.4545))).join(" ");
+ status.style.setProperty("--ke-rgb",rgb);
+ status.setAttribute("data-ke-forecast-tone",paletteTarget);
+ status.setAttribute("data-ke-accent",rgb);
+ return palette;
+}
+function watchForecast(redraw){
+ const node=document.getElementById("direction");
+ if(node&&typeof MutationObserver!=="undefined")new MutationObserver(()=>{if(reduced.matches&&forecastTone()!==paletteTarget)redraw();}).observe(node,{childList:true,characterData:true,subtree:true});
+}
 function startSoftware3D(reason){
  const surface=document.createElement("canvas");
  surface.id="ke-ice-canvas";surface.setAttribute("aria-hidden","true");surface.tabIndex=-1;
@@ -131,11 +166,11 @@ function startSoftware3D(reason){
  function render(now){
   raf=0;if(document.hidden)return;
   if(now-last>=32||reduced.matches){
-   last=now;const t=reduced.matches?0:now*.001;
+   last=now;const t=reduced.matches?0:now*.001;const accent=advancePalette(now);
    mx=reduced.matches?0:mx+(targetX-mx)*.10;my=reduced.matches?0:my+(targetY-my)*.10;
    const w=surface.width,h=surface.height;
    const bg=ctx.createRadialGradient(w*(.18+mx*.08),h*(.30-my*.07),0,w*.5,h*.5,w*.85);
-   bg.addColorStop(0,"#101c2e");bg.addColorStop(.46,"#080e18");bg.addColorStop(1,"#05080d");ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);
+   bg.addColorStop(0,"rgb("+accent.map(v=>Math.round(22+23*v)).join(",")+")");bg.addColorStop(.46,"#111216");bg.addColorStop(1,"#050608");ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);
    const faces=[],steps=124,sides=44,rings=[];
    function point(u,a){
     const x=(u-.5)*30,f=x*.25,adv=f-t*.34,ca=Math.cos(a),sa=Math.sin(a);
@@ -168,7 +203,7 @@ function startSoftware3D(reason){
     const spec=Math.pow(Math.max(0,reflect[0]*-.42+reflect[1]*.58+reflect[2]*.69),10);
     const blue=Math.pow(Math.max(0,reflect[0]*.65+reflect[1]*-.35+reflect[2]*.67),8);
     const v=clamp(5+218*spec,0,245);
-    faces.push({p,z:p.reduce((s,x)=>s+x[2],0)/4,c:"rgb("+Math.round(clamp(v+blue*4,0,255))+","+Math.round(clamp(v+blue*70,0,255))+","+Math.round(clamp(v+blue*160,0,255))+")"});
+    faces.push({p,z:p.reduce((s,x)=>s+x[2],0)/4,c:"rgb("+Math.round(clamp(v+blue*160*accent[0],0,255))+","+Math.round(clamp(v+blue*160*accent[1],0,255))+","+Math.round(clamp(v+blue*160*accent[2],0,255))+")"});
    }
    faces.sort((a,b)=>a.z-b.z);
    for(const face of faces){const p=face.p;ctx.beginPath();ctx.moveTo(p[0][0],p[0][1]);for(let i=1;i<4;i++)ctx.lineTo(p[i][0],p[i][1]);ctx.closePath();ctx.fillStyle=face.c;ctx.fill();ctx.strokeStyle=face.c;ctx.lineWidth=.6;ctx.stroke();}
@@ -185,7 +220,7 @@ function startSoftware3D(reason){
  document.addEventListener("visibilitychange",()=>{if(document.hidden){stop();center();}else start();});
  if(reduced.addEventListener)reduced.addEventListener("change",()=>{stop();start();});
  window.addEventListener("pagehide",stop);window.addEventListener("pageshow",start);
- resize();start();
+ watchForecast(start);resize();start();
 }
 let gl;
 try{gl=canvas.getContext("webgl",{alpha:false,depth:true,antialias:true,stencil:false,powerPreference:"high-performance",preserveDrawingBuffer:false});}catch(_){startSoftware3D("WebGL context creation threw");return;}
@@ -196,6 +231,7 @@ attribute vec3 normal;
 attribute vec3 tangent;
 attribute vec2 uv;
 uniform mat4 vp;
+uniform float mirrorPass;
 uniform float backdrop;
 uniform float time;
 uniform vec2 pointer;
@@ -247,17 +283,21 @@ vec3 liquidDeform(vec2 st){
 }
 void main(){
  tex=uv;
+ if(backdrop>1.5){world=position;norm=normal;along=tangent;gl_Position=vp*vec4(position,1.);return;}
  if(backdrop>.5){world=position;norm=normal;along=tangent;gl_Position=vec4(position.xy,.99999,1.);return;}
  vec3 p=liquidDeform(uv);
  vec3 dt=liquidDeform(uv+vec2(.00035,0.))-liquidDeform(uv-vec2(.00035,0.));
  vec3 da=liquidDeform(uv+vec2(0.,.00035))-liquidDeform(uv-vec2(0.,.00035));
  world=p; norm=normalize(cross(da,dt)); along=normalize(dt);
+ if(mirrorPass>.5){world.y=-8.4-world.y;norm.y=-norm.y;along.y=-along.y;}
  gl_Position=vp*vec4(world,1.);
 }
 `;
 const FS=`
 precision highp float;
 uniform vec3 eye;
+uniform vec3 accentLight;
+uniform float mirrorPass;
 uniform vec2 viewport;
 uniform float geometryPass;
 uniform mat3 viewRotation;
@@ -282,8 +322,8 @@ vec3 studio(vec3 p,vec3 r,float roughness){
  mat3 X=mat3(1.,0.,0.,0.,cos(b),sin(b),0.,-sin(b),cos(b));
  vec3 ray=Y*X*r;
  // Radiance was stored using square-root encoding to retain dark detail.
- vec3 enc=textureCube(studioMap,ray,roughness*20.).rgb;
- return enc*enc*4.;
+ vec4 enc=textureCube(studioMap,ray,roughness*20.);
+ return enc.rgb*enc.rgb*4.+accentLight*enc.a*enc.a*4.;
 }
 vec3 film(vec3 c){c=max(c,vec3(0.));return clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.);}
 vec3 roomRadiance(vec2 p){
@@ -291,7 +331,7 @@ vec3 roomRadiance(vec2 p){
  vec2 h=(p-vec2(.66,-.08))*vec2(1.1,1.6);
  float veil=exp(-dot(q,q)*2.0);
  float bounce=exp(-dot(h,h)*3.1);
- return vec3(.010,.015,.024)+vec3(.052,.075,.108)*veil+vec3(.014,.031,.055)*bounce;
+ return vec3(.009,.010,.013)+vec3(.026,.028,.033)*veil+accentLight*(.017*veil+.011*bounce);
 }
 vec2 octEncode(vec3 n){
  n/=abs(n.x)+abs(n.y)+abs(n.z);
@@ -299,7 +339,57 @@ vec2 octEncode(vec3 n){
  if(n.z<0.)f=(1.-abs(f.yx))*vec2(f.x>=0.?1.:-1.,f.y>=0.?1.:-1.);
  return f*.5+.5;
 }
+float grain3(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
+float softPulse(float x,float w){return exp(-x*x/(w*w));}
+vec3 architecturalFog(vec3 c,float depth){
+ vec3 haze=vec3(.025,.027,.032)+accentLight*.018;
+ return mix(c,haze,1.-exp(-max(depth-9.,0.)*.030));
+}
+vec4 architectureMaterial(vec3 p,vec3 n){
+ float dist=length(eye-p);
+ // Inset strip fixtures are geometric emitters; other surfaces receive their light.
+ if(alloy>2.5)return vec4(architecturalFog(pow(film(accentLight*2.7),vec3(.4545)),dist),1.);
+ if(alloy>1.5)return vec4(architecturalFog(vec3(.96,.97,1.),dist),1.);
+ float side=abs(p.x),bay=abs(mod(p.z+2.0+4.5,9.)-4.5);
+ float coarse=grain3(floor(p*12.));
+ float fine=grain3(floor(p*80.));
+ float noise=.88+.16*coarse+.08*fine;
+ float seamX=1.-smoothstep(.016,.055,abs(mod(p.x+1.7,3.4)-1.7));
+ float seamZ=1.-smoothstep(.018,.060,abs(mod(p.z+2.25,4.5)-2.25));
+ float sideGlow=exp(-max(0.,11.4-side)*.46-bay*bay*.32);
+ float whiteGlow=softPulse(side-11.3,1.4)*softPulse(bay-1.1,.85);
+ float ceilingGlow=softPulse(abs(p.x)-3.5,2.2);
+ float floorGlow=exp(-max(p.y+4.2,0.)*.54);
+ if(alloy>.5){
+  // Specular floor: mirror geometry is rendered underneath this translucent stone plane.
+  vec3 v=normalize(eye-p),r=reflect(-v,n);
+  float t=(5.8-p.y)/max(r.y,.0001);vec3 hit=p+r*t;
+  float ceiling=softPulse(abs(hit.x)-3.5,.19+.025*t)*exp(-max(0.,abs(hit.z+9.)-21.)*.3);
+  float wallT=(11.3*sign(r.x)-p.x)/(abs(r.x)<.001?.001:r.x);
+  vec3 wall=p+r*max(wallT,0.);
+  float wallBay=abs(mod(wall.z+2.+4.5,9.)-4.5);
+  float strip=softPulse(wallBay,.14+.025*abs(wallT))*exp(-max(wall.y+3.0,0.)*.55)*step(0.,wallT);
+  float wstrip=softPulse(wallBay-1.1,.13+.018*abs(wallT))*exp(-max(wall.y+2.,0.)*.48)*step(0.,wallT);
+  vec3 col=vec3(.008,.009,.012)*noise+(accentLight*.19*sideGlow+vec3(.13)*whiteGlow)*.47;
+  col+=vec3(.9,.95,1.)*ceiling*.16+accentLight*strip*.46+vec3(.80,.85,.93)*wstrip*.23;
+  col*=1.-.50*max(seamX,seamZ);
+  vec3 color=architecturalFog(pow(film(col),vec3(.4545)),dist);
+  float opacity=.79+.16*max(seamX,seamZ);return vec4(color,opacity);
+ }
+ // Cast concrete, recessed bays, broad white illumination and colored uplight.
+ float castSeam=1.-smoothstep(.018,.05,abs(mod(p.y+1.5,3.)-1.5));
+ float wallSeam=1.-smoothstep(.018,.05,abs(mod(p.z+2.25,4.5)-2.25));
+ float orientation=.60+.40*abs(n.x)+.20*max(n.y,0.);
+ vec3 col=vec3(.012,.014,.018)*noise*orientation;
+ col+=vec3(.037,.040,.045)*ceilingGlow*max(.12,1.-abs(p.y-5.8)/8.);
+ col+=accentLight*sideGlow*floorGlow*.23;
+ col+=vec3(.15,.16,.18)*whiteGlow*floorGlow;
+ col+=vec3(.012,.013,.016)*exp(-max(0.,dist-8.)*.05);
+ col*=1.-.28*max(castSeam,wallSeam);
+ return vec4(architecturalFog(pow(film(col),vec3(.4545)),dist),1.);
+}
 void main(){
+ if(backdrop>1.5){gl_FragColor=architectureMaterial(world,normalize(norm));return;}
  if(backdrop>.5){gl_FragColor=vec4(roomRadiance(world.xy),1.);return;}
  vec3 n=normalize(norm),t=normalize(along),v=normalize(eye-world);
  if(dot(n,v)<0.)n=-n;
@@ -310,6 +400,7 @@ void main(){
   gl_FragColor=vec4(octEncode(vn),floor(depthBits/256.)/255.,mod(depthBits,256.)/255.);return;
  }
  vec3 r=reflect(-v,n);
+ if(mirrorPass>.5)r.y=-r.y;
  float fres=pow(1.-max(dot(n,v),0.),5.);
  float roughness=.031+.013*(.5+.5*sin(world.x*.21+world.z*.38));
  // Neutral black chrome. All colored radiance comes from the studio rig.
@@ -321,6 +412,7 @@ void main(){
  float transmittance=exp(-max(0.,depth-10.)*.032);
  vec3 room=roomRadiance(gl_FragCoord.xy/viewport*2.-1.);
  c=mix(room,c,transmittance);
+ if(mirrorPass>.5)c=mix(room,c,.54);
  c+=(hash(gl_FragCoord.xy)-.5)*.0012;
  gl_FragColor=vec4(clamp(c,0.,1.),1.);
 }
@@ -336,7 +428,7 @@ const program=gl.createProgram();gl.attachShader(program,vs);gl.attachShader(pro
 if(!gl.getProgramParameter(program,gl.LINK_STATUS)){console.error("KalshiEdge 3D link:",gl.getProgramInfoLog(program));gl.deleteProgram(program);startSoftware3D("WebGL program link failed");return;}
 gl.useProgram(program);
 const attr=Object.fromEntries(["position","normal","tangent","uv"].map(n=>[n,gl.getAttribLocation(program,n)]));
-const uni=Object.fromEntries(["vp","backdrop","time","pointer","phase","eye","alloy","wake","fluid[0]","studioMap","viewport","geometryPass","viewRotation"].map(n=>[n,gl.getUniformLocation(program,n)]));
+const uni=Object.fromEntries(["vp","backdrop","time","pointer","phase","eye","alloy","wake","fluid[0]","studioMap","viewport","geometryPass","viewRotation","accentLight","mirrorPass"].map(n=>[n,gl.getUniformLocation(program,n)]));
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const mix=(a,b,t)=>a+(b-a)*t;
 const add=(a,b)=>a.map((x,i)=>x+b[i]);
@@ -365,6 +457,38 @@ function ribbonMesh(){
 }
 const bg=upload([-1,-1,0,0,0,1,1,0,0,0,0, 3,-1,0,0,0,1,1,0,0,1,0, -1,3,0,0,0,1,1,0,0,0,1],[0,1,2]);
 const hero=ribbonMesh();
+// Indexed architectural geometry in the SAME view/projection as the metal.
+function buildBrutalistRoom(){
+ function batch(){const v=[],i=[];return {quad(p,n){const b=v.length/11;for(let j=0;j<4;j++)v.push(...p[j],...n,1,0,0,j%2,j>1?1:0);i.push(b,b+1,b+2,b,b+2,b+3);},box(x0,y0,z0,x1,y1,z1){
+  this.quad([[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0]],[0,0,-1]);
+  this.quad([[x0,y0,z1],[x0,y1,z1],[x1,y1,z1],[x1,y0,z1]],[0,0,1]);
+  this.quad([[x0,y0,z0],[x0,y1,z0],[x0,y1,z1],[x0,y0,z1]],[-1,0,0]);
+  this.quad([[x1,y0,z0],[x1,y0,z1],[x1,y1,z1],[x1,y1,z0]],[1,0,0]);
+  this.quad([[x0,y0,z0],[x0,y0,z1],[x1,y0,z1],[x1,y0,z0]],[0,-1,0]);
+  this.quad([[x0,y1,z0],[x1,y1,z0],[x1,y1,z1],[x0,y1,z1]],[0,1,0]);
+ },upload(){return upload(v,i);}};}
+ const solid=batch(),floor=batch(),white=batch(),accent=batch();
+ floor.quad([[-13,-4.2,-47],[13,-4.2,-47],[13,-4.2,19],[-13,-4.2,19]],[0,1,0]);
+ // Ceiling slab, rear wall and long structural walls recessed behind their piers.
+ solid.box(-13,5.8,-47,13,6.7,19);solid.box(-13,-4.2,-47,13,5.8,-46.3);
+ solid.box(-13,-4.2,-47,-12.3,5.8,19);solid.box(12.3,-4.2,-47,13,5.8,19);
+ for(const z of [7,-2,-11,-20,-29,-38]){
+  for(const side of [-1,1]){
+   const x0=side<0?-12.3:10.5,x1=side<0?-10.5:12.3;
+   solid.box(x0,-4.2,z-.65,x1,5.8,z+.65);
+   // Vertical inset LEDs near the floor, with neutral strips on the next pier face.
+   const lx=side<0?-10.485:10.485;
+   accent.box(lx-.015,-4.14,z-.08,lx+.015,1.5,z+.08);
+   white.box(lx-.015,-4.14,z+1.02,lx+.015,-.7,z+1.12);
+  }
+  solid.box(-12.3,5.25,z-.43,12.3,5.8,z+.43);
+ }
+ // Two long ceiling slots, visible in perspective and reflected on the floor.
+ for(const x of [-3.5,3.5])white.box(x-.065,5.19,-45,x+.065,5.24,17);
+ return {solid:solid.upload(),floor:floor.upload(),white:white.upload(),accent:accent.upload()};
+}
+const room=buildBrutalistRoom();
+
 // Build an offline, linear-light studio environment. The RGB texture uses
 // sqrt(radiance/4) encoding, preserving HDR highlights in WebGL 1.
 function createStudioMap(){
@@ -388,14 +512,14 @@ function createStudioMap(){
   const data=new Uint8Array(n*n*4);
   for(let j=0;j<n;j++)for(let i=0;i<n;i++){
    const d=unit(faces[face]((i+.5)*2/n-1,(j+.5)*2/n-1));
-   const ambient=.0005+.005*Math.max(d[1],0),c=[ambient*.75,ambient*.85,ambient];
-   for(const L of lamps){
+   const ambient=.0005+.005*Math.max(d[1],0),c=[ambient*.85,ambient*.9,ambient];let colored=0;
+   for(let lampIndex=0;lampIndex<lamps.length;lampIndex++){const L=lamps[lampIndex];
     const front=dot(d,L.d);if(front<=0)continue;
     const x=dot(d,L.right)/L.w,y=dot(d,L.up)/L.h;
     const fall=Math.exp(-1.8*(x*x+y*y))*Math.min(1,front*2);
-    for(let k=0;k<3;k++)c[k]+=L.color[k]*fall;
+    if(lampIndex<7){for(let k=0;k<3;k++)c[k]+=L.color[k]*fall;}else colored+=L.color[2]*fall*.93;
    }
-   const o=(j*n+i)*4;for(let k=0;k<3;k++)data[o+k]=Math.round(255*Math.sqrt(clamp(c[k]/4,0,1)));data[o+3]=255;
+   const o=(j*n+i)*4;for(let k=0;k<3;k++)data[o+k]=Math.round(255*Math.sqrt(clamp(c[k]/4,0,1)));data[o+3]=Math.round(255*Math.sqrt(clamp(colored/4,0,1)));
   }
   gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X+face,0,gl.RGBA,n,n,0,gl.RGBA,gl.UNSIGNED_BYTE,data);
  }
@@ -594,12 +718,13 @@ function draw(now){
   smX=reduced.matches?0:mix(smX,px,smoothing);smY=reduced.matches?0:mix(smY,py,smoothing);
   advanceFluid(now);
   const time=reduced.matches?0:now*.001;
-  const eye=[3.45+smX*.55,1.65+smY*.33,15.0];
+  const eye=[.75+smX*.55,.75+smY*.33,15.6];
   const view=look(eye,[0,0,0]);
   const vp=multiply(perspective(.83,canvas.width/canvas.height,.1,100),view);
   if(atmosphere)atmosphere.begin();
   gl.clearColor(.025,.035,.055,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   gl.uniformMatrix4fv(uni.vp,false,vp);gl.uniform3fv(uni.eye,eye);gl.uniform2f(uni.viewport,canvas.width,canvas.height);
+  gl.uniform3fv(uni.accentLight,advancePalette(now));gl.uniform1f(uni.mirrorPass,0);
   gl.uniform1f(uni.geometryPass,0);gl.uniformMatrix3fv(uni.viewRotation,false,new Float32Array([view[0],view[1],view[2],view[4],view[5],view[6],view[8],view[9],view[10]]));
   gl.uniform2f(uni.pointer,smX,smY);gl.uniform1f(uni.time,time);
   gl.uniform4f(uni.wake,smX,smY,fluidEnergy,0);
@@ -607,7 +732,14 @@ function draw(now){
   status.setAttribute("data-ke-fluid",fluidEnergy.toFixed(4));
   status.setAttribute("data-ke-resolution",canvas.width+"x"+canvas.height);
   mesh(bg,1,0,0);
-  mesh(hero,0,0,0);
+  mesh(room.solid,2,0,0);mesh(room.white,2,0,2);mesh(room.accent,2,0,3);
+  // Mirror the live metal beneath the floor plane, then composite the stone over it.
+  gl.uniform1f(uni.mirrorPass,1);mesh(hero,0,0,0);gl.uniform1f(uni.mirrorPass,0);
+  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+  mesh(room.floor,2,0,1);gl.disable(gl.BLEND);
+  // The hero is the foreground layer; retain depth testing within the metal.
+  gl.clear(gl.DEPTH_BUFFER_BIT);mesh(hero,0,0,0);
+  status.setAttribute("data-ke-architecture","brutalist-room");
   if(atmosphere)atmosphere.finish();
   if(frames===0){
    const error=gl.getError();
@@ -634,7 +766,7 @@ document.addEventListener("visibilitychange",()=>{if(document.hidden){stop();cen
 if(reduced.addEventListener)reduced.addEventListener("change",()=>{stop();start();});
 canvas.addEventListener("webglcontextlost",e=>{e.preventDefault();if(lost)return;lost=true;stop();startSoftware3D("WebGL context lost");});
 window.addEventListener("pagehide",stop);window.addEventListener("pageshow",start);
-resize();start();
+watchForecast(start);resize();start();
 })();
 </script>"""
 
