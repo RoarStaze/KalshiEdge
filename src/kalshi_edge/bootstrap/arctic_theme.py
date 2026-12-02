@@ -138,16 +138,15 @@ function startSoftware3D(reason){
    bg.addColorStop(0,"#101c2e");bg.addColorStop(.46,"#080e18");bg.addColorStop(1,"#05080d");ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);
    const faces=[],steps=124,sides=44,rings=[];
    function point(u,a){
-    const f=u*Math.PI*2,x=(u-.5)*30,ca=Math.cos(a),sa=Math.sin(a);
-    const fold=Math.sin(ca*4.7+1.25*Math.sin(f*1.3-t*.95)+.24*Math.sin(f*3.1-t*1.1)+.8*ca*Math.sin(f*1.8-t*.35));
-    const detail=Math.sin(ca*15+1.8*Math.sin(f*1.25-t*.38));
-    const width=2.25+.32*Math.sin(f*1.3+t*.45)+.27*Math.cos(f*2-t*.58);
-    const twist=.82*Math.sin(f*1.27-.45-t*.29)+.32*Math.cos(f*2.15+t*.32);
-    const y=width*ca,d=(.94+.26*fold+.035*detail)*sa;
-    const local=Math.exp(-Math.pow(x*.075-mx*.68,2)*2.8);
-    const center=-.45-1.95*Math.sin(f*1.06-.52)+.38*Math.sin(f*2.1+1.5)+.48*Math.sin((f-t*.85)*1.45+1.2)+.20*Math.sin(f*3-t*.91)+my*.12*local;
-    const z=1.10*Math.cos(f*1.07+.3)+.52*Math.sin((f-t*.85)*1.7)+mx*.09*local+.19*local*Math.sin(f*2.4-t*1.1);
-    return [x,center+y*Math.cos(twist)-d*Math.sin(twist),z+y*Math.sin(twist)+d*Math.cos(twist)+.15*sa*Math.sin(f*2.5-t*1.15+ca*2.7)];
+    const x=(u-.5)*30,f=x*.27,adv=f-t*.34,ca=Math.cos(a),sa=Math.sin(a);
+    const center=1.84*Math.sin(f-.18)+.31*Math.sin(f*1.67+.9)+.05*x+.22*Math.sin(adv*1.6)+.08*Math.sin(f*2.3-t*.55);
+    const z=.79*Math.cos(f+.35)+.21*Math.sin(adv*1.3);
+    const twist=.54*Math.sin(f*.89-.32)+.32*Math.cos(f*1.48+.3)+.13*Math.sin(adv);
+    const width=2.42+.31*Math.cos(f*1.12+.7)+.14*Math.sin(adv*1.2);
+    const phase=.85*Math.sin(f*.9-t*.27)+.32*Math.sin(adv*1.35);
+    const depth=(.60+.19*Math.cos(f*.8+.4))*Math.sin(ca*3.2+phase)+.15*Math.sin(ca*5.1+phase*.65+.3)+(.48+.22*(1-ca*ca))*sa+.17*ca*Math.sin(f*1.4+.4);
+    const y=width*ca+.11*Math.sin(a*2+f*1.1);
+    return [x+.54*ca*Math.sin(f*.77+.4),center+y*Math.cos(twist)-depth*Math.sin(twist),z+y*Math.sin(twist)+depth*Math.cos(twist)];
    }
    function normalAt(u,a){
     const p=point(u+.0004,a),q=point(u-.0004,a),r=point(u,a+.001),s=point(u,a-.001);
@@ -165,12 +164,10 @@ function startSoftware3D(reason){
     const p=[rings[i][j],rings[i+1][j],rings[i+1][l],rings[i][l]];
     const n=normalAt(u,a),dot=n[2];if(dot<0)n.forEach((v,k)=>n[k]=-v);
     const reflect=[2*n[2]*n[0],2*n[2]*n[1],2*n[2]*n[2]-1];
-    const spec=Math.pow(Math.max(0,reflect[0]*-.42+reflect[1]*.58+reflect[2]*.69),12);
-    const rim=Math.pow(1-Math.abs(n[2]),2);
-    const fold=Math.sin(Math.cos(a)*4.7+1.25*Math.sin(f*1.3-t*.95)+.24*Math.sin(f*3.1-t*1.1)+.8*Math.cos(a)*Math.sin(f*1.8-t*.35));
-    const e=Math.pow(.5-.5*fold,5)*(.12+.88*Math.pow(.5+.5*Math.sin(u*22-t*2.9+Math.cos(a)*2.5+.8*Math.sin(u*12-t*.82)),5));
-    const v=clamp(9+24*rim+218*spec,0,245);
-    faces.push({p,z:p.reduce((s,x)=>s+x[2],0)/4,c:"rgb("+Math.round(clamp(v+e*3,0,255))+","+Math.round(clamp(v+e*64,0,255))+","+Math.round(clamp(v+e*180,0,255))+")"});
+    const spec=Math.pow(Math.max(0,reflect[0]*-.42+reflect[1]*.58+reflect[2]*.69),10);
+    const blue=Math.pow(Math.max(0,reflect[0]*.65+reflect[1]*-.35+reflect[2]*.67),8);
+    const v=clamp(5+218*spec,0,245);
+    faces.push({p,z:p.reduce((s,x)=>s+x[2],0)/4,c:"rgb("+Math.round(clamp(v+blue*4,0,255))+","+Math.round(clamp(v+blue*70,0,255))+","+Math.round(clamp(v+blue*160,0,255))+")"});
    }
    faces.sort((a,b)=>a.z-b.z);
    for(const face of faces){const p=face.p;ctx.beginPath();ctx.moveTo(p[0][0],p[0][1]);for(let i=1;i<4;i++)ctx.lineTo(p[i][0],p[i][1]);ctx.closePath();ctx.fillStyle=face.c;ctx.fill();ctx.strokeStyle=face.c;ctx.lineWidth=.6;ctx.stroke();}
@@ -218,33 +215,28 @@ float viscousHeight(float x){
  return .5*((2.*b)+(-a+c)*t+(2.*a-5.*b+4.*c-d)*t*t+(-a+3.*b-3.*c+d)*t*t*t);
 }
 vec3 liquidDeform(vec2 st){
- float u=st.x,a=st.y*6.28318530718;
- float x=(u-.5)*30.;
- float f=x*.28;
- float adv=f-time*.43;
+ float a=st.y*6.28318530718,x=(st.x-.5)*30.;
+ float f=x*.27,adv=f-time*.34;
  float ca=cos(a),sa=sin(a);
- float center=1.66*sin(f-.18)+.28*sin(f*1.8+1.5)+.048*x;
- center+=.21*sin(adv*1.8)+.09*sin(f*3.-time*.64);
- float z=.70*cos(f+.35)+.20*sin(adv*1.5);
- float twist=.78*sin(f*.85-.35)+.38*cos(f*1.53+.28)+.11*sin(adv*1.3);
- float width=2.48+.34*cos(f*1.15+.7)+.15*sin(adv*1.2);
- // Continuously rounded, corrugated cross section: three irregular broad
- // ridges separated by valleys. Their spacing drifts along the ribbon.
- float phase=ca*7.6+.80*sin(f*.95-time*.30)+1.25*ca*sin(f*.62+.6)+.45*ca*ca*sin(adv*.9);
- float ridge=.5+.5*cos(phase);
- float ridge2=.5+.5*cos(phase*2.+.54);
- float depth=(.31+.68*pow(ridge,1.25)+.08*ridge2)*sa;
- depth+=.25*ca*sin(f*1.7+.4)+.19*sin(a*3.+f*.9-time*.25);
- float y=width*ca+.17*sin(a*2.+f*1.2)+.09*sin(phase)*sa;
- // Fold the whole cross section in 3D, rather than draw stripes on it.
+ float center=1.84*sin(f-.18)+.31*sin(f*1.67+.9)+.05*x;
+ center+=.22*sin(adv*1.6)+.08*sin(f*2.3-time*.55);
+ float z=.79*cos(f+.35)+.21*sin(adv*1.3);
+ float twist=.54*sin(f*.89-.32)+.32*cos(f*1.48+.3)+.13*sin(adv);
+ float width=2.42+.31*cos(f*1.12+.7)+.14*sin(adv*1.2);
+ // A bent, thick liquid sheet, not a corrugated tube. Broad nonuniform
+ // folds extend through the entire cross-section, with rounded edges.
+ float foldPhase=.85*sin(f*.9-time*.27)+.32*sin(adv*1.35);
+ float bend=(.60+.19*cos(f*.8+.4))*sin(ca*3.2+foldPhase)+.15*sin(ca*5.1+foldPhase*.65+.3);
+ float thickness=.48+.22*(1.-ca*ca);
+ float depth=bend+thickness*sa+.17*ca*sin(f*1.4+.4);
+ float y=width*ca+.11*sin(a*2.+f*1.1);
  float c=cos(twist),ss=sin(twist);
  vec2 p=vec2(y*c-depth*ss,y*ss+depth*c);
+ // Motion response is deliberately tiny; most cursor interaction is optical.
  float fluidY=viscousHeight(x);
- float local=exp(-((x*.09-pointer.x*.85)*(x*.09-pointer.x*.85))*4.);
- center+=fluidY*.7+pointer.y*.12*local;
- z+=fluidY*.38+pointer.x*.09*local;
- p.y+=.085*sa*sin(f*2.2-time*.54+ca*2.3);
- return vec3(x+.42*ca*sin(f*.72+.4),center+p.x,z+p.y);
+ center+=fluidY*.16;
+ z+=fluidY*.08;
+ return vec3(x+.54*ca*sin(f*.77+.4),center+p.x,z+p.y);
 }
 void main(){
  tex=uv;
@@ -270,46 +262,50 @@ varying vec3 norm;
 varying vec3 along;
 varying vec2 tex;
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-float softbox(vec3 r,vec3 d,float w,float h){
- vec3 right=normalize(cross(vec3(0.,1.,0.),d));vec3 up=cross(d,right);
- float facing=max(dot(r,d),0.);
- vec2 q=vec2(dot(r,right)/w,dot(r,up)/h)/max(facing,.035);
- q=clamp(q,vec2(-20.),vec2(20.));
- return exp(-dot(q,q))*smoothstep(.02,.38,facing);
+// Finite spatial light panels. Intersect the reflected view ray with each
+// emitter's plane; evaluate a feathered luminance profile at the hit point.
+// No material-coordinate color bands, emissive veins, or painted outlines.
+vec3 reflectedPanel(vec3 p,vec3 r,vec3 center,vec3 facing,vec2 size,vec3 radiance,float roughness){
+ float denom=dot(r,facing);
+ if(denom>=-.001)return vec3(0.);
+ float dist=dot(center-p,facing)/denom;
+ if(dist<=0.)return vec3(0.);
+ vec3 right=normalize(cross(vec3(0.,1.,0.),facing));
+ vec3 up=cross(facing,right);
+ vec3 delta=p+r*dist-center;
+ vec2 q=vec2(dot(delta,right),dot(delta,up));
+ vec2 spread=vec2(dist*roughness);
+ vec2 extent=size+spread;
+ vec2 v=q/extent;
+ float profile=exp(-dot(v,v)*1.7);
+ float attenuation=(size.x*size.y)/(extent.x*extent.y);
+ return radiance*profile*attenuation;
 }
-vec3 studio(vec3 r){
- vec3 col=vec3(.00030,.00040,.00060);
- vec3 key=normalize(vec3(-.44,.77,.68));
- // White strip light, soft reflection envelope, and a separate neutral fill.
- col+=vec3(1.04,1.12,1.24)*softbox(r,key,1.05,.145);
- col+=vec3(.20,.23,.29)*softbox(r,key,.88,.34);
- col+=vec3(.56,.59,.64)*softbox(r,normalize(vec3(.50,-.48,.83)),.98,.17);
- col+=vec3(.055,.069,.087)*softbox(r,normalize(vec3(.50,-.48,.83)),1.30,.37);
- col+=vec3(.38,.42,.48)*softbox(r,normalize(vec3(-.82,-.15,-.49)),.18,.56);
- col+=vec3(.22,.25,.31)*softbox(r,normalize(vec3(.56,.45,-.60)),.34,.11);
- col+=vec3(.002,.041,.125)*softbox(r,normalize(vec3(.82,.18,.48)),.32,.65);
- col+=vec3(.002,.008,.015)*max(r.y,0.);
- return col;
+vec3 studio(vec3 p,vec3 r,float roughness){
+ vec3 c=vec3(.00035,.00043,.00057);
+ vec3 A=vec3(-4.,7.,9.);
+ vec3 B=vec3(7.,-5.,8.);
+ vec3 C=vec3(4.,6.,-6.);
+ vec3 D=vec3(-6.+1.2*sin(time*.32),-3.5,7.);
+ vec3 E=vec3(9.+1.6*sin(time*.28+1.),3.5,1.);
+ // White key and fill are wide softboxes, not long grazing strips.
+ c+=reflectedPanel(p,r,A,normalize(-A),vec2(5.5,4.3),vec3(1.70,1.77,1.88),roughness);
+ c+=reflectedPanel(p,r,B,normalize(-B),vec2(5.0,3.2),vec3(.64,.69,.78),roughness);
+ c+=reflectedPanel(p,r,C,normalize(-C),vec2(5.0,3.5),vec3(.72,.78,.89),roughness);
+ vec3 F=vec3(0.,-1.,11.);
+ c+=reflectedPanel(p,r,F,normalize(-F),vec2(3.2,3.7),vec3(.16,.19,.23),roughness);
+ // Blue sources drift slowly in world space. Their light is reflected by
+ // the same neutral conductor as the white sources.
+ D.xy+=pointer*vec2(1.2,.65);
+ E.xy+=pointer*vec2(.95,.55);
+ c+=reflectedPanel(p,r,D,normalize(-D),vec2(4.5,3.5),vec3(.005,.16,.39)*(1.+.14*sin(time*.7)),roughness);
+ c+=reflectedPanel(p,r,E,normalize(-E),vec2(5.2,3.4),vec3(.006,.12,.32)*(1.+.13*cos(time*.63)),roughness);
+ // Broad overhead bounce supplies gentle form separation in dark reflections.
+ c+=vec3(.017,.021,.028)*pow(max(r.y,0.),1.4);
+ c+=vec3(.003,.005,.008)*max(-r.y,0.);
+ return c;
 }
 vec3 film(vec3 c){c=max(c,vec3(0.));return clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.);}
-float channelPhase(vec2 st){
- float x=(st.x-.5)*30.,a=st.y*6.28318530718;
- float f=x*.28,adv=f-time*.43,ca=cos(a);
- return ca*7.6+.80*sin(f*.95-time*.30)+1.25*ca*sin(f*.62+.6)+.45*ca*ca*sin(adv*.9);
-}
-vec3 energyEmission(vec2 st,float fres){
- float x=(st.x-.5)*30.,a=st.y*6.28318530718,ca=cos(a);
- float f=x*.28,phase=channelPhase(st);
- float valley=.5-.5*cos(phase);
- float channel=pow(valley,5.0);
- float wave=.5+.5*sin(f*3.1-time*1.8+ca*2.1+.45*sin(f*2.-time*.65));
- float fine=.5+.5*sin(f*5.8-time*3.1+ca*3.5);
- float current=.12+.61*wave*wave+.27*fine*fine;
- float local=exp(-((x*.09-pointer.x*.85)*(x*.09-pointer.x*.85))*4.);
- float wakeGlow=clamp(wake.z,0.,.35)*local;
- // Dark troughs retain black chrome; only traveling current illuminates them.
- return vec3(.0003,.014,.042)*pow(valley,2.6)*current+vec3(.0004,.068,.20)*channel*(current+wakeGlow*.20)*(.85+.15*fres);
-}
 void main(){
  if(backdrop>.5){
   vec2 p=world.xy;vec2 q=(p-vec2(-.22,.28)-pointer*.08)*vec2(.95,1.1);
@@ -318,23 +314,14 @@ void main(){
  }
  vec3 n=normalize(norm),t=normalize(along),v=normalize(eye-world);
  if(dot(n,v)<0.)n=-n;
- vec3 bitangent=normalize(cross(n,t));
  vec3 r=reflect(-v,n);
  float fres=pow(1.-max(dot(n,v),0.),5.);
- // Small directional blur, not broad painted-on white bands.
- vec3 env=studio(r)*.70;
- env+=studio(normalize(r+bitangent*.026))*.15;
- env+=studio(normalize(r-bitangent*.026))*.15;
- float crease=.5+.5*cos(channelPhase(tex));
- float occlusion=.45+.55*smoothstep(.08,.88,crease);
- vec3 conductor=mix(vec3(.83,.86,.91),vec3(1.),fres);
- vec3 c=vec3(.00025,.00033,.00050)+env*conductor*occlusion;
- vec3 lamp=normalize(vec3(pointer.x*.65,pointer.y*.43,1.));
- float highlight=pow(max(dot(r,lamp),0.),48.);
- c+=vec3(.006,.044,.14)*highlight*.30;
- c+=energyEmission(tex,fres);
- c=pow(film(c),vec3(.4545));
- c+=(hash(gl_FragCoord.xy)-.5)*.0015;
+ float roughness=.038+.012*(.5+.5*sin(world.x*.21+world.z*.38));
+ // Neutral black chrome. All colored radiance comes from the studio rig.
+ vec3 conductor=mix(vec3(.72,.75,.79),vec3(.97),fres);
+ vec3 c=studio(world,r,roughness)*conductor;
+ c=pow(film(c*.85),vec3(.4545));
+ c+=(hash(gl_FragCoord.xy)-.5)*.0012;
  gl_FragColor=vec4(clamp(c,0.,1.),1.);
 }
 `;
@@ -439,7 +426,7 @@ function draw(now){
   smX=reduced.matches?0:mix(smX,px,smoothing);smY=reduced.matches?0:mix(smY,py,smoothing);
   advanceFluid(now);
   const time=reduced.matches?0:now*.001;
-  const eye=[smX*.38,smY*.24,14.5];
+  const eye=[smX*.34,smY*.22,14.5];
   const vp=multiply(perspective(.83,canvas.width/canvas.height,.1,100),look(eye,[0,0,0]));
   gl.clearColor(.025,.035,.055,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   gl.uniformMatrix4fv(uni.vp,false,vp);gl.uniform3fv(uni.eye,eye);
