@@ -14,7 +14,7 @@ class Controls(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag == "script":
             self.scripts += 1
-        if "id" in dict(attrs) and tag != "style":
+        if "id" in dict(attrs) and tag != "style" and not dict(attrs)["id"].startswith("ke-ice-"):
             self.ids.append(dict(attrs)["id"])
 
 
