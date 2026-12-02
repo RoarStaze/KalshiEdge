@@ -1,7 +1,8 @@
 """Liquid Chrome: self-contained passive WebGL backdrop for the local dashboard.
 
-The rendering layer is decorative and has no network, storage, credentials,
-trading callbacks, or external assets. All geometry and GLSL are original.
+The rendering layer is decorative and has no network, credentials,
+trading callbacks, or external assets. Same-tab session storage caches only
+visual continuity state and generated lighting textures. All geometry and GLSL are original.
 """
 from __future__ import annotations
 
@@ -9,6 +10,14 @@ import re
 from .site_motion import MOTION_SCRIPT
 
 ARCTIC_STYLE = r"""
+/* Keep route changes decorative and preserve normal document/trading lifecycle. */
+@view-transition{navigation:auto}
+::view-transition-group(root){animation-duration:240ms;animation-timing-function:ease-in-out}
+html[data-ke-scene-restored] #ke-ice-canvas{transition:none}
+html[data-ke-nav-fallback] .shell{animation:ke-route-enter 180ms ease-out both}
+@keyframes ke-route-enter{from{opacity:.75}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){::view-transition-group(root){animation-duration:0s}html[data-ke-nav-fallback] .shell{animation:none}}
+
 /* LIQUID CHROME — background only; site_pages owns the layout. */
 html{color-scheme:dark;scrollbar-color:#a3a8b0 #353b44}
 html body{
@@ -124,7 +133,29 @@ function scheduleFrame(callback){
 function cancelScheduledFrame(ticket){if(ticket)ticket.cancel();}
 // Read only the existing displayed forecast, never the order side or price.
 const tones={UP:[.028,.94,.25],DOWN:[1.,.018,.065],NEUTRAL:[1.,1.,1.]};
-let palette=tones.NEUTRAL.slice(),paletteFrom=palette.slice(),paletteTarget="NEUTRAL",paletteStart=0,paletteDuration=1100,viaWhite=false;
+// Keep cosmetic state only across same-tab document navigation. No trading state or credentials.
+const continuityKey="ke-scene-continuity-v1";
+let previousScene=null;
+try{
+ const raw=JSON.parse(sessionStorage.getItem(continuityKey)||"null");
+ if(raw&&Number.isFinite(raw.savedAt)&&Date.now()-raw.savedAt>=0&&Date.now()-raw.savedAt<15000&&
+    Array.isArray(raw.rgb)&&raw.rgb.length===3&&raw.rgb.every(v=>Number.isFinite(v)&&v>=0&&v<=1)&&
+    Number.isFinite(raw.phase)&&raw.phase>=0&&raw.phase<86400&&Object.hasOwn(tones,raw.tone))previousScene=raw;
+ sessionStorage.removeItem(continuityKey);
+}catch(_){}
+const phaseOffset=previousScene?previousScene.phase+(Date.now()-previousScene.savedAt)*.001-performance.now()*.001:0;
+function sceneTime(now){return reduced.matches?0:Math.max(0,phaseOffset+now*.001);}
+let palette=previousScene?previousScene.rgb.slice():tones.NEUTRAL.slice(),paletteFrom=palette.slice(),paletteTarget=previousScene?previousScene.tone:"NEUTRAL",paletteStart=performance.now(),paletteDuration=1100,viaWhite=false;
+if(previousScene){
+ status.setAttribute("data-ke-scene-restored", "true");
+ status.style.setProperty("--ke-rgb",palette.map(v=>Math.round(255*Math.pow(v,.4545))).join(" "));
+ if(!("onpagereveal" in window))status.setAttribute("data-ke-nav-fallback","true");
+}
+function saveSceneContinuity(){
+ try{sessionStorage.setItem(continuityKey,JSON.stringify({rgb:palette,tone:paletteTarget,phase:sceneTime(performance.now()),savedAt:Date.now()}));}catch(_){}
+}
+window.addEventListener("pagehide",saveSceneContinuity);
+window.addEventListener("pageswap",saveSceneContinuity);
 function forecastTone(){
  const node=document.body.dataset.page==="trade"?document.getElementById("direction"):null;
  const value=node?.textContent.trim().toUpperCase();
@@ -166,7 +197,7 @@ function startSoftware3D(reason){
  function render(now){
   raf=0;if(document.hidden)return;
   if(now-last>=32||reduced.matches){
-   last=now;const t=reduced.matches?0:now*.001;const accent=advancePalette(now);
+   last=now;const t=sceneTime(now);const accent=advancePalette(now);
    mx=reduced.matches?0:mx+(targetX-mx)*.10;my=reduced.matches?0:my+(targetY-my)*.10;
    const w=surface.width,h=surface.height;
    const bg=ctx.createRadialGradient(w*(.18+mx*.08),h*(.30-my*.07),0,w*.5,h*.5,w*.85);
@@ -315,6 +346,20 @@ float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 // Reflection radiance is sampled from a real mipmapped 3D environment
 // cubemap. Color does not depend on the mesh's UV coordinates.
 uniform samplerCube studioMap;
+uniform sampler2D hallShadowMap;
+uniform mat4 hallShadowVP;
+uniform float hallShadowPass;
+uniform float hallShadowEnabled;
+float hallDepth(vec2 p){vec2 d=texture2D(hallShadowMap,p).rg;return (floor(d.x*255.+.5)*256.+floor(d.y*255.+.5))/65535.;}
+float hallShadowVisibility(vec3 p,vec3 n){
+ if(hallShadowEnabled<.5)return 1.;
+ vec4 clip=hallShadowVP*vec4(p+n*.028,1.);vec3 q=clip.xyz/clip.w*.5+.5;
+ if(q.x<=.003||q.x>=.997||q.y<=.003||q.y>=.997||q.z<=0.||q.z>=1.)return 1.;
+ float bias=.0008+.0012*(1.-abs(dot(n,normalize(vec3(-24.,31.,48.)))));
+ float visible=0.;
+ for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++)visible+=step(q.z-bias,hallDepth(q.xy+vec2(float(i),float(j))*2.4/1024.));
+ return visible/9.;
+}
 vec3 studio(vec3 p,vec3 r,float roughness){
  float a=.055*sin(time*.31)+pointer.x*.055;
  float b=.045*cos(time*.27)+pointer.y*.038;
@@ -401,6 +446,12 @@ vec4 architectureMaterial(vec3 p,vec3 n){
  float coarse=concreteNoise(p*1.9),mid=concreteNoise(p*13.),fine=concreteNoise(p*78.);
  float textureFactor=.55+.36*coarse+.24*mid+.17*fine;
  vec3 bounce=fixtureRadiance(p,n);
+ float visibility=hallShadowVisibility(p,n);
+ // Contact occlusion at the floor and the inside edges of the massive wall returns.
+ float nearestPier=100.;for(int i=0;i<6;i++)nearestPier=min(nearestPier,abs(p.z-galleryPierZ(i)));
+ float contact=exp(-abs(side-10.8)*1.4)*exp(-max(nearestPier-.85,0.)*2.5);
+ float key=max(dot(n,normalize(vec3(-24.,31.,48.))),0.);
+ float corner=1.-.78*exp(-max(0.,21.3-side)*.8);
  if(alloy>.5){
   vec3 v=normalize(eye-p),r=reflect(-v,n);
   // Fine directional polish rather than a perfectly smooth mirror.
@@ -423,6 +474,8 @@ vec4 architectureMaterial(vec3 p,vec3 n){
   float polish=.62+.38*streak;
   float stone=concreteNoise(vec3(p.x*6.,0.,p.z*14.));
   vec3 col=vec3(.008,.0088,.010)*textureFactor*(.60+.80*tile)*(.70+.60*stone)+bounce*.73+reflected*floorFresnel*polish*1.16;
+  col+=vec3(.018,.019,.021)*visibility*key*textureFactor;
+  col*=mix(.22,1.,visibility)*mix(1.,.38,contact);
   col+=floorJointRadiance(p)*(.55+.45*streak);
   col+=vec3(.018)*max(0.,1.-n.y)*(.4+.6*tile);
   return vec4(architecturalFog(pow(film(col),vec3(.4545)),dist),.94);
@@ -435,12 +488,14 @@ vec4 architectureMaterial(vec3 p,vec3 n){
  float recess=abs(n.x)>.5?mix(.12,1.,smoothstep(0.,5.,17.5-side)):1.;
  float upper=exp(-abs(p.y-4.6)*.28);
  float patch=concreteNoise(vec3(p.x*.42,p.y*.8,p.z*.65));
- vec3 col=vec3(.006,.007,.008)*textureFactor*(.10+.90*facing)*recess;
- col+=vec3(.012,.014,.016)*upper*(.08+.92*facing)*recess*(.65+.7*patch);
+ vec3 col=vec3(.0015,.0017,.0021)*textureFactor*corner*recess;
+ col+=vec3(.075,.079,.085)*textureFactor*key*visibility*recess;
+ col+=vec3(.008,.009,.011)*upper*(.08+.92*facing)*recess*(.65+.7*patch)*mix(.09,1.,visibility);
  float upperSpot=exp(-((side-10.5)/2.8)*((side-10.5)/2.8)-((p.z-5.6)/3.2)*((p.z-5.6)/3.2))*smoothstep(.1,3.1,p.y);
- col+=vec3(.060,.063,.068)*upperSpot*(.15+.85*facing)*textureFactor;
+ col+=vec3(.060,.063,.068)*upperSpot*(.15+.85*facing)*textureFactor*mix(.10,1.,visibility);
  // Overhead slab undersides remain near-black; lit vertical faces keep relief.
  col*=mix(.30,1.,smoothstep(-.95,-.15,n.y));
+ col*=corner*mix(1.,.42,contact*exp(-max(p.y+3.2,0.)*2.));
  col+=bounce*(.65+.35*textureFactor);
  col*=.76+.24*smoothstep(-3.2,-2.95,p.y);
  col*=1.-.52*max(castSeam,wallSeam);col*=1.-.55*formTie(panelUV);
@@ -448,6 +503,12 @@ vec4 architectureMaterial(vec3 p,vec3 n){
 }
 
 void main(){
+ if(hallShadowPass>.5){
+  // Cutaway roof: the virtual photographic key is inside the hall.
+  if(backdrop>1.5&&world.y>5.79)discard;
+  float bits=floor(gl_FragCoord.z*65535.);
+  gl_FragColor=vec4(floor(bits/256.)/255.,mod(bits,256.)/255.,0.,1.);return;
+ }
  if(backdrop>1.5){gl_FragColor=architectureMaterial(world,normalize(norm));return;}
  if(backdrop>.5){gl_FragColor=vec4(roomRadiance(world.xy),1.);return;}
  vec3 n=normalize(norm),t=normalize(along),v=normalize(eye-world);
@@ -465,6 +526,11 @@ void main(){
  // Neutral black chrome. All colored radiance comes from the studio rig.
  vec3 conductor=mix(vec3(.84,.86,.89),vec3(.99),fres);
  vec3 c=studio(world,r,roughness)*conductor;
+ // Occlusion of the directional key and upper reflected environment, not a painted shadow.
+ vec3 shadowPoint=world,shadowNormal=n;
+ if(mirrorPass>.5){shadowPoint.y=-6.4-shadowPoint.y;shadowNormal.y=-shadowNormal.y;}
+ float shadow=hallShadowVisibility(shadowPoint,shadowNormal);
+ c*=mix(.34,1.,shadow);
  c=pow(film(c),vec3(.4545));
  // Depth-dependent aerial perspective shares the exact surrounding room color.
  float depth=length(eye-world);
@@ -487,7 +553,7 @@ const program=gl.createProgram();gl.attachShader(program,vs);gl.attachShader(pro
 if(!gl.getProgramParameter(program,gl.LINK_STATUS)){console.error("KalshiEdge 3D link:",gl.getProgramInfoLog(program));gl.deleteProgram(program);startSoftware3D("WebGL program link failed");return;}
 gl.useProgram(program);
 const attr=Object.fromEntries(["position","normal","tangent","uv"].map(n=>[n,gl.getAttribLocation(program,n)]));
-const uni=Object.fromEntries(["vp","backdrop","time","pointer","phase","eye","alloy","wake","fluid[0]","studioMap","viewport","geometryPass","viewRotation","accentLight","mirrorPass"].map(n=>[n,gl.getUniformLocation(program,n)]));
+const uni=Object.fromEntries(["vp","backdrop","time","pointer","phase","eye","alloy","wake","fluid[0]","studioMap","viewport","geometryPass","viewRotation","accentLight","mirrorPass","hallShadowMap","hallShadowVP","hallShadowPass","hallShadowEnabled"].map(n=>[n,gl.getUniformLocation(program,n)]));
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const mix=(a,b,t)=>a+(b-a)*t;
 const add=(a,b)=>a.map((x,i)=>x+b[i]);
@@ -532,7 +598,7 @@ function buildBrutalistRoom(){
  function buildTiledFloor(){
   const gap=.075,bevel=.025,drop=.018,step=3;
   function horizontal(out,x0,z0,x1,z1,y){out.quad([[x0,y,z0],[x0,y,z1],[x1,y,z1],[x1,y,z0]],[0,1,0]);}
-  for(let x=-18;x<18;x+=step)for(let z=-54;z<18;z+=step){
+  for(let x=-24;x<24;x+=step)for(let z=-66;z<18;z+=step){
    const l=x+gap/2,r=x+step-gap/2,b=z+gap/2,f=z+step-gap/2,y=hallFloor;
    const top=[[l+bevel,y,b+bevel],[l+bevel,y,f-bevel],[r-bevel,y,f-bevel],[r-bevel,y,b+bevel]];
    const rim=[[l,y-drop,b],[l,y-drop,f],[r,y-drop,f],[r,y-drop,b]];
@@ -540,12 +606,12 @@ function buildBrutalistRoom(){
    const ns=[[-.57,.82,0],[0,.82,.57],[.57,.82,0],[0,.82,-.57]];
    for(let i=0;i<4;i++){const j=(i+1)%4;floor.quad([rim[i],rim[j],top[j],top[i]],ns[i]);}
   }
-  for(let x=-18;x<=18;x+=step){
-   horizontal(joints,x-gap/2,-54,x+gap/2,18,hallFloor-.055);
-   if(((x/step+1)%3+3)%3===0)horizontal(jointLights,x-.022,-54,x+.022,18,hallFloor-.006);
-   else horizontal(jointWhite,x-.014,-54,x+.014,18,hallFloor-.006);
+  for(let x=-24;x<=24;x+=step){
+   horizontal(joints,x-gap/2,-66,x+gap/2,18,hallFloor-.055);
+   if(((x/step+1)%3+3)%3===0)horizontal(jointLights,x-.022,-66,x+.022,18,hallFloor-.006);
+   else horizontal(jointWhite,x-.014,-66,x+.014,18,hallFloor-.006);
   }
-  for(let z=-54;z<=18;z+=step)for(let x=-18;x<18;x+=step){
+  for(let z=-66;z<=18;z+=step)for(let x=-24;x<24;x+=step){
    horizontal(joints,x+gap/2,z-gap/2,x+step-gap/2,z+gap/2,hallFloor-.055);
    if(((z/step+1)%2+2)%2===0)horizontal(jointLights,x+gap/2,z-.022,x+step-gap/2,z+.022,hallFloor-.006);
    else horizontal(jointWhite,x+gap/2,z-.014,x+step-gap/2,z+.014,hallFloor-.006);
@@ -553,17 +619,21 @@ function buildBrutalistRoom(){
  }
  buildTiledFloor();
  // Open longitudinal galleries, with the backing walls far behind the piers.
- solid.box(-19,5.8,-56,19,6.8,19);solid.box(-19,hallFloor,-56,19,5.8,-55.5);
+ solid.box(-22,5.8,-64,22,6.8,19);solid.box(-22,hallFloor,-64,22,5.8,-63.5);
  const pierDepths=[6.6,4,-2.5,-14,-28,-44];
+ function portalWall(side,z,wing){
+  // Thick cast-in-place wall returns rather than isolated thin columns.
+  wing(10.8,hallFloor,z-.85,13.35,3.9,z+.85);
+  wing(13.35,hallFloor,z-.85,19.0,5.8,z+.85);
+ }
  for(const side of [-1,1]){
-  const inner=side*18.3,outer=side*19;
+  const inner=side*21.3,outer=side*22;
   function wing(x0,y0,z0,x1,y1,z1){solid.box(Math.min(side*x0,side*x1),y0,z0,Math.max(side*x0,side*x1),y1,z1);}
-  solid.box(Math.min(outer,inner),hallFloor,-56,Math.max(outer,inner),5.8,19);
+  solid.box(Math.min(outer,inner),hallFloor,-64,Math.max(outer,inner),5.8,19);
   wing(10.8,3.9,-56,13.6,5.8,19);
+  wing(13.6,3.9,-56,18.3,5.8,19);
   for(const z of pierDepths){
-   wing(10.8,hallFloor,z-.85,12.25,3.9,z+.85);
-   wing(15.3,hallFloor,z-.85,16.55,5.8,z+.85);
-   wing(12.25,4.65,z-.85,18.3,5.8,z+.85);
+   portalWall(side,z,wing);
    const x=side*11.30;
    const fixture=pierDepths.indexOf(z)%2===1?white:accent;
    fixture.box(x-.018,hallFloor+.015,z+.855,x+.018,-1.48,z+.88);
@@ -592,10 +662,15 @@ function createStudioMap(){
   [[-.22,.16,-.96],.44,.29,[.003,.11,.33]],
   [[.12,-.85,-.53],.56,.36,[.002,.055,.18]]
  ].map(([dir,w,h,color])=>{const d=unit(dir),right=unit(cross([0,1,0],d));return {d,right,up:cross(d,right),w,h,color};});
+ const cacheKey="ke-studio-map-v14-256";
+ let cached=null,generated=[];
+ try{const raw=JSON.parse(sessionStorage.getItem(cacheKey)||"null");if(Array.isArray(raw)&&raw.length===6){const decoded=raw.map(x=>atob(x));if(decoded.every(x=>x.length===n*n*4))cached=decoded;}}catch(_){}
+ status.setAttribute("data-ke-studio-cache",cached?"hit":"generated");
  const faces=[(u,v)=>[1,-v,-u],(u,v)=>[-1,-v,u],(u,v)=>[u,1,v],(u,v)=>[u,-1,-v],(u,v)=>[u,-v,1],(u,v)=>[-u,-v,-1]];
  for(let face=0;face<6;face++){
   const data=new Uint8Array(n*n*4);
-  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+  if(cached){const raw=cached[face];for(let i=0;i<data.length;i++)data[i]=raw.charCodeAt(i);}
+  else for(let j=0;j<n;j++)for(let i=0;i<n;i++){
    const d=unit(faces[face]((i+.5)*2/n-1,(j+.5)*2/n-1));
    const ambient=.0005+.005*Math.max(d[1],0),c=[ambient*.85,ambient*.9,ambient];let colored=0;
    for(let lampIndex=0;lampIndex<lamps.length;lampIndex++){const L=lamps[lampIndex];
@@ -606,11 +681,17 @@ function createStudioMap(){
    }
    const o=(j*n+i)*4;for(let k=0;k<3;k++)data[o+k]=Math.round(255*Math.sqrt(clamp(c[k]/4,0,1)));data[o+3]=Math.round(255*Math.sqrt(clamp(colored/4,0,1)));
   }
+  if(!cached)generated.push(data);
   gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X+face,0,gl.RGBA,n,n,0,gl.RGBA,gl.UNSIGNED_BYTE,data);
  }
  gl.texParameteri(target,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(target,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
  gl.texParameteri(target,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(target,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
  gl.generateMipmap(gl.TEXTURE_CUBE_MAP);gl.uniform1i(uni.studioMap,0);
+ // Cache after the first visible frame; gracefully ignore disabled storage or quota limits.
+ if(!cached)setTimeout(()=>{try{
+  const encoded=generated.map(bytes=>{let raw="";for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(raw);});
+  sessionStorage.setItem(cacheKey,JSON.stringify(encoded));
+ }catch(_){}generated=[];},650);
  return tex;
 }
 const studioTexture=createStudioMap();
@@ -631,6 +712,35 @@ function mesh(m,backdrop,phase,alloy){
 }
 // Full-resolution scene plus a low-resolution optical scatter pass. Only the
 // 3D canvas is composited; live dashboard text and controls are unaffected.
+// A dedicated 1024-square light-space depth buffer shared by architecture and hero.
+function createHallShadowMap(){
+ const size=1024,tex=gl.createTexture(),fb=gl.createFramebuffer(),depth=gl.createRenderbuffer();
+ gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,tex);
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,size,size,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);
+ gl.bindRenderbuffer(gl.RENDERBUFFER,depth);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,size,size);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth);
+ const complete=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.bindTexture(gl.TEXTURE_2D,null);gl.activeTexture(gl.TEXTURE0);
+ gl.uniform1i(uni.hallShadowMap,4);
+ if(!complete){gl.deleteTexture(tex);gl.deleteFramebuffer(fb);gl.deleteRenderbuffer(depth);for(let i=0;i<8&&gl.getError()!==gl.NO_ERROR;i++){}return null;}
+ const ortho=new Float32Array([1/35,0,0,0,0,1/26,0,0,0,0,-2/110,0,0,0,-1,1]);
+ const lightVP=multiply(ortho,look([-24,30,35],[0,-1,-13]));
+ function render(){
+  gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(0,0,size,size);gl.clearColor(1,1,1,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.disable(gl.DITHER);gl.uniform1f(uni.hallShadowPass,1);gl.uniformMatrix4fv(uni.vp,false,lightVP);
+  mesh(room.solid,2,0,0);mesh(hero,0,0,0);
+  gl.uniform1f(uni.hallShadowPass,0);gl.enable(gl.DITHER);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.bindTexture(gl.TEXTURE_2D,tex);gl.activeTexture(gl.TEXTURE0);
+  gl.uniformMatrix4fv(uni.hallShadowVP,false,lightVP);gl.uniform1f(uni.hallShadowEnabled,1);
+ }
+ return {render};
+}
+gl.uniform1i(uni.hallShadowMap,4);
+const hallShadows=new URLSearchParams(location.search).get("shadows")==="off"?null:createHallShadowMap();
+status.setAttribute("data-ke-shadows",hallShadows?"depth-pcf":"unavailable");
 function createAtmospherePass(){
  const vertex=`attribute vec2 quad;varying vec2 st;void main(){st=quad*.5+.5;gl_Position=vec4(quad,0.,1.);}`;
  const scatter=`precision mediump float;varying vec2 st;uniform sampler2D image;uniform vec2 stepUV;
@@ -812,7 +922,7 @@ function draw(now){
   last=now;
   smX=reduced.matches?0:mix(smX,px,smoothing);smY=reduced.matches?0:mix(smY,py,smoothing);
   advanceFluid(now);
-  const time=reduced.matches?0:now*.001;
+  const time=sceneTime(now);
   const eye=[.15+smX*.42,1.65+smY*.25,16.8];
   const view=look(eye,[0,-.65,0]);
   const vp=multiply(perspective(.83,canvas.width/canvas.height,.1,100),view);
@@ -826,6 +936,11 @@ function draw(now){
   gl.uniform1fv(uni["fluid[0]"],fluid);
   status.setAttribute("data-ke-fluid",fluidEnergy.toFixed(4));
   status.setAttribute("data-ke-resolution",canvas.width+"x"+canvas.height);
+  if(hallShadows){
+   hallShadows.render();
+   if(atmosphere)atmosphere.begin();else gl.viewport(0,0,canvas.width,canvas.height);
+   gl.uniformMatrix4fv(uni.vp,false,vp);
+  }
   mesh(bg,1,0,0);
   const roomCamera=architectureCamera(smX,smY,canvas.width/canvas.height);
   gl.uniformMatrix4fv(uni.vp,false,roomCamera.vp);gl.uniform3fv(uni.eye,roomCamera.eye);
@@ -839,7 +954,7 @@ function draw(now){
   gl.uniformMatrix4fv(uni.vp,false,vp);gl.uniform3fv(uni.eye,eye);
   // The hero is the foreground layer; retain depth testing within the metal.
   gl.clear(gl.DEPTH_BUFFER_BIT);mesh(hero,0,0,0);
-  status.setAttribute("data-ke-architecture","gallery-v18");
+  status.setAttribute("data-ke-architecture","gallery-v19");
   if(atmosphere)atmosphere.finish();
   if(frames===0){
    const error=gl.getError();
@@ -866,7 +981,7 @@ document.addEventListener("visibilitychange",()=>{if(document.hidden){stop();cen
 if(reduced.addEventListener)reduced.addEventListener("change",()=>{stop();start();});
 canvas.addEventListener("webglcontextlost",e=>{e.preventDefault();if(lost)return;lost=true;stop();startSoftware3D("WebGL context lost");});
 window.addEventListener("pagehide",stop);window.addEventListener("pageshow",start);
-watchForecast(start);resize();start();
+watchForecast(start);resize();if(previousScene&&!document.hidden)draw(performance.now());else start();
 })();
 </script>"""
 
