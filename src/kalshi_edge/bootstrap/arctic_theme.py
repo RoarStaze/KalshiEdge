@@ -145,8 +145,8 @@ function startSoftware3D(reason){
     const twist=.82*Math.sin(f*1.27-.45-t*.29)+.32*Math.cos(f*2.15+t*.32);
     const y=width*ca,d=(.94+.26*fold+.035*detail)*sa;
     const local=Math.exp(-Math.pow(x*.075-mx*.68,2)*2.8);
-    const center=-.45-1.95*Math.sin(f*1.06-.52)+.38*Math.sin(f*2.1+1.5)+.48*Math.sin((f-t*.85)*1.45+1.2)+.20*Math.sin(f*3-t*.91)+my*.27*local;
-    const z=1.10*Math.cos(f*1.07+.3)+.52*Math.sin((f-t*.85)*1.7)+mx*.24*local+.19*local*Math.sin(f*2.4-t*1.1);
+    const center=-.45-1.95*Math.sin(f*1.06-.52)+.38*Math.sin(f*2.1+1.5)+.48*Math.sin((f-t*.85)*1.45+1.2)+.20*Math.sin(f*3-t*.91)+my*.12*local;
+    const z=1.10*Math.cos(f*1.07+.3)+.52*Math.sin((f-t*.85)*1.7)+mx*.09*local+.19*local*Math.sin(f*2.4-t*1.1);
     return [x,center+y*Math.cos(twist)-d*Math.sin(twist),z+y*Math.sin(twist)+d*Math.cos(twist)+.15*sa*Math.sin(f*2.5-t*1.15+ca*2.7)];
    }
    function normalAt(u,a){
@@ -190,7 +190,7 @@ function startSoftware3D(reason){
  resize();start();
 }
 let gl;
-try{gl=canvas.getContext("webgl",{alpha:false,depth:true,antialias:true,stencil:false,powerPreference:"low-power",preserveDrawingBuffer:false});}catch(_){startSoftware3D("WebGL context creation threw");return;}
+try{gl=canvas.getContext("webgl",{alpha:false,depth:true,antialias:true,stencil:false,powerPreference:"high-performance",preserveDrawingBuffer:false});}catch(_){startSoftware3D("WebGL context creation threw");return;}
 if(!gl){startSoftware3D("WebGL context unavailable");return;}
 const VS=`
 attribute vec3 position;
@@ -202,6 +202,7 @@ uniform float backdrop;
 uniform float time;
 uniform vec2 pointer;
 uniform vec4 wake;
+uniform float fluid[32];
 uniform float phase;
 varying vec3 world;
 varying vec3 norm;
@@ -209,35 +210,38 @@ varying vec3 along;
 varying vec2 tex;
 // A single continuously folded, closed cross-section. Parameters are
 // longitudinal material coordinate and azimuth; no rigid-body animation.
+float viscousHeight(float x){
+ float k=clamp((x+16.)*(31./32.),0.,30.999);
+ int i=int(floor(k));float t=fract(k);
+ // Smooth interpolation avoids visible normal discontinuities between cells.
+ float a=fluid[i>0?i-1:0],b=fluid[i],c=fluid[i+1],d=fluid[i<30?i+2:31];
+ return .5*((2.*b)+(-a+c)*t+(2.*a-5.*b+4.*c-d)*t*t+(-a+3.*b-3.*c+d)*t*t*t);
+}
 vec3 liquidDeform(vec2 st){
- float u=st.x, a=st.y*6.28318530718;
+ float u=st.x,a=st.y*6.28318530718;
  float x=(u-.5)*30.;
- float f=u*6.28318530718;
- float q=f-time*.85;
- float center=-.38-1.80*sin(f*1.06-.52)+.47*sin(f*2.1+1.5);
- center+=.72*sin(q*1.45+1.2)+.25*sin(f*3.-time*1.14);
- float z=1.10*cos(f*1.07+.3)+.52*sin(q*1.7);
- float twist=.97*sin(f*1.27-.45-time*.43)+.37*cos(f*2.15+time*.48);
+ float f=x*.28;
+ float adv=f-time*.43;
  float ca=cos(a),sa=sin(a);
- float width=2.65+.42*sin(f*1.3+time*.65)+.32*cos(f*2.-time*.85);
- float y=width*ca;
- // Rounded parallel lobes are carved into one continuous skin, not strips.
- float fold=sin(ca*4.7+1.25*sin(f*1.3-time*.95)+.24*sin(f*3.1-time*1.1)+.8*ca*sin(f*1.8-time*.35));
- float detail=sin(ca*15.+1.8*sin(f*1.25-time*.38));
- float d=(.68+.37*fold+.085*detail)*sa;
- float c=cos(twist),s=sin(twist);
- vec2 p=vec2(y*c-d*s,y*s+d*c);
- float mouseD=x*.075-pointer.x*.85;
- float local=exp(-mouseD*mouseD*5.);
- float age=wake.w;
- float distance=abs(x*.075-wake.x*.85);
- float front=distance-age*.72;
- float ripple=sin(front*24.)*exp(-front*front*19.-age*1.65)*wake.z;
- center+=pointer.y*.92*local+.57*ripple;
- z+=pointer.x*.70*local+.42*local*sin(f*2.4-time*1.1)+.72*ripple;
- p.x+=.17*ca*ripple;
- // Wavefronts flow along the length; subtle asymmetric depth variation.
- p.y+=.15*sa*sin(f*2.5-time*1.15+ca*2.7);
+ float center=1.85*sin(f-.24)+.33*sin(f*1.7+1.5)+.065*x;
+ center+=.24*sin(adv*1.8)+.12*sin(f*3.-time*.64);
+ float z=.75*cos(f+.35)+.23*sin(adv*1.5);
+ float twist=.83*sin(f*.85-.35)+.25*cos(f*1.53+.28)+.12*sin(adv*1.3);
+ float width=2.42+.35*cos(f*1.15+.7)+.19*sin(adv*1.2);
+ float y=width*ca+.12*sin(a*2.+f*1.2);
+ // Broad asymmetric lobes, with smooth crests and shallow channels.
+ float foldPhase=ca*5.7+ .65*sin(f*.8-time*.32)+.36*ca*sin(adv*1.6);
+ float lobe=.5+.5*cos(foldPhase);
+ float narrow=.5+.5*cos(foldPhase*2.+.35);
+ float depth=(.47+.40*lobe+.070*narrow)*sa;
+ depth+=.17*ca*sin(f*1.7+.4)+.13*sin(a*3.+f*.9-time*.25);
+ float c=cos(twist),ss=sin(twist);
+ vec2 p=vec2(y*c-depth*ss,y*ss+depth*c);
+ float fluidY=viscousHeight(x);
+ float local=exp(-((x*.09-pointer.x*.85)*(x*.09-pointer.x*.85))*4.);
+ center+=fluidY*.7+pointer.y*.12*local;
+ z+=fluidY*.38+pointer.x*.09*local;
+ p.y+=.085*sa*sin(f*2.2-time*.54+ca*2.3);
  return vec3(x,center+p.x,z+p.y);
 }
 void main(){
@@ -271,34 +275,34 @@ float softbox(vec3 r,vec3 d,float w,float h){
  return exp(-v2.x*v2.x-v2.y*v2.y)*smoothstep(.02,.38,facing);
 }
 vec3 studio(vec3 r){
- vec3 col=vec3(.0007,.0012,.0027);
- col+=vec3(1.45,1.56,1.72)*softbox(r,normalize(vec3(-.48,.76,.72)),1.05,.13);
- col+=vec3(.28,.34,.46)*softbox(r,normalize(vec3(-.48,.76,.72)),1.15,.35);
- col+=vec3(.69,.79,.94)*softbox(r,normalize(vec3(.56,-.52,.78)),1.2,.10);
- col+=vec3(.13,.18,.27)*softbox(r,normalize(vec3(.56,-.52,.78)),1.2,.31);
- col+=vec3(.36,.43,.56)*softbox(r,normalize(vec3(-.8,-.15,-.50)),.19,.75);
- col+=vec3(.004,.040,.19)*softbox(r,normalize(vec3(.9,.14,.56)),.25,.82);
- col+=vec3(.006,.016,.045)*max(r.y,0.);
+ // Layered photographic-style strip lights: bright cores, soft penumbras,
+ // and unlit gaps. Intensities are in linear light until tone mapping.
+ vec3 col=vec3(.00035,.00050,.00085);
+ vec3 key=normalize(vec3(-.45,.72,.79));
+ col+=vec3(.84,.93,1.02)*softbox(r,key,.95,.072);
+ col+=vec3(.12,.18,.26)*softbox(r,key,1.1,.22);
+ vec3 fill=normalize(vec3(.52,-.48,.83));
+ col+=vec3(.37,.45,.55)*softbox(r,fill,1.0,.095);
+ col+=vec3(.042,.063,.098)*softbox(r,fill,1.3,.33);
+ col+=vec3(.21,.28,.37)*softbox(r,normalize(vec3(-.83,-.12,-.47)),.18,.60);
+ col+=vec3(.002,.036,.11)*softbox(r,normalize(vec3(.85,.18,.48)),.24,.85);
+ col+=vec3(.002,.011,.025)*max(r.y,0.);
  return col;
 }
 vec3 film(vec3 c){c=max(c,vec3(0.));return clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.);}
 vec3 energyEmission(vec2 st,float fres){
- float u=st.x,a=st.y*6.28318530718;
- float f=u*6.28318530718;
- // Emission flows in the valleys of the geometry's actual folds.
- float fold=sin(cos(a)*4.7+1.25*sin(f*1.3-time*.95)+.24*sin(f*3.1-time*1.1)+.8*cos(a)*sin(f*1.8-time*.35));
- float valley=clamp(.5-.5*fold,0.,1.);
- float core=pow(valley,5.);
- float halo=pow(valley,1.9);
- float advect=u*22.-time*2.9+cos(a)*2.5+.8*sin(u*12.-time*.82);
- float pulse=pow(.5+.5*sin(advect),5.);
- float shimmer=.58+.42*sin(u*36.-time*4.+sin(a*3.));
- float d=(u-.5-pointer.x*.40)*3.6;
- float local=.80+.45*exp(-d*d);
- float front=abs((u-.5)*2.25-wake.x*.85)-wake.w*.72;
- float wakeGlow=wake.z*exp(-front*front*30.-wake.w*1.6);
- float current=pow(.5+.5*sin(u*42.-time*6.2+cos(a)*3.+1.5*sin(u*15.-time*1.4)),3.);
- return local*(vec3(.0007,.018,.12)*halo*(.20+.65*pulse+.35*current)+vec3(.001,.20,1.05)*core*(.06+.75*pulse+.24*current+.95*wakeGlow)*(.60+.40*shimmer))*(.72+.28*fres);
+ float x=(st.x-.5)*30.,a=st.y*6.28318530718,ca=cos(a);
+ float f=x*.28,adv=f-time*.43;
+ float phase=ca*5.7+.65*sin(f*.8-time*.32)+.36*ca*sin(adv*1.6);
+ float valley=.5-.5*cos(phase);
+ float channel=pow(valley,5.0);
+ float wave=.5+.5*sin(f*3.1-time*1.8+ca*2.1+.45*sin(f*2.-time*.65));
+ float fine=.5+.5*sin(f*5.8-time*3.1+ca*3.5);
+ float current=.18+.52*wave*wave+.30*fine*fine;
+ float local=exp(-((x*.09-pointer.x*.85)*(x*.09-pointer.x*.85))*4.);
+ float wakeGlow=clamp(wake.z,0.,.35)*local;
+ // Blue is an emissive channel in the valleys, not a uniform material tint.
+ return vec3(.0004,.017,.065)*pow(valley,1.6)*current+vec3(.0006,.065,.24)*channel*(current+wakeGlow*.20)*(.85+.15*fres);
 }
 void main(){
  if(backdrop>.5){
@@ -311,16 +315,17 @@ void main(){
  vec3 bitangent=normalize(cross(n,t));
  vec3 r=reflect(-v,n);
  float fres=pow(1.-max(dot(n,v),0.),5.);
- vec3 env=studio(r);
- vec3 soft=studio(normalize(r+bitangent*.065))+studio(normalize(r-bitangent*.065));
- env=mix(env,soft*.5,.25);
- float crease=sin(cos(tex.y*6.2831853)*4.7+1.25*sin(tex.x*8.16814-time*.95)+.24*sin(tex.x*19.47787-time*1.1)+.8*cos(tex.y*6.2831853)*sin(tex.x*11.30973-time*.35));
- float occlusion=.56+.44*smoothstep(-.9,.85,crease);
- vec3 conductor=vec3(.72,.79,.88)+(vec3(1.)-vec3(.72,.79,.88))*fres;
- vec3 c=vec3(.0008,.0013,.0025)+env*conductor*occlusion;
- vec3 lamp=normalize(vec3(pointer.x*1.35,pointer.y*.95,1.));
- float highlight=pow(max(dot(r,lamp),0.),42.);
- c+=vec3(.025,.16,.55)*highlight*.72;
+ vec3 env=studio(r)*.62;
+ env+=studio(normalize(r+bitangent*.038))*.19;
+ env+=studio(normalize(r-bitangent*.038))*.19;
+ float x=(tex.x-.5)*30.,f=x*.28,ca=cos(tex.y*6.2831853),adv=f-time*.43;
+ float crease=.5+.5*cos(ca*5.7+.65*sin(f*.8-time*.32)+.36*ca*sin(adv*1.6));
+ float occlusion=.62+.38*smoothstep(0.,.9,crease);
+ vec3 conductor=mix(vec3(.76,.81,.87),vec3(1.),fres);
+ vec3 c=vec3(.00035,.0005,.00085)+env*conductor*occlusion;
+ vec3 lamp=normalize(vec3(pointer.x*.65,pointer.y*.43,1.));
+ float highlight=pow(max(dot(r,lamp),0.),48.);
+ c+=vec3(.006,.044,.14)*highlight*.38;
  c+=energyEmission(tex,fres);
  c=pow(film(c),vec3(.4545));
  c+=(hash(gl_FragCoord.xy)-.5)*.0015;
@@ -338,7 +343,7 @@ const program=gl.createProgram();gl.attachShader(program,vs);gl.attachShader(pro
 if(!gl.getProgramParameter(program,gl.LINK_STATUS)){console.error("KalshiEdge 3D link:",gl.getProgramInfoLog(program));gl.deleteProgram(program);startSoftware3D("WebGL program link failed");return;}
 gl.useProgram(program);
 const attr=Object.fromEntries(["position","normal","tangent","uv"].map(n=>[n,gl.getAttribLocation(program,n)]));
-const uni=Object.fromEntries(["vp","backdrop","time","pointer","phase","eye","alloy","wake"].map(n=>[n,gl.getUniformLocation(program,n)]));
+const uni=Object.fromEntries(["vp","backdrop","time","pointer","phase","eye","alloy","wake","fluid[0]"].map(n=>[n,gl.getUniformLocation(program,n)]));
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const mix=(a,b,t)=>a+(b-a)*t;
 const add=(a,b)=>a.map((x,i)=>x+b[i]);
@@ -383,7 +388,33 @@ function mesh(m,backdrop,phase,alloy){
 }
 const ultra=new URLSearchParams(window.location.search).get("quality")==="ultra";
 let frame=0,last=-1e9,lost=false,px=0,py=0,smX=0,smY=0,quality=1,samples=0,total=0,frames=0;
-let wakeX=0,wakeY=0,wakeStrength=0,wakeStart=-1e9,lastPointer=-1e9;
+// Damped one-dimensional wave equation (spring tension + velocity diffusion).
+// Fixed timestep, bounded forcing, and pinned endpoints; not a 3D CFD solver.
+const fluid=new Float32Array(32),velocity=new Float32Array(32),nextVelocity=new Float32Array(32);
+let fluidClock=-1,fluidRemainder=0,previousX=0,previousY=0,fluidEnergy=0;
+function stepFluid(dt,driveX,driveY){
+ const center=15.5+driveX*12.;
+ for(let i=1;i<31;i++){
+  const d=(i-center)/2.6,force=driveY*Math.exp(-d*d)*3.2;
+  const lap=fluid[i-1]+fluid[i+1]-2*fluid[i];
+  const visc=velocity[i-1]+velocity[i+1]-2*velocity[i];
+  nextVelocity[i]=(velocity[i]+dt*(20*lap-5*fluid[i]+force+2.4*visc))*Math.exp(-3.6*dt);
+ }
+ fluidEnergy=0;
+ for(let i=1;i<31;i++){
+  velocity[i]=nextVelocity[i];fluid[i]=clamp(fluid[i]+velocity[i]*dt,-.22,.22);
+  fluidEnergy=Math.max(fluidEnergy,Math.abs(fluid[i]));
+ }
+}
+function advanceFluid(now){
+ if(fluidClock<0){fluidClock=now;return;}
+ const elapsed=clamp((now-fluidClock)*.001,0,.10);fluidClock=now;
+ if(reduced.matches){fluid.fill(0);velocity.fill(0);nextVelocity.fill(0);fluidEnergy=0;fluidRemainder=0;return;}
+ const dx=smX-previousX,dy=smY-previousY;
+ const drive=clamp((dy+.22*dx)/Math.max(elapsed,.016),-1.0,1.0);
+ previousX=smX;previousY=smY;fluidRemainder+=elapsed;
+ while(fluidRemainder>=1/120){stepFluid(1/120,smX,drive);fluidRemainder-=1/120;}
+}
 function resize(){
  const w=Math.max(1,innerWidth),h=Math.max(1,innerHeight);
  const scale=Math.min(devicePixelRatio||1,3840/w,2160/h,Math.sqrt(8294400/(w*h)))*quality;
@@ -396,16 +427,19 @@ function draw(now){
  if(now-last>=15||reduced.matches){
   if(last>=0&&!reduced.matches){total+=Math.min(now-last,500);samples++;}
   if(samples>=60){if(!ultra&&total/samples>42&&quality>.70){quality=Math.max(.70,quality*.88);resize();}samples=0;total=0;}
+  const smoothing=1-Math.exp(-Math.min(.10,Math.max(.001,(now-last)*.001))*4.6);
   last=now;
-  smX=reduced.matches?0:mix(smX,px,.14);smY=reduced.matches?0:mix(smY,py,.14);
+  smX=reduced.matches?0:mix(smX,px,smoothing);smY=reduced.matches?0:mix(smY,py,smoothing);
+  advanceFluid(now);
   const time=reduced.matches?0:now*.001;
-  const eye=[smX*1.0,smY*.68,14.5];
+  const eye=[smX*.38,smY*.24,14.5];
   const vp=multiply(perspective(.83,canvas.width/canvas.height,.1,100),look(eye,[0,0,0]));
   gl.clearColor(.025,.035,.055,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   gl.uniformMatrix4fv(uni.vp,false,vp);gl.uniform3fv(uni.eye,eye);
   gl.uniform2f(uni.pointer,smX,smY);gl.uniform1f(uni.time,time);
-  const age=Math.max(0,Math.min(8,(now-wakeStart)*.001));
-  gl.uniform4f(uni.wake,wakeX,wakeY,reduced.matches?0:wakeStrength,age);
+  gl.uniform4f(uni.wake,smX,smY,fluidEnergy,0);
+  gl.uniform1fv(uni["fluid[0]"],fluid);
+  status.setAttribute("data-ke-fluid",fluidEnergy.toFixed(4));
   status.setAttribute("data-ke-resolution",canvas.width+"x"+canvas.height);
   mesh(bg,1,0,0);
   mesh(hero,0,0,0);
@@ -419,13 +453,11 @@ function draw(now){
  }
  if(!reduced.matches)frame=scheduleFrame(draw);
 }
-function start(){if(!lost&&!document.hidden&&!frame){last=-1e9;frame=scheduleFrame(draw);}}
+function start(){if(!lost&&!document.hidden&&!frame){last=-1e9;fluidClock=-1;previousX=smX;previousY=smY;fluidRemainder=0;frame=scheduleFrame(draw);}}
 function stop(){if(frame)cancelScheduledFrame(frame);frame=0;}
 window.addEventListener("pointermove",e=>{
  if(reduced.matches)return;
  const x=clamp(e.clientX/Math.max(1,innerWidth)*2-1,-1,1),y=clamp(1-e.clientY/Math.max(1,innerHeight)*2,-1,1);
- const now=performance.now(),delta=Math.hypot(x-px,y-py);
- if(delta>.025&&now-lastPointer>95){wakeX=x;wakeY=y;wakeStrength=clamp(.22+delta*2.8,.22,1.);wakeStart=now;lastPointer=now;}
  px=x;py=y;
 },{passive:true});
 function centerPointer(){px=0;py=0;}
