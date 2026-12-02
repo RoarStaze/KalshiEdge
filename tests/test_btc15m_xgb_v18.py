@@ -90,3 +90,21 @@ def test_walk_forward_same_markets():
     assert not result["promotion_allowed"]
     assert set(result["pooled"])=={"snapshot_xgb","spot_xgb","futures_xgb","full_xgb","full_logistic","tuned"}
     assert result["matched_coverage"]["full_xgb"]["0.40"]["selected"]==72
+
+
+def test_offline_cache_integrity(tmp_path):
+    from kalshi_edge.bootstrap.xgb_v18 import ArchiveCache
+    name="BTCUSDT-1m-2026-01-01.zip"
+    raw=payload(1000)
+    p=tmp_path/"spot"/"daily"/"klines"/"BTCUSDT"/"1m"/name
+    p.parent.mkdir(parents=True)
+    p.write_bytes(raw)
+    p.with_name(name+".CHECKSUM").write_text(hashlib.sha256(raw).hexdigest()+"  "+name+"\n")
+    cache=ArchiveCache(tmp_path,offline=True)
+    t,a=cache.load("spot","daily","2026-01-01",date(2026,1,1),date(2026,1,2))
+    assert len(t)==3 and cache.requests==0
+    p.write_bytes(raw+b"invalid")
+    with pytest.raises(ValueError,match="SHA256"):
+        cache.load("spot","daily","2026-01-01",date(2026,1,1),date(2026,1,2))
+    with pytest.raises(FileNotFoundError):
+        cache.load("futures/um","daily","2026-01-01",date(2026,1,1),date(2026,1,2))
