@@ -295,7 +295,7 @@ def load_reference(root,frozen):
             if q.features["btc_close"]>0:
                 late[i]=q.features["btc_close"]
     audit.update(opening_anchor_count=int(a.sum()),late_proxy_count=int(np.isfinite(late).sum()),
-                 synchronized_brti_available=False,opening_anchor_is_proxy=True,
+                 synchronized_brti_verified=False,opening_anchor_is_proxy=True,
                  late_gap_confounds_reference_and_timing=True)
     return rows,n,names,official,late,b,a,audit
 
@@ -308,13 +308,22 @@ def error_attribution(y,values,a,basis,available):
            "opening_gap_large":(available==1)&(np.abs(basis)>=5),
            "opening_gap_small":(available==1)&(np.abs(basis)<5),
            "opening_gap_missing":available==0,
-           "model_disagreement":(p>=.5)!=(q>=.5)}
+           "model_disagreement":(p>=.5)!=(q>=.5),
+           "incumbent_above":q>=.5,"incumbent_below":q<.5,
+           "low_volatility_scale":np.expm1(a[:,-1])<=5,
+           "high_volatility_scale":np.expm1(a[:,-1])>=15}
     return {k:dict(n=int(m.sum()),metrics={name:_metrics(y[m],v[m]) for name,v in values.items()})
             if m.any() else {"n":0} for k,m in masks.items()}
 
 
 def run(root,*,rounds=160,threads=4,device="cpu"):
     from .live import load_default_bundle
+    if min(rounds,threads)<1 or device not in ("cpu","cuda"):
+        raise ValueError("invalid training settings")
+    if device=="cuda":
+        from xgboost import build_info
+        if not build_info().get("USE_CUDA",False):
+            raise ValueError("CUDA-enabled XGBoost required")
     root=Path(root).resolve()
     frozen=load_frozen(root/FILENAME)
     bundle=load_default_bundle(root)
