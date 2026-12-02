@@ -36,8 +36,8 @@ html body::before,html body::after{content:none!important;background:none!import
  background:#05080d}
 #ke-ice-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity .4s}
 #ke-ice-canvas.ke-ready{opacity:1}
-#ke-renderer-status{position:fixed;bottom:8px;left:10px;z-index:10000;pointer-events:none;color:#e0e5ed;background:#080b11d9;padding:5px 8px;border:1px solid #ffffff30;border-radius:3px;font:10px/1.4 monospace;max-width:85vw;overflow-wrap:anywhere}
-#ke-renderer-status[hidden]{display:none}
+#ke-ice-renderer-status{position:fixed;bottom:8px;left:10px;z-index:10000;pointer-events:none;color:#e0e5ed;background:#080b11d9;padding:5px 8px;border:1px solid #ffffff30;border-radius:3px;font:10px/1.4 monospace;max-width:85vw;overflow-wrap:anywhere}
+#ke-ice-renderer-status[hidden]{display:none}
 .ke-arctic-world::after{content:"";position:absolute;inset:0;pointer-events:none;
  background:radial-gradient(ellipse at center,transparent 40%,#070a111a 100%)}
 html body :is(.shell,main){position:relative;z-index:1}
@@ -107,7 +107,7 @@ ARCTIC_WORLD = r"""
 <div class="ke-arctic-world" aria-hidden="true">
  <canvas id="ke-ice-canvas" aria-hidden="true" tabindex="-1"></canvas>
 </div>
-<div id="ke-renderer-status" role="status" hidden></div>
+<div id="ke-ice-renderer-status" role="status" hidden></div>
 """
 
 ARCTIC_SCRIPT = r"""<script>
