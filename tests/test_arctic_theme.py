@@ -185,7 +185,7 @@ def test_environment_reflections_cover_the_full_ribbon():
     assert 'uniform samplerCube studioMap' in themed
     assert 'vec3 reflectedPanel' not in themed
     assert 'vec3 sculptedLoft(float x,float k,float phaseTime)' in themed
-    assert 'p.z+=sin(a)*(.20+.045*(1.-k*k))' in themed
+    assert 'p+=thicknessNormal*sin(a)*thickness' in themed
     assert 'p.y+=h*.10' in themed
     assert 'energyEmission' not in themed
     assert 'channelPhase' not in themed
@@ -262,7 +262,7 @@ def test_architectural_hall_has_textured_concrete_and_polished_floor():
 
 def test_brutalist_gallery_reference_background():
     themed = apply_arctic_theme('<html><head></head><body data-page="trade"><div id="direction">DOWN</div></body></html>')
-    for token in ('vec3 fixtureRadiance', 'float reflectedFixture', 'const pierDepths=[4.2,2,-.5,-14,-32,-56]', 'wing(15.0,5.3,-79.5,21.8,hallCeiling,22)', 'data-ke-architecture","gallery-v22"', 'float floorFresnel', 'function advancePalette'):
+    for token in ('vec3 fixtureRadiance', 'float reflectedFixture', 'const pierDepths=[4.2,2,-.5,-14,-32,-56]', 'wing(15.0,5.3,-79.5,21.8,hallCeiling,22)', 'data-ke-architecture","gallery-v23"', 'float floorFresnel', 'function advancePalette'):
         assert token in themed
     assert 'pointerdown' not in themed
     assert 'grid-template-columns:' not in themed
@@ -346,7 +346,7 @@ def test_scene_navigation_carries_visual_state_without_intercepting_controls():
 
 def test_reflection_stability_and_ribbon_surface():
     themed = apply_arctic_theme('<html><head></head><body></body></html>')
-    for token in ('float filteredHallCompare', 'if(mirrorPass>.5&&world.y>=-3.2)discard;', 'float weatheredConcrete', 'const hallCeiling=8.2', 'const pierDepths=[4.2,2,-.5,-14,-32,-56]'):
+    for token in ('float filteredHallCompare', 'if(backdrop<.5&&mirrorPass>.5&&world.y>=-3.2)discard;', 'float weatheredConcrete', 'const hallCeiling=8.2', 'const pierDepths=[4.2,2,-.5,-14,-32,-56]'):
         assert token in themed
     assert 'r=normalize(r+vec3((streak-.5)' not in themed
 
@@ -359,11 +359,11 @@ def test_floor_lighting_uses_integrated_coverage_not_thin_rasterized_strips():
     assert 'mesh(room.jointLights,2,0,5)' not in themed
     assert 'mesh(room.jointWhite,2,0,6)' not in themed
     assert 'gl.depthMask(false);mesh(room.floorLightPlane,2,0,7);gl.depthMask(true)' in themed
-    assert 'p.z+=sin(a)*(.20+.045*(1.-k*k))' in themed
+    assert 'p+=thicknessNormal*sin(a)*thickness' in themed
     assert 'float A=bell((k-r1)/(.25+.06*bell(x*.17)))' in themed
     assert 'float B=bell((k-r2)/(.29+.06*sin(x*.23+1.)))' in themed
     assert 'float C=bell((k-r3)/(.22+.07*bell((x-5.)*.20)))' in themed
-    assert 'if(mirrorPass>.5&&world.y>=-3.2)discard;' in themed
+    assert 'if(backdrop<.5&&mirrorPass>.5&&world.y>=-3.2)discard;' in themed
     node = shutil.which("node")
     if not node:
         pytest.skip("Node needed for numerical shader coverage regression")
@@ -392,5 +392,21 @@ def test_reference_gallery_places_three_foreground_fixtures_in_view():
         assert lo < x < hi
     assert 'vec3 grazingGalleryLight' in themed
     assert 'vec3 floorFixtureReflection' in themed
-    assert 'p.z+=sin(a)*(.20+.045*(1.-k*k))' in themed
+    assert 'p+=thicknessNormal*sin(a)*thickness' in themed
     assert 'float periodicStripCoverage' in themed
+
+
+def test_spiral_has_curvature_limited_shell_and_architecture_is_reflected():
+    themed = apply_arctic_theme('<html><head></head><body></body></html>')
+    for token in (
+        'vec3 thicknessNormal=normalize(cross(longitudinal,sectionTangent))',
+        'float radiusLimit=.70*dot(sectionTangent,sectionTangent)',
+        'p+=thicknessNormal*sin(a)*thickness',
+        'if(mirrorPass>.5)projected.y=-6.4-projected.y',
+        'vec3 fixtureAreaLight', 'vec3 concreteSurfaceNormal', 'vec3 galleryAirScatter',
+        'gl.uniform1f(uni.mirrorPass,1);mesh(room.solid,2,0,0)',
+        'float periodicStripCoverage',
+    ):
+        assert token in themed
+    assert 'p.z+=sin(a)*(.20+.045*(1.-k*k))' not in themed
+    assert 'fetch(' not in themed
