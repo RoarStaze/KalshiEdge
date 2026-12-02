@@ -16,7 +16,7 @@ Optional `--root` points to a verified bootstrap data directory. Default is the 
 
 ## Predeclared comparison
 
-- One row per market at 480 seconds remaining, in the repository's verified development partition. The 480s setting is an experimental checkpoint, not a change to the production checkpoint.
+- One row per market at 480 seconds remaining, in a hash-verified historical development subset (exclude all groups newer than the latest consumed lockbox, when present, plus the trailing 20% of historical groups). A fresh promotion lockbox is not required. The 480s setting is an experimental checkpoint, not a change to the production checkpoint.
 - Three expanding chronological folds; each separates encoder fitting, alignment and fusion fitting, probability calibration, and validation with four-market embargoes.
 - Independently trained momentum, volatility and Kalshi-market MLPs; shared 16-dimensional hidden width.
 - Closed-form scaled orthogonal Procrustes from matched fusion-window activations, applied to later unseen activations.
