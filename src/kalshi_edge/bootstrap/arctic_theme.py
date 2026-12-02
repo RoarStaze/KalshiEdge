@@ -194,7 +194,7 @@ vec3 sky(vec3 d){
 void main(){
  if(material>3.5){
   vec2 p=world.xy;float cloud=fbm(p*vec2(1.3,3.5)+vec2(5.,1.));
-  vec3 haze=mix(vec3(.61,.64,.69),vec3(.86,.88,.91),smoothstep(-.6,1.,p.y));
+  vec3 haze=mix(vec3(.61,.64,.69),vec3(.76,.79,.84),smoothstep(-.6,1.,p.y));
   haze+=.032*(cloud-.4);gl_FragColor=vec4(haze,1.);return;
  }
  vec3 n=normalize(norm);vec3 view=normalize(eye-world);
@@ -223,23 +223,29 @@ void main(){
  }else{
   vec2 p=world.xz+world.y*vec2(.73,1.1);
   float detail=fbm(p*7.),grain=noise(p*65.);
+  float bump=noise(p*14.);
+  vec3 micro=vec3(noise((p+vec2(.024,0.))*14.)-bump,noise((p+vec2(.018,.013))*14.)-bump,noise((p+vec2(0.,.024))*14.)-bump);
+  n=normalize(n+(micro-n*dot(n,micro))*.20);
   vec3 h=normalize(light+view);
   float diff=max(dot(n,light),0.);
   float spec=pow(max(dot(n,h),0.),28.);
   float fresnel=pow(1.-max(dot(n,view),0.),4.);
   vec3 reflection=sky(reflect(-view,n));
   if(material>2.5){
-   col=vec3(.10,.13,.18)*(.42+diff*1.2)+reflection*(.17+.6*fresnel)+vec3(.85,.95,1.)*spec*.65;
+   col=vec3(.13,.16,.21)*(.42+diff*1.2)+reflection*(.17+.6*fresnel)+vec3(.85,.95,1.)*spec*.65;
+   col+=vec3(.38,.43,.52)*pow(abs(n.z),4.);
   }else if(material>1.5){
    col=vec3(.93,.96,1.)*(1.1+.3*fresnel);
   }else{
    float tone=.045+detail*.12+grain*.035;
    col=vec3(tone*.91,tone*.97,tone*1.09)*(.42+1.10*diff);
    col+=reflection*(.035+.36*fresnel)+vec3(.95,.98,1.)*spec*.75;
+   float coreLight=pow(max(dot(n,normalize(vec3(0.,4.,5.)-world)),0.),3.);
+   col+=vec3(.50,.60,.76)*coreLight*.46;
   }
  }
  float fogDist=max(0.,dist-12.);
- float fog=1.-exp(-fogDist*.014-fogDist*fogDist*.00016);
+ float fog=1.-exp(-fogDist*.014-fogDist*fogDist*.00028);
  col=mix(col,vec3(.48,.51,.57),fog);
  col=pow(clamp(col,0.,1.6),vec3(.4545));
  col+=vec3((hash(gl_FragCoord.xy)-.5)*.014);
@@ -285,10 +291,10 @@ function height(x,z){
  const wx=x+(fbm(x*.08,z*.08)-.5)*7;
  const wz=z+(fbm(x*.09+23,z*.09)-.5)*7;
  const far=smooth(10,42,z);
- const peaks=[[ -22,39,11,17],[5,55,16,21],[30,40,10,15],[-36,13,7,12],[31,8,6,10]];
+ const peaks=[[ -22,39,8.8,17],[5,55,12.5,21],[30,40,8.3,15],[-36,13,5.8,12],[31,8,5.2,10]];
  let mountain=0;
  for(const [px,pz,h,w] of peaks){const d=((wx-px)**2+(wz-pz)**2)/(w*w);mountain+=h*Math.exp(-d);}
- mountain*=.65+.65*fbm(wx*.18,wz*.18,4);
+ mountain*=.79+.43*fbm(wx*.10,wz*.10,4);
  let hills=(fbm(wx*.16,wz*.16,5)-.36)*6.2+mountain+far*.7;
  let ridges=1-Math.abs(2*noise(wx*.24,wz*.24)-1);
  hills+=ridges*ridges*(.55+far*1.15)+(fbm(x*.88,z*.88,3)-.5)*.90;
@@ -347,12 +353,25 @@ function sculptureMesh(radius,width,depth,angle){
  return upload(v,ind);
 }
 function coreMesh(){
- const v=[],ind=[],top=[0,1.16,0],bottom=[0,-1.16,0],rim=[];
- for(let k=0;k<8;k++){const a=k*Math.PI/4;rim.push([Math.cos(a)*.58,0,Math.sin(a)*.58]);}
- for(let k=0;k<8;k++){
-  const a=rim[k],b=rim[(k+1)%8],r=unit([a[0]+b[0],0,a[2]+b[2]]);
-  face(v,ind,[top,a,b],[r[0],.5,r[2]]);face(v,ind,[bottom,b,a],[r[0],-.5,r[2]]);
+ const v=[],ind=[];
+ function bar(x,y,length,width,depth,angle){
+  const w=width/2,d=depth/2,b=.075,half=length/2;
+  const profile=[[-w+b,-d],[w-b,-d],[w,-d+b],[w,d-b],[w-b,d],[-w+b,d],[-w,d-b],[-w,-d+b]];
+  const ca=Math.cos(angle),sa=Math.sin(angle);
+  const transform=(p)=>[p[0]*ca-p[1]*sa+x,p[0]*sa+p[1]*ca+y,p[2]];
+  const orient=(p)=>[p[0]*ca-p[1]*sa,p[0]*sa+p[1]*ca,p[2]];
+  const ys=[-half,-half+b,half-b,half];
+  function pt(layer,k){const p=profile[k],scale=layer===0||layer===3?.72:1;return transform([p[0]*scale,ys[layer],p[1]*scale]);}
+  for(let j=0;j<3;j++)for(let k=0;k<8;k++){
+   const l=(k+1)%8,p=profile[k],q=profile[l];
+   face(v,ind,[pt(j,k),pt(j+1,k),pt(j+1,l),pt(j,l)],orient([p[0]+q[0],j===0?-.15:j===2?.15:0,p[1]+q[1]]));
+  }
+  for(const layer of [0,3])face(v,ind,profile.map((_,k)=>pt(layer,k)),orient([0,layer===0?-1:1,0]));
  }
+ // Camera looks toward +Z, so the sculpture's front reads correctly.
+ bar(.43,0,2.02,.34,.43,0);
+ bar(-.16,.52,1.39,.34,.43,.76);
+ bar(-.16,-.52,1.39,.34,.43,-.76);
  return upload(v,ind);
 }
 const skyMesh=upload([-1,-1,0,0,0,1,1,3,-1,0,0,0,1,1,-1,3,0,0,0,1,1],[0,1,2]);
@@ -424,14 +443,14 @@ function draw(now){
   gl.uniformMatrix4fv(loc.vp,false,vp);gl.uniform3fv(loc.eye,eye);
   renderMesh(skyMesh,[0,0,0],0,0,4);
   renderMesh(terrain,[0,0,0],0,0,0);
-  const centerY=4.0+Math.sin(t*.65)*.16,spin=.52+Math.sin(t*.23)*.20;
+  const centerY=4.0+Math.sin(t*.65)*.16,spin=.63+Math.sin(t*.23)*.20;
   for(let k=0;k<outerBlocks.length;k++){
    const a=k*Math.PI/6,flare=.10+.16*Math.sin(t*.80+k*.75)+.38*Math.max(0,Math.sin(a));
    const dx=Math.cos(a)*flare,dY=Math.sin(a)*flare,dz=Math.sin(t*.43+k*.51)*.27;
    renderMesh(outerBlocks[k],[dx,centerY+dY,5+dz],spin,.10,1);
   }
   for(let k=0;k<innerBlocks.length;k++)renderMesh(innerBlocks[k],[0,centerY,5],-spin-.3,-.32,2);
-  renderMesh(core,[0,centerY,5],t*.24,.12,3);
+  renderMesh(core,[0,centerY,5],spin+.12*Math.sin(t*.27),.12,3);
   canvas.classList.add("ke-ready");
  }
  if(!reduced.matches)frame=requestAnimationFrame(draw);
