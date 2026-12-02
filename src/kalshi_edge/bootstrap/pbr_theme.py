@@ -49,13 +49,33 @@ def scene_bundle() -> dict[str, str]:
 def wrap_scene(legacy: str) -> str:
     """Keep a single script tag, with a local-only module loader and fail-safe fallback."""
     assets = scene_bundle()
-    if not assets:
-        return legacy
     original = legacy.removeprefix("<script>").removesuffix("</script>")
-    return "<script>\nfunction keLegacyStart(){\n" + original + "\n}\n" + _LOADER.replace(
+    prefix = "<script>\n" + _STATUS + "\nfunction keLegacyStart(){\n" + original + "\n}\n"
+    if not assets:
+        return prefix + (
+            'document.documentElement.setAttribute("data-ke-pbr-fallback",'
+            '"asset verification or read failed");keLegacyStart();</script>'
+        )
+    return prefix + _LOADER.replace(
         "__LOCAL_BUNDLE__", json.dumps(assets, separators=(",", ":"))
     ) + "</script>"
 
+
+_STATUS = r"""
+(function(){
+ const root=document.documentElement,el=document.getElementById("ke-renderer-status");
+ if(!el)return;
+ function update(){
+  const mode=root.getAttribute("data-ke-renderer")||"initializing";
+  const error=root.getAttribute("data-ke-pbr-fallback");
+  const label=mode==="three-pbr-r180"?"PBR V25 · Three.js":mode==="pbr-loading"?"PBR · loading":mode==="webgl-3d"?"Legacy WebGL":mode==="software-3d"?"Software renderer":mode;
+  el.textContent=label+(error?" · fallback: "+error:"");
+  el.hidden=false;
+ }
+ new MutationObserver(update).observe(root,{attributes:true,attributeFilter:["data-ke-renderer","data-ke-pbr-fallback"]});
+ update();
+})();
+"""
 
 _LOADER = r"""
 (async function keLaunchPbr(){
