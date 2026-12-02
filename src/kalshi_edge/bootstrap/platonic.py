@@ -178,22 +178,37 @@ def run_experiment(x, y, groups, *, seed=73115):
 
 
 def load_development(root: Path):
-    """Reuse the existing verified partition; read only exact 480s development rows."""
+    """Read a conservative historical subset without requiring a new lockbox."""
     import pyarrow.parquet as pq
-    from .training import _verified_context, _table_to_rows, _group
+    from .training import (
+        _verified_dataset_metadata, _metadata_groups, _previous_lockbox_end_ts_ns,
+        _table_to_rows, _group, TrainingError,
+    )
     from .leakage import audit_dataset_rows
 
-    context = _verified_context(root)
-    names = context.feature_names
-    schema = pq.read_schema(context.dataset_path)
+    dataset_path, _, _, names, hashes = _verified_dataset_metadata(root)
+    ordered = _metadata_groups(dataset_path)
+    previous_end = _previous_lockbox_end_ts_ns(root)
+    historical = ordered if previous_end is None else [
+        group for group in ordered if group[2] <= previous_end
+    ]
+    # Preserve a conservative trailing 20% of the historical cohort as well
+    # as every group newer than the last consumed lockbox.
+    reserved = 2 * max(2, len(historical) // 10)
+    development = historical[:-reserved]
+    if len(development) < 600:
+        raise TrainingError("insufficient historical development markets for Platonic research")
+    cutoff = max(group[2] for group in development)
+    allowed = {group[0] for group in development}
+    if any(group[1] <= cutoff for group in ordered if group[0] not in allowed):
+        raise TrainingError("overlapping market groups at research boundary")
+    schema = pq.read_schema(dataset_path)
     columns = ["market_ticker", "market_date", "split_group_id",
                "checkpoint_ts_ns", "label_yes", *names]
     columns.extend(n for n in schema.names if n.startswith("source_ts__"))
-    table = pq.read_table(context.dataset_path, columns=columns, filters=[
-        ("checkpoint_ts_ns", "<=", context.plan.boundaries.train_end_ts_ns),
-        ("checkpoint_ts_ns", "<", context.plan.boundaries.lockbox_start_ts_ns),
+    table = pq.read_table(dataset_path, columns=columns, filters=[
+        ("checkpoint_ts_ns", "<=", cutoff),
         ("seconds_remaining", "=", 480.0)])
-    allowed = set(context.plan.development_groups)
     rows = sorted((row for row in _table_to_rows(table, names) if _group(row) in allowed),
                   key=lambda row: row.checkpoint_ts_ns)
     if not rows or not audit_dataset_rows(rows).passed:
@@ -209,7 +224,7 @@ def load_development(root: Path):
                                     ("market", market))}
     x = np.asarray([[row.features[name] for name in names] for row in rows])
     y = np.asarray([row.label_yes for row in rows])
-    return x, y, groups, context.input_hashes["derived/features.parquet"]
+    return x, y, groups, hashes["derived/features.parquet"]
 
 
 def main():
