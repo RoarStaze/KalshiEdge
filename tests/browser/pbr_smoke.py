@@ -53,13 +53,15 @@ with tempfile.TemporaryDirectory() as tmp:
             assert response.headers['content-security-policy'] == DASHBOARD_CSP
             page.locator('html[data-ke-renderer="three-pbr-r180"]').wait_for(state="attached", timeout=120000)
             assert page.locator("html").get_attribute("data-ke-forecast-tone") == "DOWN"
-            assert page.locator('html').get_attribute('data-ke-architecture') == 'pbr-hall-v26'
+            assert page.locator('html').get_attribute('data-ke-architecture') == 'pbr-hall-v27'
             assert page.locator('html').get_attribute('data-ke-pbr-fallback') is None
             page.locator("#buy").click()
             assert page.locator("#buy").get_attribute("data-clicked") == "1"
             page.locator("#change-tone").click()
             page.locator('html[data-ke-accent="50 248 136"]').wait_for(state="attached", timeout=120000)
             assert not errors, errors
+            page.set_viewport_size({"width": 1280, "height": 480})
+            page.locator('html[data-ke-resolution="1280x480"]').wait_for(state="attached", timeout=120000)
             page.screenshot(path="pbr-smoke.png")
             page.goto(url+"?motion=off&renderer=legacy")
             page.locator('html[data-ke-renderer="webgl-3d"], html[data-ke-renderer="software-3d"]').wait_for(state="attached", timeout=120000)
