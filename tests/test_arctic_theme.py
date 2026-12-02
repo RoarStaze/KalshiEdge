@@ -226,3 +226,16 @@ def test_chrome_atmosphere_has_depth_and_safe_postprocessing():
     assert 'function scheduleFrame' in themed
     assert 'pointerdown' not in themed
     assert 'grid-template-columns:' not in themed
+
+
+def test_liquid_chrome_reflects_visible_folds_with_depth():
+    themed = apply_arctic_theme('<html><head></head><body></body></html>')
+    assert 'uniform float geometryPass' in themed
+    assert 'vec3 traceFoldReflection' in themed
+    assert 'geometry=target(' in themed
+    assert 'data-ke-reflections' in themed
+    assert 'float occlusionFromDepth' in themed
+    assert 'gl.disable(gl.DITHER)' in themed
+    assert 'function scheduleFrame' in themed
+    assert 'pointerdown' not in themed
+    assert 'grid-template-columns:' not in themed
