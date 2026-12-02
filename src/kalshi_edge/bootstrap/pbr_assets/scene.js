@@ -62,33 +62,64 @@ export function startScene(T,Reflector,canvas,onFailure){
  let raf=0,stopped=false,failed=false,frames=0,px=0,py=0,mx=0,my=0,last=performance.now(),lastEnv=-1e9,envColor=null;
  const listeners=[],resources=[];
  function listen(target,event,fn,opts){target.addEventListener(event,fn,opts);listeners.push(()=>target.removeEventListener(event,fn,opts));}
- const scene=new T.Scene();scene.background=new T.Color(0x08090b);scene.fog=new T.FogExp2(0x090a0d,.016);
- renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
+ const scene=new T.Scene();scene.background=new T.Color(0x08090b);scene.fog=new T.FogExp2(0x090a0d,.023);
+ renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.18;
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;
  const camera=new T.PerspectiveCamera(47.55,1,.1,160),floorY=-3.2,ceilingY=8.2;
+ // Seamless, multiscale material maps. No image of the environment is used.
+ function materialNoise(x,y,period){
+  const ix=Math.floor(x),iy=Math.floor(y),u=smooth(x-ix),v=smooth(y-iy);
+  const hash=(a,b)=>{a=(a%period+period)%period;b=(b%period+period)%period;let z=Math.imul(a+321,374761393)^Math.imul(b+657,668265263);z=Math.imul(z^(z>>>13),1274126177);return ((z^(z>>>16))>>>0)/4294967295;};
+  return (hash(ix,iy)*(1-u)+hash(ix+1,iy)*u)*(1-v)+(hash(ix,iy+1)*(1-u)+hash(ix+1,iy+1)*u)*v;
+ }
  function texture(kind){
-  const n=256,bytes=new Uint8Array(n*n*4),height=new Uint8Array(n*n*4),rough=new Uint8Array(n*n*4);
-  let seed=kind===0?19871:39181;const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+  const n=512,bytes=new Uint8Array(n*n*4),height=new Uint8Array(n*n*4),rough=new Uint8Array(n*n*4);
   for(let y=0;y<n;y++)for(let x=0;x<n;x++){
-   const u=x/n*TAU,v=y/n*TAU,cloud=.5+.19*Math.sin(u*3+Math.sin(v*2))+.11*Math.cos(v*5+u*2)+.07*Math.sin(u*11-v*7);
-   const grain=rand(),stain=.5+.25*Math.sin(u*9+Math.sin(v*2)*1.4),pit=grain>.975?.24:0;
-   const f=clamp(.60+.42*cloud+.11*grain-.12*stain-pit,.22,1),base=kind===0?110:62,idx=(y*n+x)*4,val=Math.round(base*f);
-   bytes.set([val,Math.round(val*.98),Math.round(val*.95),255],idx);
-   const h=Math.round(clamp(.48+.16*cloud+.09*(grain-.5)-pit,0,1)*255);height.set([h,h,h,255],idx);
-   const rr=Math.round(clamp(.65+.27*cloud+.05*grain,0,1)*255);rough.set([rr,rr,rr,255],idx);
+   const u=x/n,v=y/n,noise=f=>materialNoise(u*f,v*f,f);
+   const cloud=.42*noise(4)+.30*noise(13)+.18*noise(43)+.10*noise(127);
+   const grain=noise(257),aggregate=noise(83);
+   const runoff=materialNoise(u*47,v*4,47),pore=Math.pow(Math.max(0,(aggregate-.67)/.33),2);
+   const scratches=Math.pow(Math.max(0,(materialNoise(u*7,v*191,191)-.72)/.28),3);
+   const floorWear=.50*noise(6)+.32*noise(21)+.18*noise(79);
+   const formTie=kind===0?Math.max(0,1-Math.hypot((u-.25)*36,(v-.25)*36),1-Math.hypot((u-.75)*36,(v-.75)*36)):0;
+   let val,h,rr;
+   if(kind===0){
+    val=clamp(28+106*cloud-35*runoff-38*pore-26*formTie,14,106);
+    h=clamp(.48+.20*(cloud-.5)+.15*(grain-.5)-.28*pore-.30*formTie,0,1);
+    rr=clamp(.66+.29*cloud+.06*grain,0,1);
+   }else if(kind===1){
+    val=clamp(16+64*floorWear+16*aggregate-18*pore,10,79);
+    h=clamp(.50+.17*(floorWear-.5)+.08*(grain-.5)-.11*pore-.06*scratches,0,1);
+    rr=clamp(.32+.54*floorWear+.12*pore,0,1);
+   }else{
+    val=clamp(118+68*cloud-38*pore,83,191);
+    h=clamp(.50+.06*(cloud-.5)+.025*(grain-.5)-.042*scratches,0,1);
+    rr=clamp(.37+.45*cloud+.12*scratches,0,1);
+   }
+   const i=(y*n+x)*4;
+   bytes.set([Math.round(val),Math.round(val*.98),Math.round(val*.96),255],i);
+   const h8=Math.round(h*255),r8=Math.round(rr*255);height.set([h8,h8,h8,255],i);rough.set([r8,r8,r8,255],i);
   }
   function map(data,srgb){const t=new T.DataTexture(data,n,n,T.RGBAFormat);t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());if(srgb)t.colorSpace=T.SRGBColorSpace;t.needsUpdate=true;resources.push(t);return t;}
   return {map:map(bytes,true),bumpMap:map(height,false),roughnessMap:map(rough,false)};
  }
- const concreteMaps=texture(0),stoneMaps=texture(1);
- const concrete=new T.MeshStandardMaterial({...concreteMaps,color:0xb5b4b0,roughness:.92,bumpScale:.10});
- const recess=new T.MeshStandardMaterial({...concreteMaps,color:0x555555,roughness:1,bumpScale:.08});
- const stone=new T.MeshPhysicalMaterial({...stoneMaps,color:0x929294,metalness:.23,roughness:.34,bumpScale:.035,clearcoat:.23,clearcoatRoughness:.23,transparent:true,opacity:.69,depthWrite:false,envMapIntensity:.25});
+ const concreteMaps=texture(0),stoneMaps=texture(1),chromeMaps=texture(2);
+ const concrete=new T.MeshStandardMaterial({...concreteMaps,color:0xccccca,roughness:.96,bumpScale:.16});
+ const recess=new T.MeshStandardMaterial({...concreteMaps,color:0x555659,roughness:1,bumpScale:.12});
+ const stone=new T.MeshPhysicalMaterial({...stoneMaps,color:0xa1a1a3,metalness:.18,roughness:.68,bumpScale:.055,clearcoat:.18,clearcoatRoughness:.32,transparent:true,opacity:.83,depthWrite:false,envMapIntensity:.20});
  const whiteEmit=new T.MeshStandardMaterial({color:0xffffff,emissive:0xffffff,emissiveIntensity:6,roughness:.3});
  const accentEmit=new T.MeshStandardMaterial({color:0xffffff,emissive:0xffffff,emissiveIntensity:4,roughness:.3});
  const jointWhite=new T.MeshBasicMaterial({color:0x85868a}),jointAccent=new T.MeshBasicMaterial({color:0xffffff});
- const chrome=new T.MeshPhysicalMaterial({color:0x92969c,metalness:1,roughness:.19,roughnessMap:stoneMaps.roughnessMap,bumpMap:stoneMaps.bumpMap,bumpScale:.009,clearcoat:.45,clearcoatRoughness:.11,envMapIntensity:1.3,side:T.DoubleSide});
- function box(group,w,h,d,x,y,z,material,shadow=true){const m=new T.Mesh(new T.BoxGeometry(w,h,d),material);m.position.set(x,y,z);m.castShadow=shadow;m.receiveShadow=true;group.add(m);return m;}
+ const chrome=new T.MeshPhysicalMaterial({...chromeMaps,color:0xc5c8ce,metalness:1,roughness:.30,bumpScale:.016,clearcoat:.27,clearcoatRoughness:.18,envMapIntensity:1.65,side:T.DoubleSide});
+ function box(group,w,h,d,x,y,z,material,shadow=true){
+  const geometry=new T.BoxGeometry(w,h,d);
+  // World-scale formwork rather than stretching one texture over a huge wall.
+  if(material===concrete||material===recess){
+   const uv=geometry.attributes.uv,normal=geometry.attributes.normal;
+   for(let i=0;i<uv.count;i++){const nx=Math.abs(normal.getX(i)),ny=Math.abs(normal.getY(i));uv.setXY(i,uv.getX(i)*(nx?d:w)/4.5,uv.getY(i)*(ny?d:h)/4.5);}
+  }
+  const m=new T.Mesh(geometry,material);m.position.set(x,y,z);m.castShadow=shadow;m.receiveShadow=true;group.add(m);return m;
+ }
  const walls=new T.Group();scene.add(walls);
  box(walls,52,1,90,0,ceilingY+.5,-24,recess,false);
  box(walls,52,ceilingY-floorY,1,0,(ceilingY+floorY)/2,-68,recess);
@@ -106,19 +137,27 @@ export function startScene(T,Reflector,canvas,onFailure){
  const glowTex=new T.DataTexture(glowData,64,64);glowTex.magFilter=T.LinearFilter;glowTex.needsUpdate=true;resources.push(glowTex);
  function fixture(x,z,colored){
   const h=colored?1.1:2.15;box(fixtures,.055,h,.055,x,floorY+h/2+.03,z,colored?accentEmit:whiteEmit,false);
-  const light=new T.PointLight(colored?0xffffff:0xfff3e7,colored?36:42,12,2);
+  const light=new T.PointLight(colored?0xffffff:0xfff3e7,colored?58:70,14,2);
   light.position.set(x-Math.sign(x)*.26,floorY+.48,z+.35);fixtures.add(light);if(colored)accents.push(light);
-  const sprite=new T.Sprite(new T.SpriteMaterial({map:glowTex,color:colored?0xffffff:0xfff4e8,transparent:true,opacity:colored?.19:.10,blending:T.AdditiveBlending,depthWrite:false}));
-  sprite.position.set(x,floorY+.13,z+.09);sprite.scale.set(2.6,1.9,1);fixtures.add(sprite);if(colored)glows.push(sprite);
+  const sprite=new T.Sprite(new T.SpriteMaterial({map:glowTex,color:colored?0xffffff:0xfff4e8,transparent:true,opacity:colored?.23:.13,blending:T.AdditiveBlending,depthWrite:false}));
+  sprite.position.set(x,floorY+.13,z+.09);sprite.scale.set(3.7,2.7,1);fixtures.add(sprite);if(colored)glows.push(sprite);
  }
  for(const side of [-1,1])for(const [i,z] of [6.7,3.3,-1.4,-11.9,-25.9,-42.9].entries())fixture(side*15.25,z,i%2===0);
  for(const x of [-4.5,4.5])box(fixtures,.095,.045,63,x,ceilingY-.07,-17,whiteEmit,false);
- const key=new T.DirectionalLight(0xe7ecf5,2.8);key.position.set(-16,17,14);key.target.position.set(0,-1,-4);key.castShadow=true;
+ const key=new T.DirectionalLight(0xe7ecf5,1.15);key.position.set(-8,7.8,13);key.target.position.set(0,-1,-4);key.castShadow=true;
  key.shadow.mapSize.set(ultra?2048:1024,ultra?2048:1024);Object.assign(key.shadow.camera,{left:-29,right:29,top:25,bottom:-25,near:1,far:85});key.shadow.camera.updateProjectionMatrix();key.shadow.bias=-.00022;key.shadow.normalBias=.035;key.shadow.radius=3;scene.add(key,key.target);
- const fill=new T.DirectionalLight(0xbec9df,.55);fill.position.set(12,5,-17);scene.add(fill,new T.HemisphereLight(0x9aa5b6,0x171416,.32));
+ const fill=new T.DirectionalLight(0xbec9df,.23);fill.position.set(12,5,-17);scene.add(fill,new T.HemisphereLight(0x9aa5b6,0x171416,.16));
+ // Shadowed interior pools of light from above, with physical distance falloff.
+ for(const side of [-1,1]){
+  const spot=new T.SpotLight(0xe6e9f2,460,43,.61,.78,2);
+  spot.position.set(side*8.2,7.8,11);spot.target.position.set(side*13.5,-3.2,1);
+  spot.castShadow=true;spot.shadow.mapSize.set(ultra?2048:1024,ultra?2048:1024);
+  spot.shadow.bias=-.00015;spot.shadow.normalBias=.045;spot.shadow.radius=4;
+  spot.shadow.camera.near=.25;spot.shadow.camera.far=43;scene.add(spot,spot.target);
+ }
  const ribbon=makeRibbon(T,ultra?200:144,ultra?80:56),hero=new T.Mesh(ribbon.geometry,chrome);hero.castShadow=true;hero.receiveShadow=true;hero.scale.set(.85,.67,.65);hero.position.set(0,-.35,9.5);scene.add(hero);
  const floorGroup=new T.Group();scene.add(floorGroup);
- const mirror=new Reflector(new T.PlaneGeometry(54,90),{color:0x4d4e51,textureWidth:768,textureHeight:384,clipBias:.003,multisample:2});
+ const mirror=new Reflector(new T.PlaneGeometry(54,90),{color:0x55565a,textureWidth:1024,textureHeight:512,clipBias:.003,multisample:2});
  mirror.rotation.x=-Math.PI/2;mirror.position.set(0,floorY-.035,-24);floorGroup.add(mirror);
  const tileGeo=new T.PlaneGeometry(2.94,2.94);tileGeo.rotateX(-Math.PI/2);
  const tile=new T.InstancedMesh(tileGeo,stone,18*30);tile.receiveShadow=true;tile.renderOrder=2;const dummy=new T.Object3D();let tileIndex=0;
@@ -184,7 +223,7 @@ export function startScene(T,Reflector,canvas,onFailure){
    if(reduced()){mx=0;my=0;}camera.position.set(mx*.14,-1.5+my*.06,20.5);camera.lookAt(camera.position.x,camera.position.y,0);
    updatePalette(now);ribbon.update(phase(now));capture(now);renderer.shadowMap.needsUpdate=true;renderer.render(scene,camera);
    if(frames===0){const error=renderer.getContext().getError();if(error!==0)throw Error("PBR draw error "+error);}
-   canvas.classList.add("ke-ready");status.setAttribute("data-ke-renderer","three-pbr-r180");status.setAttribute("data-ke-architecture","pbr-hall-v24");
+   canvas.classList.add("ke-ready");status.setAttribute("data-ke-renderer","three-pbr-r180");status.setAttribute("data-ke-architecture","pbr-hall-v25");
    status.setAttribute("data-ke-frame",String(++frames));status.setAttribute("data-ke-time",phase(now).toFixed(3));status.setAttribute("data-ke-motion",reduced()?"reduced":"live");status.setAttribute("data-ke-heartbeat",String(Math.round(now)));
    if(!reduced())raf=requestAnimationFrame(draw);
   }catch(e){fail(e);}
