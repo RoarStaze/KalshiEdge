@@ -262,7 +262,7 @@ def test_architectural_hall_has_textured_concrete_and_polished_floor():
 
 def test_brutalist_gallery_reference_background():
     themed = apply_arctic_theme('<html><head></head><body data-page="trade"><div id="direction">DOWN</div></body></html>')
-    for token in ('vec3 fixtureRadiance', 'float reflectedFixture', 'const pierDepths=[4,-10,-24,-38,-52]', 'wing(10.8,3.9,-56,13.6,5.8,19)', 'data-ke-architecture","gallery-v16"', 'float floorFresnel', 'function advancePalette'):
+    for token in ('vec3 fixtureRadiance', 'float reflectedFixture', 'const pierDepths=[4,-10,-24,-38,-52]', 'wing(10.8,3.9,-56,13.6,5.8,19)', 'data-ke-architecture","gallery-v17"', 'float floorFresnel', 'function advancePalette'):
         assert token in themed
     assert 'pointerdown' not in themed
     assert 'grid-template-columns:' not in themed
@@ -276,3 +276,16 @@ def test_open_gallery_has_separate_floor_slabs_and_emissive_joints():
     assert 'wing(7.65,hallFloor,4.8,15.5,3.55,5.78)' not in themed
     assert 'pointerdown' not in themed
     assert 'grid-template-columns:' not in themed
+
+
+def test_gallery_camera_is_low_and_restores_hero_projection():
+    themed = apply_arctic_theme('<html><head></head><body></body></html>')
+    assert 'function architectureCamera(mx,my,aspect)' in themed
+    assert 'const eye=[.15+mx*.30,-2.55+my*.12,16.8]' in themed
+    assert 'const target=[0,1.45,0]' in themed
+    room_view = themed.index('gl.uniformMatrix4fv(uni.vp,false,roomCamera.vp)')
+    floor = themed.index('mesh(room.floor,2,0,1)', room_view)
+    restored = themed.index('gl.uniformMatrix4fv(uni.vp,false,vp)', floor)
+    hero = themed.index('gl.clear(gl.DEPTH_BUFFER_BIT);mesh(hero,0,0,0)', restored)
+    assert room_view < floor < restored < hero
+    assert 'const eye=[.15+smX*.42,1.65+smY*.25,16.8]' in themed
