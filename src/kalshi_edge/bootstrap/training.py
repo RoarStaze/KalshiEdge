@@ -287,7 +287,8 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _verified_context(root: Path, *, mistakes_only: bool = False, correct_only: bool = False) -> DatasetContext:
+def _verified_dataset_metadata(root: Path) -> tuple[Path, Path, Path, tuple[str, ...], dict[str, str]]:
+    """Verify the dataset independently of production promotion eligibility."""
     dataset_path, manifest_path, provenance_path = _dataset_paths(root)
     try:
         verified = verify_artifact(dataset_path, manifest_path)
@@ -323,6 +324,12 @@ def _verified_context(root: Path, *, mistakes_only: bool = False, correct_only: 
         input_hashes[str(item["path"])] = str(item["sha256"]).lower()
     input_hashes["derived/features.provenance.json"] = _sha256_file(provenance_path)
     input_hashes["manifests/dataset/features.parquet.manifest.json"] = _sha256_file(manifest_path)
+
+    return dataset_path, manifest_path, provenance_path, feature_names, input_hashes
+
+
+def _verified_context(root: Path, *, mistakes_only: bool = False, correct_only: bool = False) -> DatasetContext:
+    dataset_path, manifest_path, provenance_path, feature_names, input_hashes = _verified_dataset_metadata(root)
 
     if mistakes_only and correct_only:
         raise TrainingError("training cannot use mistake and refresher datasets simultaneously")
