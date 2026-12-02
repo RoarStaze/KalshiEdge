@@ -788,6 +788,13 @@ function resize(){
  gl.viewport(0,0,canvas.width,canvas.height);
  if(atmosphere)atmosphere.resize(canvas.width,canvas.height);
 }
+// Independent architectural camera: floor-level viewpoint with a gentle upward pitch.
+// The hero and its depth-normal pass retain the original camera and projection.
+function architectureCamera(mx,my,aspect){
+ const eye=[.15+mx*.30,-2.55+my*.12,16.8];
+ const target=[0,1.45,0];
+ return {eye,vp:multiply(perspective(.83,aspect,.1,100),look(eye,target))};
+}
 function draw(now){
  frame=0;if(lost||document.hidden)return;
  if(now-last>=15||reduced.matches){
@@ -812,15 +819,19 @@ function draw(now){
   status.setAttribute("data-ke-fluid",fluidEnergy.toFixed(4));
   status.setAttribute("data-ke-resolution",canvas.width+"x"+canvas.height);
   mesh(bg,1,0,0);
+  const roomCamera=architectureCamera(smX,smY,canvas.width/canvas.height);
+  gl.uniformMatrix4fv(uni.vp,false,roomCamera.vp);gl.uniform3fv(uni.eye,roomCamera.eye);
   mesh(room.solid,2,0,0);mesh(room.white,2,0,2);mesh(room.accent,2,0,3);
   // Mirror the live metal beneath the floor plane, then composite the stone over it.
   gl.uniform1f(uni.mirrorPass,1);mesh(hero,0,0,0);gl.uniform1f(uni.mirrorPass,0);
   mesh(room.joints,2,0,4);mesh(room.jointLights,2,0,5);mesh(room.jointWhite,2,0,6);
   gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
   mesh(room.floor,2,0,1);gl.disable(gl.BLEND);
+  // Restore the hero camera before the foreground and subsequent depth-normal pass.
+  gl.uniformMatrix4fv(uni.vp,false,vp);gl.uniform3fv(uni.eye,eye);
   // The hero is the foreground layer; retain depth testing within the metal.
   gl.clear(gl.DEPTH_BUFFER_BIT);mesh(hero,0,0,0);
-  status.setAttribute("data-ke-architecture","gallery-v16");
+  status.setAttribute("data-ke-architecture","gallery-v17");
   if(atmosphere)atmosphere.finish();
   if(frames===0){
    const error=gl.getError();
