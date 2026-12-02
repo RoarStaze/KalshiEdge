@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .final_forecast import FINAL_CHECKPOINT_SECONDS, FinalForecastRecord
 from .dashboard_ui import PAGE as _PAGE
 from .arctic_theme import apply_arctic_theme
+from .pbr_theme import DASHBOARD_CSP, renderer_asset
 from .round_price_ui import integrate_round_price_hero
 from .site_pages import render_site_page
 from .strat_ui import render_value_strat_page
@@ -808,6 +809,20 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
                 self._json(200, status)
                 return
             path = urlsplit(self.path).path
+            if path.startswith("/assets/ke-pbr/"):
+                data = renderer_asset(path)
+                if data is None:
+                    self.send_error(404)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "text/javascript; charset=utf-8")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Content-Security-Policy", DASHBOARD_CSP)
+                self.end_headers()
+                self.wfile.write(data)
+                return
             if path == "/":
                 self._local_redirect("/trade" if self._has_saved_credentials() else "/api")
                 return
@@ -914,8 +929,7 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
                              "public, max-age=3600" if kind == "image/webp" else "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy",
-                             "default-src 'none'; style-src 'unsafe-inline'; "
-                             "script-src 'unsafe-inline'; connect-src 'self'; img-src 'self'")
+                             DASHBOARD_CSP)
             self.send_header("Content-Length", str(len(content)))
             self.end_headers()
             self.wfile.write(content)
