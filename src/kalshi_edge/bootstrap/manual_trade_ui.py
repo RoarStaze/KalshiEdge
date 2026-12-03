@@ -605,6 +605,7 @@ SCRIPT = r"""
    }}));
    shown("manual-up",value.up_ask==null?"UP —":"UP "+priceCents(value.up_ask));
    shown("manual-down",value.down_ask==null?"DOWN —":"DOWN "+priceCents(value.down_ask));
+   document.dispatchEvent(new CustomEvent("kalshiedge:contract-quotes",{detail:{ticker:value.ticker,up:value.up_ask,down:value.down_ask,observed_at_ms:requestedAt}}));
    if(requestedGeneration===previewGeneration){
     await refreshPreview({preview:value.buy_preview,error:value.buy_preview_error,requestedAt});
    }else{
@@ -613,6 +614,7 @@ SCRIPT = r"""
   }catch(e){
    if(generation!==marketGeneration||placing)return;
    snapshot=null;previewGeneration++;clearQuote();setLiquidity(false);
+   document.dispatchEvent(new CustomEvent("kalshiedge:contract-quotes",{detail:null}));
    renderAccountSummary(null);
    renderAutoPosition();
    document.dispatchEvent(new CustomEvent("kalshiedge:position-snapshot",{detail:null}));
