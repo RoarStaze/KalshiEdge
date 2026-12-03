@@ -54,6 +54,7 @@ class LivePredictionRecord(PredictionRecord):
     kalshi_taker_total_volume_10s: float | None = Field(default=None, ge=0.0)
     kalshi_prior: float | None = Field(default=None, ge=0.0, le=1.0)
     brti_value: float | None = Field(default=None, gt=0.0)
+    brti_trailing_average: float | None = Field(default=None, gt=0.0, allow_inf_nan=False)
     btc_reference: float | None = Field(default=None, gt=0.0)
     brti_source_ts_ns: int | None = Field(default=None, gt=0)
     binance_source_ts_ns: int | None = Field(default=None, gt=0)
@@ -687,6 +688,7 @@ class LivePredictor:
             kalshi_taker_total_volume_10s=flow_total,
             kalshi_prior=values["kalshi_prior"],
             brti_value=self.state.latest_brti.value,
+            brti_trailing_average=self.state.latest_brti.trailing_average,
             btc_reference=self.state.latest_bar.close,
             brti_source_ts_ns=self.state.latest_brti_ts_ns,
             binance_source_ts_ns=self.state.latest_binance_ts_ns,
