@@ -34,6 +34,8 @@ def test_exchange_and_market_are_independent():
     assert 'data-exchange-selected="polymarket"' in poly
     assert 'data-market-selected="bitcoin"' in kalshi
     assert 'data-market-selected="bitcoin"' in poly
+    for html in (kalshi, poly, render_market_selector("gold"), render_market_selector("weather")):
+        assert html.index("data-exchange-selected=") < html.index("data-market-selected=")
     assert 'href="/gold"' in kalshi and 'href="/weather"' in kalshi
     assert 'href="/gold"' not in poly and 'href="/weather"' not in poly
     assert 'href="/trade"' in poly and 'href="/polymarket"' in kalshi
