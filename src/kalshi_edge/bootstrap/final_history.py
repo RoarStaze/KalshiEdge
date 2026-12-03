@@ -28,7 +28,8 @@ from .arctic_theme import apply_arctic_theme
 from .pbr_theme import DASHBOARD_CSP, renderer_asset
 from .round_price_ui import integrate_round_price_hero
 from .site_pages import render_site_page
-from .polymarket_ui import read_snapshot as read_polymarket_snapshot, render_polymarket_page
+from .polymarket_ui import read_snapshot as read_polymarket_snapshot, render_polymarket_page, render_polymarket_api_page
+from .polymarket_credentials import credential_get, credential_post
 from .strat_ui import render_value_strat_page
 from kalshi_edge.gold.research_ui import render_gold_page
 from kalshi_edge.gold.experiment import gold_experiment_status
@@ -402,6 +403,7 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
                      for name in ("forecast", "train", "history", "data")}
 
     polymarket_page = apply_arctic_theme(render_polymarket_page()).encode("utf-8")
+    polymarket_api_page = apply_arctic_theme(render_polymarket_api_page()).encode("utf-8")
 
     class HistoryHandler(BaseHTTPRequestHandler):
         def _json(self, status: int, data: dict) -> None:
@@ -705,6 +707,9 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
             self._json(404, {"error": "unknown AutoTrader action"})
 
         def do_POST(self) -> None:
+            if self.path.startswith("/api/polymarket/credentials/"):
+                credential_post(self)
+                return
             if self.path.startswith("/api/strat/"):
                 self._strat_post()
                 return
@@ -843,6 +848,12 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
             elif path == "/polymarket":
                 content = polymarket_page
                 kind = "text/html; charset=utf-8"
+            elif path == "/polymarket/api":
+                content = polymarket_api_page
+                kind = "text/html; charset=utf-8"
+            elif path == "/api/polymarket/credentials/status":
+                credential_get(self)
+                return
             elif path == "/api/polymarket/live":
                 if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
                     self._json(403, {"error": "invalid local host"})
