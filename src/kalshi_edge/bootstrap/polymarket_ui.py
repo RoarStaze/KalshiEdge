@@ -57,59 +57,122 @@ def read_snapshot():
         return data
 
 
-def render_polymarket_page():
-    base_css = PAGE.split("<style>", 1)[1].split("</style>", 1)[0]
-    css = "\n".join((base_css, STYLE, MARKET_SELECTOR_STYLE,
-                     ".poly-panel{padding:25px;min-height:0}.poly-panel .market-data{margin-top:18px}.poly-panel .health-row{margin-top:12px}.poly-layout{margin-top:18px}"))
-    selector = render_market_selector("polymarket")
-    return """<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>KalshiEdge · Polymarket BTC 15M</title>
-<style>""" + css + """</style></head><body data-page="trade" data-market="polymarket">
-<div class="shell"><header class="site-header">""" + selector + """
-<nav class="site-nav" aria-label="Polymarket navigation"><a class="site-nav-link is-active" href="/polymarket" aria-current="page">Market</a><a class="site-nav-link" href="/polymarket/api">API</a></nav>
-<div class="header-right"><span class="chip">READ-ONLY PREVIEW</span></div></header>
-<main class="layout poly-layout" aria-label="Polymarket US Bitcoin 15-minute round">
-<article class="card forecast"><div class="panel-label">POLYMARKET US · BTC 15M</div>
-<div class="lock-banner pending"><div class="lock-heading">MODEL VALIDATION REQUIRED</div>
-<div class="lock-desc">No Kalshi probabilities are presented as Polymarket predictions.</div></div>
-<div class="direction waiting" id="direction">NO PREDICTION</div>
-<div class="direction-caption">Awaiting venue-specific calibration and settlement validation.</div>
-<div class="confidence-row"><div class="confidence-value">—</div><div><div class="confidence-label">Forecast probability</div><div class="confidence-sub">Not yet validated for this venue</div></div></div>
-<div class="progress" aria-label="Forecast unavailable"><div style="width:0"></div></div>
-<div class="two-times"><div><div class="time-label">Round closes in</div><div class="time-value" id="round-countdown">—</div></div>
-<div class="right"><div class="time-label">Forecast checkpoint</div><div class="time-value" id="lock-time">—</div></div></div>
-<details><summary>Forecast record details</summary><div class="detail-grid">
-<span>Base model</span><strong>Promoted Kalshi BTC model (transfer pending)</strong>
-<span>Final checkpoint</span><strong>480 seconds before close</strong>
-<span>Model status</span><strong>Not deployed for Polymarket</strong></div></details></article>
-<div class="context"><article class="card manual-trade poly-panel"><div class="context-title"><h2>Market snapshot</h2><span class="chip" id="market-state">SEARCHING</span></div>
-<div class="market-ticker" id="market-ticker">Waiting for active market</div>
-<div class="market-data">
-<div class="datum"><div class="datum-label">Price to beat</div><div class="datum-number" id="strike">—</div><div class="datum-hint">Published Polymarket US price to beat</div></div>
-<div class="datum"><div class="datum-label">Current BTC price</div><div class="datum-number" id="btc">—</div><div class="datum-hint">Venue asset-price feed · not a settlement guarantee</div></div>
-<div class="datum"><div class="datum-label">UP bid / ask</div><div class="datum-number" id="up-book">—</div></div>
-<div class="datum"><div class="datum-label">DOWN bid / ask</div><div class="datum-number" id="down-book">—</div></div>
-</div><div class="health-row"><span>Reference index</span><strong id="index-symbol">—</strong></div>
-<div class="health-row"><span>Current round closes</span><strong id="close-at">—</strong></div>
-<div class="health-row"><span>Orders</span><strong>Disabled</strong></div>
-<details><summary>Market rules</summary><p id="market-rules">—</p></details></article></div></main>
-<footer>Polymarket US research preview. Forecast, training, settlement history and order placement are not enabled.</footer></div>
-<script>
+def render_polymarket_page(trade_template=None):
+    """Use the actual BTC trade document; remove every Kalshi behavior before use."""
+    import re
+    from .site_pages import render_site_page
+    if trade_template is None:
+        from .round_price_ui import integrate_round_price_hero
+        from .manual_trade_ui import integrate_manual_trade
+        from .api_credentials_ui import integrate_api_credentials
+        from .scalp_paper_ui import integrate_paper_scalp
+        trade_template = integrate_paper_scalp(integrate_api_credentials(
+            integrate_manual_trade(integrate_round_price_hero(PAGE))))
+    page = render_site_page(trade_template, "trade")
+    # No Kalshi JS, network polling, inline event handlers, or order submission
+    # survives on this route. Apply the shared Arctic theme after this function.
+    page = re.sub(r"<script\b[^>]*>[\s\S]*?</script\s*>", "", page, flags=re.I)
+    page = re.sub(r'\s+on[a-z]+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)', "", page, flags=re.I)
+    page = re.sub(r"<(button|input|select|textarea)\b([^>]*?)>", 
+                  lambda m: m.group(0) if re.search(r"\bdisabled\b", m.group(2)) 
+                  else "<" + m.group(1) + " disabled" + m.group(2) + ">", page, flags=re.I)
+    old_picker = render_market_selector("bitcoin")
+    if old_picker not in page:
+        raise ValueError("Shared market selector not found")
+    page = page.replace(old_picker, render_market_selector("polymarket"), 1)
+    page = page.replace('<body data-page="trade">', '<body data-page="trade" data-market="polymarket">', 1)
+    # Keep the real selector's Kalshi route intact; only replace the navigation.
+    start = page.index('<nav class="site-nav"')
+    end = page.index('</nav>', start) + len('</nav>')
+    nav = ('<nav class="site-nav" aria-label="Polymarket navigation">'
+           '<a class="site-nav-link is-active" aria-current="page" href="/polymarket">Trade</a>'
+           '<span class="site-nav-link" aria-disabled="true" title="Polymarket training is not available">Train</span>'
+           '<span class="site-nav-link" aria-disabled="true" title="Polymarket forecast history is not available">History</span>'
+           '<span class="site-nav-link" aria-disabled="true" title="Polymarket strategy is not available">Strat</span>'
+           '<a class="site-nav-link" href="/polymarket/api">API</a></nav>')
+    page = page[:start] + nav + page[end:]
+    # Do not globally rename Kalshi (the exchange picker must still say Kalshi).
+    for before, after in (
+        ("Current Bitcoin price compared with Kalshi price to beat", "Current Bitcoin price compared with Polymarket price to beat"),
+        ("Kalshi BRTI · reference index", "Polymarket US · reference index"),
+        ("Waiting for BRTI", "Waiting for Polymarket"),
+        ("Manual real-money Kalshi Buy and Sell", "Polymarket order panel · read-only"),
+        ("Connecting to Kalshi account…", "Polymarket account · see API"),
+        ("Awaiting a live Kalshi market…", "Order placement is not enabled for Polymarket"),
+        ("POSITION UPDATING", "POLYMARKET · READ ONLY"),
+        ("LIVE ACCOUNT", "READ ONLY"),
+        ("Buy with 1-Click", "Trading unavailable"),
+        ("UNREALIZED P/L —", "No position data loaded"),
+        ("Figures shown are exchange-reported, not simulated.", "Polymarket order execution is disabled."),
+    ):
+        page = page.replace(before, after)
+    page = re.sub(r"<footer>[\s\S]*?</footer>", 
+                  "<footer>Polymarket US research preview. Model, training, history and order execution not yet enabled.</footer>", page, count=1)
+    page = page.replace("</style>", """
+body[data-market="polymarket"] .site-nav-link[aria-disabled="true"]{opacity:.45;cursor:not-allowed}
+body[data-market="polymarket"] #manual-submit:disabled{cursor:not-allowed}
+</style>""", 1)
+    return page.replace("</body>", POLY_TRADE_SCRIPT + "</body>", 1)
+
+
+POLY_TRADE_SCRIPT = r"""<script>
 (function(){
+"use strict";
 const el=id=>document.getElementById(id);
-const put=(id,v)=>{el(id).textContent=v??"—"};
+const put=(id,v)=>{const node=el(id);if(node)node.textContent=v??"—";};
 const usd=v=>Number.isFinite(v)?v.toLocaleString("en-US",{style:"currency",currency:"USD"}):"—";
 const cents=v=>Number.isFinite(v)?(v*100).toFixed(1)+"¢":"—";
 const local=t=>Number.isFinite(t)?new Date(t*1000).toLocaleTimeString():"—";
-let end=null;
-function clear(){end=null;["market-ticker","strike","btc","up-book","down-book","index-symbol","close-at","lock-time","market-rules"].forEach(id=>put(id,"—"));}
-function clock(){const seconds=end===null?null:Math.max(0,Math.ceil(end-Date.now()/1000));put("round-countdown",seconds===null?"—":Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0"));if(seconds===0)clear();}
-async function refresh(){try{const r=await fetch("/api/polymarket/live",{cache:"no-store"});if(!r.ok)throw Error("unavailable");const d=await r.json();clear();put("market-state",d.status);if(!Number.isFinite(d.end)||d.end<=Date.now()/1000)return;
-end=d.end;put("market-ticker",d.slug);put("strike",usd(d.strike));put("btc",Number.isFinite(d.reference_ts)&&Date.now()/1000-d.reference_ts<=6?usd(d.reference):"—");put("up-book",cents(d.up_bid)+" / "+cents(d.up_ask));put("down-book",cents(d.down_bid)+" / "+cents(d.down_ask));put("index-symbol",d.index_symbol);put("close-at",local(end));put("lock-time",local(end-480));put("market-rules",d.rules);
-}catch(e){clear();put("market-state","UNAVAILABLE");}finally{clock();setTimeout(refresh,1000);}}
+let end=null, referenceTs=null;
+function clearPrice(){put("hero-current","—");put("hero-delta","—");put("hero-pct","");}
+function clear(){
+end=null;referenceTs=null;
+for(const id of ["hero-strike","hero-strike-time","hero-lock-at","hero-countdown"])put(id,"—");
+clearPrice();put("manual-up","UP —");put("manual-down","DOWN —");
+}
+function clock(){
+const now=Date.now()/1000;
+if(end!==null&&now>=end){clear();return;}
+if(referenceTs!==null&&(now-referenceTs>6||referenceTs>now+1)){clearPrice();put("hero-price-freshness","Reference stale");}
+if(end===null){put("hero-countdown","—");return;}
+const seconds=Math.max(0,Math.ceil(end-now));
+put("hero-countdown",Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0"));
+}
+put("direction","WAITING");
+put("direction-caption","Polymarket forecast unavailable until model transfer is validated.");
+put("confidence","—");put("confidence-sub","No validated Polymarket probability");
+put("confidence-note","The 8-minute checkpoint will use an independently validated Polymarket model.");
+put("scalp-reversal-risk","UNAVAILABLE");put("scalp-reversal-detail","Polymarket model validation pending.");
+put("scalp-flip-alert","UNAVAILABLE");put("scalp-flip-detail","Flip alerts are disabled on Polymarket.");
+put("detail-status","MODEL VALIDATION REQUIRED");put("detail-reason","No Kalshi probability is reused as a Polymarket forecast.");
+put("manual-account","Polymarket account · configure in API");
+put("manual-status","Trading disabled until Polymarket execution is implemented.");
+async function refresh(){
+try{
+const r=await fetch("/api/polymarket/live",{cache:"no-store"});
+if(!r.ok)throw Error("Market data unavailable");
+const d=await r.json();clear();
+put("connection-label",d.status||"Unavailable");
+put("hero-price-freshness",d.status||"Unavailable");
+if(!Number.isFinite(d.end)||d.end<=Date.now()/1000||d.status==="MARKET UNAVAILABLE"||d.status==="UNAVAILABLE")return;
+end=d.end;
+put("hero-strike",usd(d.strike));
+put("hero-strike-time",Number.isFinite(d.strike)?"Published Polymarket price to beat":"Waiting for official price to beat");
+put("hero-lock-at",local(end-480));
+put("price-source",d.index_symbol||"Polymarket US · reference index");
+referenceTs=Number.isFinite(d.reference_ts)?d.reference_ts:null;
+if(Number.isFinite(d.reference)&&referenceTs!==null&&Date.now()/1000-referenceTs<=6&&referenceTs<=Date.now()/1000+1){
+put("hero-current",usd(d.reference));
+if(Number.isFinite(d.strike)&&d.strike>0){const delta=d.reference-d.strike;put("hero-delta",(delta>=0?"+":"")+usd(delta));put("hero-pct",(delta/d.strike*100).toFixed(3)+"%");}
+}
+put("manual-up","UP "+cents(d.up_ask));put("manual-down","DOWN "+cents(d.down_ask));
+}catch(e){clear();put("connection-label","Unavailable");put("hero-price-freshness","Market data unavailable");}
+finally{clock();setTimeout(refresh,1000);}
+}
 refresh();setInterval(clock,250);
 })();
-</script></body></html>"""
+</script>"""
+
 
 def render_polymarket_api_page():
     from .api_credentials_ui import STYLE as API_STYLE
