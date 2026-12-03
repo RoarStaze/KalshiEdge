@@ -825,3 +825,26 @@ def test_binance_parser_rejects_wrong_symbol_interval_and_bad_prices() -> None:
         parse_kline_message({**base, "k": {**base["k"], "i": "1m"}}, expected_symbol="BTCUSDT")
     with pytest.raises(LiveBinanceProtocolError):
         parse_kline_message({**base, "k": {**base["k"], "c": "nan"}}, expected_symbol="BTCUSDT")
+
+
+def test_brti_raw_and_official_trailing_average_remain_distinct():
+    from kalshi_edge.bootstrap.live_kalshi import KalshiLiveFeed
+    feed = KalshiLiveFeed(CollectorSettings(key_id="test", private_key_path=Path("test.pem")))
+    ts = 1800000000000
+    msg = {"type": "cfbenchmarks_value", "msg": {
+        "index_id": "BRTI",
+        "data": {"id": "BRTI", "time": ts, "value": "56317.97"},
+        "avg_60s_data": {"value": "56241.32", "window_size": 60,
+                         "window_start_ts_ms": ts - 60000, "window_end_ts_exclusive": ts},
+        "last_60s_windowed_average_15min": {"value": "56100", "window_size": 4},
+    }}
+    tick, = feed.process_message(msg, receive_ts_ns=ts * 1000000)
+    assert tick.value == 56317.97
+    assert tick.trailing_average == 56241.32
+    for bad in (None, {"value": "NaN", "window_size": 60, "window_start_ts_ms": ts-60000, "window_end_ts_exclusive": ts},
+                {"value": "56241.32", "window_size": 3, "window_start_ts_ms": ts-60000, "window_end_ts_exclusive": ts},
+                {"value": "56241.32", "window_size": 60, "window_start_ts_ms": ts-60000, "window_end_ts_exclusive": ts+1000}):
+        msg["msg"]["avg_60s_data"] = bad
+        tick, = feed.process_message(msg, receive_ts_ns=ts * 1000000)
+        assert tick.value == 56317.97
+        assert tick.trailing_average is None
