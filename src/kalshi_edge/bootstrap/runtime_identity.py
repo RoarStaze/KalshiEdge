@@ -28,6 +28,8 @@ _DASHBOARD_FILES = (
     "bootstrap/pbr_assets/Reflector.js",
     "bootstrap/pbr_assets/LICENSE",
     "bootstrap/site_pages.py",
+    "bootstrap/polymarket_us.py",
+    "bootstrap/polymarket_ui.py",
     "bootstrap/strat_ui.py",
     "bootstrap/strat_value_ui.py",
     "trading/strat_value_policy.py",
