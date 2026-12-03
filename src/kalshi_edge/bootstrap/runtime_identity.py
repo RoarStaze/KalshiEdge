@@ -34,6 +34,7 @@ _DASHBOARD_FILES = (
     "bootstrap/polymarket_ui.py",
     "bootstrap/polymarket_credentials.py",
     "bootstrap/polymarket_trade.py",
+    "bootstrap/btc_hour_change.py",
     "bootstrap/strat_ui.py",
     "bootstrap/strat_value_ui.py",
     "trading/strat_value_policy.py",
