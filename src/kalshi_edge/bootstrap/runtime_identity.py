@@ -30,6 +30,7 @@ _DASHBOARD_FILES = (
     "bootstrap/pbr_assets/LICENSE",
     "bootstrap/site_pages.py",
     "bootstrap/polymarket_us.py",
+    "bootstrap/polymarket_forecast.py",
     "bootstrap/polymarket_ui.py",
     "bootstrap/polymarket_credentials.py",
     "bootstrap/strat_ui.py",
