@@ -95,6 +95,9 @@ def parse_book(payload, slug, up_is_long):
     bid, ask = _usd(b.get('bestBid')), _usd(b.get('bestAsk'))
     if not 0 <= bid <= ask <= 1:
         raise ValueError('invalid or crossed order book')
+    # Decimal complement avoids binary float residue at fractional tick sizes.
+    from decimal import Decimal
+    bid, ask = Decimal(str(bid)), Decimal(str(ask))
     if not up_is_long:
         bid, ask = 1-ask, 1-bid
-    return {'up_bid': bid, 'up_ask': ask, 'down_bid': 1-ask, 'down_ask': 1-bid}
+    return {'up_bid': float(bid), 'up_ask': float(ask), 'down_bid': float(1-ask), 'down_ask': float(1-bid)}
