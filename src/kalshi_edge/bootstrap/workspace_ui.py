@@ -134,7 +134,7 @@ new MutationObserver(syncAccent).observe(root,{attributes:true,attributeFilter:[
 window.addEventListener("pagehide",detach);
 window.addEventListener("pageshow",attach);
 startupObserver=new MutationObserver(syncStartup);
-startupObserver.observe(root,{attributes:true,attributeFilter:["data-ke-stage","data-ke-renderer","data-ke-frame","data-ke-pbr-fallback"]});
+startupObserver.observe(root,{attributes:true,attributeFilter:["data-ke-stage","data-ke-renderer","data-ke-pbr-fallback"]});
 startupTimer=setInterval(syncStartup,250);
 attach();syncStartup();
 })();
@@ -144,7 +144,7 @@ attach();syncStartup();
 def render_workspace(initial):
     if initial not in ("/trade", "/api"):
         raise ValueError("Invalid local workspace start")
-    page = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+    page = """<!doctype html><html lang="en" data-ke-startup="loading"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>KalshiEdge</title>
 <style>
