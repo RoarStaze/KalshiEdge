@@ -95,3 +95,41 @@ def test_mockup_css_scoped_and_other_cards_preserved():
     assert '.forecast .hero-clock-panel' in HERO_STYLE
     assert '.forecast .hero-price-number' in HERO_STYLE
     assert "@container" in HERO_STYLE
+
+
+def test_price_expires_without_another_response_and_rejects_regressing_ticks():
+    import shutil
+    import subprocess
+    import pytest
+    from kalshi_edge.bootstrap.round_price_ui import HERO_SCRIPT
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node unavailable")
+    harness = """
+let mono=0;
+const performance={now:()=>mono};
+const nodes={};
+const el=id=>nodes[id]??=( {textContent:"",className:"",style:{}} );
+const text=(id,value)=>el(id).textContent=value;
+const money=n=>String(n);
+let invalidated=0;
+function invalidateLiveForecast(){invalidated++;}
+"""
+    cases = """
+const start=1800000000000000000;
+const ticker="KXBTC15M-TEST";
+function packet(price,ts,server){
+ return {market_ticker:ticker,strike:56112.86,market_close_ts_ns:start+600e9,
+ checkpoint_ts_ns:start+120e9,server_time_ns:server,latest_prediction:{
+ market_ticker:ticker,brti_value:price,brti_source_ts_ns:ts,prediction_ts_ns:server,status:"OK"}};
+}
+renderRoundPriceHero(packet(56271.74,start,start+1e9));
+if(el("hero-current").textContent!=="56271.74")throw Error("missing fresh price");
+renderRoundPriceHero(packet(56218.60,start-1e9,start+2e9));
+if(el("hero-current").textContent!=="—")throw Error("regressing tick was displayed");
+renderRoundPriceHero(packet(56271.74,start,start+2e9));
+mono=5001;updateRoundPriceClock();
+if(el("hero-current").textContent!=="—")throw Error("stale price remains visible");
+if(!invalidated)throw Error("stale forecast remains visible");
+"""
+    subprocess.run([node, "-e", harness + HERO_SCRIPT + cases], check=True, timeout=15)
