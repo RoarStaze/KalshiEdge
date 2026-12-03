@@ -21,3 +21,21 @@ def test_samples_do_not_use_gap_fill_or_future():
         {"timestamp":NOW,"tickCount":1,"close":"60003"}]}]}
     assert reference_samples(payload,NOW)=={NOW-2:60001.0}
     assert p.parse_reference(payload,NOW)==(60001.0,NOW-1)
+
+
+def test_multi_tick_reference_is_usable_for_live_research_not_exact_settlement():
+    payload={"series":[{"asset":p.ASSET,"currency":"USD","bucket":p.BUCKET,"candles":[
+        {"timestamp":NOW-3,"tickCount":1,"close":"60000"},
+        {"timestamp":NOW-2,"tickCount":3,"close":"60001"},
+        {"timestamp":NOW-1,"tickCount":0,"close":"60002"}]}]}
+    assert reference_samples(payload,NOW)=={NOW-3:60000.,NOW-2:60001.}
+    assert reference_samples(payload,NOW,exact=True)=={NOW-3:60000.}
+    assert p.parse_reference(payload,NOW)==(60001.,NOW-1)
+
+
+def test_duplicate_reference_buckets_rejected():
+    payload={"series":[{"asset":p.ASSET,"currency":"USD","bucket":p.BUCKET,"candles":[
+        {"timestamp":NOW-2,"tickCount":2,"close":"60001"},
+        {"timestamp":NOW-2,"tickCount":1,"close":"60002"}]}]}
+    assert reference_samples(payload,NOW)=={}
+    assert reference_samples(payload,NOW,exact=True)=={}
