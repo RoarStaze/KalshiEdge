@@ -63,7 +63,7 @@ HERO_MARKUP = r"""
     <div class="hero-meta" id="hero-strike-time">Waiting for the next round</div>
    </div>
    <div class="hero-price-half">
-    <div class="hero-price-label">CURRENT PRICE <span class="hero-info" title="Kalshi published trailing 60-second BRTI average when available; explicitly labeled raw tick otherwise. Not an executable quote." aria-label="Kalshi BRTI reference index">i</span></div>
+    <div class="hero-price-label">CURRENT PRICE <span class="hero-info" title="Kalshi’s published 60-second BRTI average or the active event’s price chart." aria-label="Kalshi BRTI reference index">i</span></div>
     <strong class="hero-price-number flat" id="hero-current">—</strong>
     <div class="hero-change flat" id="hero-change"><span id="hero-delta">—</span> <span id="hero-pct"></span></div>
     <div class="hero-meta source" id="price-source">Kalshi BRTI · reference index</div>
@@ -97,6 +97,14 @@ let heroClockUpdatedMono=null;
 let heroSourceAgeMs=null;
 let heroSourceUpdatedMono=null;
 let heroPredictionAgeMs=null;
+let heroRawAgeMs=Infinity;
+let lastRawTs=null;
+let lastRawValue=null;
+
+function freshModelBRTI(){
+ const age=heroRawAgeMs+(performance.now()-heroSourceUpdatedMono);
+ return age>=-2000&&age<=6000;
+}
 let heroPriceVisible=false;
 
 function clearRoundPrice(reason){
@@ -112,8 +120,9 @@ function expireRoundPriceSnapshot(){
  if(heroSourceUpdatedMono===null)return;
  const elapsed=Math.max(0,performance.now()-heroSourceUpdatedMono);
  const age=heroSourceAgeMs===null?Infinity:heroSourceAgeMs+elapsed;
- if(heroPriceVisible&&age>6000){clearRoundPrice("BRTI unavailable or stale");invalidateLiveForecast("BRTI stale");}
+ if(heroPriceVisible&&age>6000){clearRoundPrice("Chart price unavailable or stale");}
  else if(heroPriceVisible){const state=el("hero-price-freshness");state.textContent="LIVE BRTI · "+Math.max(0,Math.round(age/1000))+"s old";}
+ if(heroPredictionAgeMs!==null&&!freshModelBRTI()){heroPredictionAgeMs=null;invalidateLiveForecast("BRTI stale");}
  if(heroPredictionAgeMs!==null&&heroPredictionAgeMs+elapsed>8000){heroPredictionAgeMs=null;invalidateLiveForecast("Prediction stale");}
 }
 
@@ -138,6 +147,8 @@ function renderRoundPriceHero(data){
    lastObservedTs=null;
    priceMovement=0;
    lastPriceBasis=null;
+   lastRawTs=null;
+   lastRawValue=null;
  }
  const strike=Number(data.strike);
  const validMarket=typeof ticker==="string"&&ticker.startsWith("KXBTC15M-")
@@ -159,21 +170,31 @@ function renderRoundPriceHero(data){
 
  const rawPrice=prediction?.brti_value;
  const average=prediction?.brti_trailing_average;
- const hasAverage=typeof average==="number"&&Number.isFinite(average)&&average>0;
- const basis=hasAverage?"60s":"raw";
- const price=hasAverage?average:rawPrice;
- const observedNs=prediction?.brti_source_ts_ns;
+ const rawTs=prediction?.brti_source_ts_ns;
+ const rawAgeNs=data.server_time_ns-rawTs;
+ const hasAverage=Number.isFinite(average)&&average>0&&Number.isFinite(rawTs)
+    &&rawAgeNs>=-2e9&&rawAgeNs<=6e9;
+ const chart=data.chart_point?.market_ticker===ticker?data.chart_point:null;
+ const basis=hasAverage?"60s":"event chart";
+ const price=hasAverage?average:chart?.value;
+ const observedNs=hasAverage?rawTs:chart?.source_ts_ms*1e6;
  const sourceAgeMs=Number.isFinite(observedNs)&&Number.isFinite(data.server_time_ns)
     ?(data.server_time_ns-observedNs)/1e6:Infinity;
  heroSourceUpdatedMono=performance.now();
  heroSourceAgeMs=Number.isFinite(sourceAgeMs)?sourceAgeMs:null;
  heroPredictionAgeMs=Number.isFinite(prediction?.prediction_ts_ns)&&Number.isFinite(data.server_time_ns)?(data.server_time_ns-prediction.prediction_ts_ns)/1e6:null;
- const monotonic=lastObservedTs===null||observedNs>lastObservedTs||(observedNs===lastObservedTs&&price===lastObservedPrice&&basis===lastPriceBasis);
+ const validRaw=validMarket&&prediction?.market_ticker===ticker&&Number.isFinite(rawTs)
+    &&Number.isFinite(rawPrice)&&rawPrice>0&&Number.isFinite(data.server_time_ns)
+    &&rawTs<=data.server_time_ns+2e9
+    &&(lastRawTs===null||rawTs>lastRawTs||(rawTs===lastRawTs&&rawPrice===lastRawValue));
+ heroRawAgeMs=validRaw?(data.server_time_ns-rawTs)/1e6:Infinity;
+ if(validRaw){lastRawTs=rawTs;lastRawValue=rawPrice;}
+ const monotonic=!Number.isFinite(observedNs)||lastObservedTs===null||observedNs>lastObservedTs||(observedNs===lastObservedTs&&price===lastObservedPrice);
  const livePrice=validMarket&&monotonic&&prediction?.market_ticker===ticker
     &&typeof price==="number"&&Number.isFinite(price)&&price>0
     &&Number.isFinite(observedNs)&&sourceAgeMs>=-2000&&sourceAgeMs<=6000;
  if(!livePrice){
-   clearRoundPrice(!monotonic?"BRTI tick out of order":validMarket?"BRTI unavailable or stale":"Waiting for active market");
+   clearRoundPrice(!monotonic?"BRTI tick out of order":validMarket?"Awaiting fresh Kalshi chart price":"Waiting for active market");
    updateRoundPriceClock();
    return;
  }
@@ -198,8 +219,8 @@ function renderRoundPriceHero(data){
  el("hero-current").className="hero-price-number "+tickClass;
  text("hero-delta",diffSign+"$"+Math.abs(delta).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2}));
  text("hero-pct","("+diffSign+(Math.abs(delta)/strike*100).toFixed(3)+"%)");
- text("price-source","Kalshi BRTI "+(hasAverage?"60s avg":"raw tick")+" · "+(delta>0?"ABOVE STRIKE":delta<0?"BELOW STRIKE":"AT STRIKE"));
- el("price-source").title=hasAverage&&Number.isFinite(rawPrice)?"Instantaneous BRTI: "+money(rawPrice):"Official trailing average unavailable; showing raw index tick.";
+ text("price-source","Kalshi BRTI "+(hasAverage?"60s avg":"event chart")+" · "+(delta>0?"ABOVE STRIKE":delta<0?"BELOW STRIKE":"AT STRIKE"));
+ el("price-source").title="Chart observation: "+new Date(observedNs/1e6).toLocaleTimeString()+(Number.isFinite(rawPrice)?" · Raw model tick: "+money(rawPrice):"");
  el("hero-current").title=el("price-source").title;
  el("hero-change").className="hero-change "+diffClass;
  const state=el("hero-price-freshness");
