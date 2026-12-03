@@ -44,6 +44,7 @@ def read_snapshot(root=None, live_reader=None):
                     market_payload = {"market": rows[0]}
                 data.update(p.parse_market(market_payload, slug, now))
                 data["status"] = "MARKET FOUND"
+                data["reason"] = "WAITING_FOR_FRESH_REFERENCE"
                 try:
                     data.update(p.parse_book(get("/v1/markets/" + slug + "/bbo"), slug, data["up_is_long"]))
                 except (httpx.HTTPError, ValueError, TypeError, AttributeError, KeyError):
@@ -55,10 +56,13 @@ def read_snapshot(root=None, live_reader=None):
                     decision = int(time.time())
                     data["reference"], data["reference_ts"] = p.parse_reference(series, decision)
                     if root is not None and data["reference"] is not None:
-                        live = live_reader(root) if live_reader is not None else {}
+                        live = live_reader(root, now_ns=decision*10**9) if live_reader is not None else {}
                         data.update(forecast(root, data, reference_samples(series, decision), live, decision))
-                except (httpx.HTTPError, ValueError, TypeError, AttributeError, KeyError):
+                except (httpx.HTTPError, ValueError, TypeError, AttributeError, KeyError) as exc:
                     data["status"] = "REFERENCE UNAVAILABLE"
+                    data["reason"] = ("REFERENCE_HTTP_" + str(exc.response.status_code)
+                                      if isinstance(exc,httpx.HTTPStatusError) else
+                                      "REFERENCE_DATA_" + type(exc).__name__)
         except (httpx.HTTPError, ValueError, TypeError, AttributeError, KeyError) as exc:
             data["status"] = "MARKET UNAVAILABLE"
             data["reason"] = ("MARKET_HTTP_" + str(exc.response.status_code)
@@ -162,7 +166,11 @@ const usd=v=>Number.isFinite(v)?v.toLocaleString("en-US",{style:"currency",curre
 const cents=v=>Number.isFinite(v)?(v*100).toFixed(1)+"¢":"—";
 const local=t=>Number.isFinite(t)?new Date(t*1000).toLocaleTimeString():"—";
 let end=null, referenceTs=null;
-function clearForecast(reason="Waiting for fresh market data"){put("direction","WAITING");put("confidence","—");put("direction-caption",reason);put("detail-reason",reason);}
+function clearForecast(reason="Waiting for fresh market data"){
+put("direction","WAITING");const direction=el("direction");if(direction)direction.className="direction waiting";
+put("confidence","—");if(el("confidence-fill"))el("confidence-fill").style.width="0%";
+put("direction-caption",reason);put("detail-reason",reason);put("detail-hash","—");put("detail-method","—");
+}
 function clearPrice(){put("hero-current","—");put("hero-delta","—");put("hero-pct","");clearForecast();}
 function clear(){
 end=null;referenceTs=null;
@@ -207,9 +215,9 @@ if(Number.isFinite(d.strike)&&d.strike>0){const delta=d.reference-d.strike;put("
 }
 put("manual-up","UP "+cents(d.up_ask));put("manual-down","DOWN "+cents(d.down_ask));
 if(d.forecast==="RESEARCH_FORECAST"&&["UP","DOWN"].includes(d.direction)&&Number.isFinite(d.confidence)&&d.confidence>=.5&&d.confidence<=1&&Number.isFinite(d.forecast_ts)&&Date.now()/1000-d.forecast_ts<=8){
-put("direction",d.direction);put("confidence",(d.confidence*100).toFixed(1)+"%");
+put("direction",d.direction);if(el("direction"))el("direction").className="direction "+d.direction.toLowerCase();put("confidence",(d.confidence*100).toFixed(1)+"%");if(el("confidence-fill"))el("confidence-fill").style.width=(d.confidence*100).toFixed(1)+"%";put("detail-method",d.forecast_method);put("detail-hash",d.model_hash);
 put("direction-caption",d.forecast_method==="MATCHED_PROMOTED_MODEL"?"Matched champion · research transfer":"Promoted structural model · research transfer");
-put("detail-reason",d.reason);put("detail-status",d.forecast_method);
+put("detail-reason",d.reason);put("detail-status",d.forecast_method);put("detail-probability",(d.confidence*100).toFixed(1)+"%");
 }
 }catch(e){clear();put("connection-label","Unavailable");put("hero-price-freshness","Market data unavailable");}
 finally{clock();setTimeout(refresh,1000);}
