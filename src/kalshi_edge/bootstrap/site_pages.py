@@ -325,6 +325,18 @@ body[data-page="api"] .section-intro{display:none!important}
 # No JavaScript timers, remote assets or trading/data paths are involved.
 # Shared native dropdown: one navigation surface, no JS state or browser storage.
 MARKET_SELECTOR_STYLE = r"""
+.venue-market-pickers{display:flex;align-items:center;gap:8px;position:relative;z-index:65;min-width:0;width:max-content;max-width:100%}
+.venue-market-pickers .market-picker{min-width:0;max-width:none}
+.venue-market-pickers .market-picker summary{gap:7px;padding:8px 10px}
+.venue-market-pickers .market-picker-copy{min-width:0}
+.venue-market-pickers .market-picker-current{white-space:nowrap}
+.venue-market-pickers .market-picker-symbol{width:31px;height:31px}
+.venue-market-pickers .market-picker-menu{min-width:150px}
+@media(max-width:1450px){.site-header{grid-template-columns:minmax(0,1fr) auto;row-gap:10px}
+.site-header>.site-nav{grid-column:1/-1;grid-row:2;justify-self:center}
+.site-header>.header-right{grid-column:2;grid-row:1}}
+@media(max-width:650px){.venue-market-pickers{gap:5px}.venue-market-pickers .market-picker summary{padding:6px;gap:5px}
+.venue-market-pickers .market-picker-symbol{display:none}.venue-market-pickers .market-picker-current{font-size:12px}}
 .market-picker{position:relative;z-index:60;width:max-content;max-width:100%;min-width:178px}
 .market-picker summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:12px;
  padding:9px 13px;border:1px solid rgba(51,212,166,.42);border-radius:13px;
@@ -366,34 +378,42 @@ body[data-market="gold"] .market-picker-menu a[aria-current="true"]{
 
 
 def render_market_selector(market: str) -> str:
-    """Native keyboard-accessible switcher; routes, never mutates trading state."""
-    market_labels = {
-        "bitcoin": ("Bitcoin", "₿"),
-        "polymarket": ("Polymarket BTC 15M", "₿"),
-        "gold": ("Gold", "Au"),
-        "weather": ("Weather", "☁"),
+    """Independent exchange and market controls, scoped to implemented routes."""
+    venues = {
+        "kalshi": ("Kalshi", "K", "/trade"),
+        "polymarket": ("Polymarket", "P", "/polymarket"),
     }
-    if market not in market_labels:
+    kalshi_markets = {
+        "bitcoin": ("Bitcoin", "₿", "/trade"),
+        "gold": ("Gold", "Au", "/gold"),
+        "weather": ("Weather", "☁", "/weather"),
+    }
+    exchange = "polymarket" if market == "polymarket" else "kalshi"
+    selected = "bitcoin" if exchange == "polymarket" else market
+    markets = {"bitcoin": ("Bitcoin", "₿", "/polymarket")} if exchange == "polymarket" else kalshi_markets
+    if selected not in markets:
         raise ValueError("Unrecognized KalshiEdge market")
-    title, mark = market_labels[market]
-    bitcoin_active = ' aria-current="true"' if market == "bitcoin" else ""
-    poly_active = ' aria-current="true"' if market == "polymarket" else ""
-    gold_active = ' aria-current="true"' if market == "gold" else ""
-    weather_active = ' aria-current="true"' if market == "weather" else ""
-    return (
-        f'<details class="market-picker" data-market-selected="{market}">'
-        f'<summary aria-label="Market selector, currently {title}">'
-        f'<span class="market-picker-symbol" aria-hidden="true">{mark}</span>'
-        '<span class="market-picker-copy"><span class="market-picker-label">MARKET</span>'
-        f'<span class="market-picker-current">{title}</span></span>'
-        '<span class="market-picker-chevron" aria-hidden="true">⌄</span></summary>'
-        '<div class="market-picker-menu" role="group" aria-label="Available markets">'
-        f'<a href="/trade"{bitcoin_active}>Bitcoin</a>'
-        f'<a href="/polymarket"{poly_active}>Polymarket BTC 15M</a>'
-        f'<a href="/gold"{gold_active}>Gold</a>'
-        f'<a href="/weather"{weather_active}>Weather</a>'
-        '</div></details>'
-    )
+
+    def picker(label, key, options):
+        title, mark, _ = options[key]
+        attr = "data-exchange-selected" if label == "EXCHANGE" else "data-market-selected"
+        links = "".join(
+            f'<a href="{url}"' + (' aria-current="true"' if k == key else '') + f'>{name}</a>'
+            for k, (name, _, url) in options.items()
+        )
+        return (
+            f'<details class="market-picker" {attr}="{key}">'
+            f'<summary aria-label="{label.title()} selector, currently {title}">'
+            f'<span class="market-picker-symbol" aria-hidden="true">{mark}</span>'
+            f'<span class="market-picker-copy"><span class="market-picker-label">{label}</span>'
+            f'<span class="market-picker-current">{title}</span></span>'
+            '<span class="market-picker-chevron" aria-hidden="true">⌄</span></summary>'
+            f'<div class="market-picker-menu" role="group" aria-label="Available {label.lower()} options">'
+            + links + '</div></details>'
+        )
+
+    return ('<div class="venue-market-pickers">' + picker("MARKET", selected, markets)
+            + picker("EXCHANGE", exchange, venues) + '</div>')
 
 
 NAV = """<nav class="site-nav" aria-label="Primary navigation">
