@@ -369,6 +369,7 @@ def render_market_selector(market: str) -> str:
     """Native keyboard-accessible switcher; routes, never mutates trading state."""
     market_labels = {
         "bitcoin": ("Bitcoin", "₿"),
+        "polymarket": ("Polymarket BTC 15M", "₿"),
         "gold": ("Gold", "Au"),
         "weather": ("Weather", "☁"),
     }
@@ -376,6 +377,7 @@ def render_market_selector(market: str) -> str:
         raise ValueError("Unrecognized KalshiEdge market")
     title, mark = market_labels[market]
     bitcoin_active = ' aria-current="true"' if market == "bitcoin" else ""
+    poly_active = ' aria-current="true"' if market == "polymarket" else ""
     gold_active = ' aria-current="true"' if market == "gold" else ""
     weather_active = ' aria-current="true"' if market == "weather" else ""
     return (
@@ -387,6 +389,7 @@ def render_market_selector(market: str) -> str:
         '<span class="market-picker-chevron" aria-hidden="true">⌄</span></summary>'
         '<div class="market-picker-menu" role="group" aria-label="Available markets">'
         f'<a href="/trade"{bitcoin_active}>Bitcoin</a>'
+        f'<a href="/polymarket"{poly_active}>Polymarket BTC 15M</a>'
         f'<a href="/gold"{gold_active}>Gold</a>'
         f'<a href="/weather"{weather_active}>Weather</a>'
         '</div></details>'
