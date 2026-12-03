@@ -383,26 +383,30 @@ body[data-market="gold"] .market-picker-menu a[aria-current="true"]{
  .market-picker-menu{min-width:170px}
 }
 
-/* Brand and market vectors keep their colors under the shared Arctic theme. */
+/* Flat, crisp vector marks; no nested badges or Arctic outlines. */
 html body .venue-market-pickers .market-picker-symbol[class*="picker-icon-"]{
  background:transparent!important;color:inherit!important;box-shadow:none!important;
- border-radius:5px!important;overflow:hidden;display:grid;place-items:center}
-html body .venue-market-pickers .market-picker-symbol svg{display:block;width:100%;height:100%;max-width:100%;max-height:100%}
-html body .venue-market-pickers .picker-icon-kalshi{width:38px;height:31px;background:#050D0A!important;padding:3px}
-html body .venue-market-pickers .picker-icon-polymarket{background:#2E5CFF!important;padding:1px}
-html body .venue-market-pickers .market-picker-menu .market-picker-symbol{width:24px;height:24px;flex:none}
-html body .venue-market-pickers .market-picker-menu .picker-icon-kalshi{width:34px}
-html body .venue-market-pickers .market-picker-menu a{gap:8px}
+ border:0!important;outline:0!important;border-radius:0!important;padding:0!important;
+ overflow:visible;display:grid;place-items:center;flex:none}
+html body .venue-market-pickers .market-picker-symbol svg{
+ display:block;width:100%;height:100%;max-width:100%;max-height:100%;
+ border:0!important;outline:0!important;box-shadow:none!important;background:none!important}
+html body .venue-market-pickers summary .market-picker-symbol{width:30px;height:30px}
+html body .venue-market-pickers [data-market-selected] summary .market-picker-symbol{width:22px;height:22px}
+html body .venue-market-pickers .market-picker-menu .market-picker-symbol{width:21px;height:21px}
+html body .venue-market-pickers .market-picker-menu a{gap:9px}
+html body .venue-market-pickers .market-picker-menu a[aria-current="true"]{background:#ffffff0c;color:#fff}
+html body .venue-market-pickers .market-picker-menu a[aria-current="true"]::after{color:#9eb1c7}
 @media(max-width:650px){html body .venue-market-pickers summary .market-picker-symbol{display:none}}
 """
 
 
 # Local vector assets: no third-party requests, fonts, or browser downloads.
 # Exchange marks reference https://kalshi.com/brandkit and https://polymarket.com/brand.
-# Kalshi uses the full wordmark, not a cropped or invented K logo.
+# Kalshi selector uses a custom non-official exchange emblem; no wordmark is cropped.
 _PICKER_ICONS = {
-    "kalshi": '<svg viewBox="0 0 772 226" aria-hidden="true" focusable="false"><path fill="#00DD94" d="M255.677 58.1911C210.683 58.1911 183.381 78.5114 181.206 113.922H228.062C229.924 100.374 238.611 93.2917 253.814 93.2917C269.018 93.2917 277.396 100.064 277.088 110.842C276.775 119.156 271.501 122.852 258.16 124.7L238.923 127.164C195.484 132.398 175.002 148.717 175.002 177.967C175.002 207.218 195.48 226 229.611 226C251.331 226 267.776 218.302 278.017 203.522V222.61H326.422V117.924C326.422 78.5114 302.532 58.1911 255.677 58.1911ZM245.44 192.437C231.478 192.437 223.72 186.281 223.72 174.887C223.72 164.109 230.545 158.875 249.473 156.105L258.16 154.873C265.845 153.8 272.17 152.274 277.396 150.131V166.267C277.396 181.663 264.368 192.437 245.44 192.437ZM343.488 3.38607H393.135V222.61H343.488V3.38607ZM105.23 105.628L179.66 222.61H115.118L54.3009 121.934V222.61H0V3.38607H54.3009V99.102L119.464 3.38607H177.489L105.23 105.628ZM716.145 26.1705C716.145 12.0062 728.557 0 744.073 0C759.588 0 772 12.0062 772 26.1705C772 40.3347 759.588 52.3409 744.073 52.3409C728.557 52.3409 716.145 40.6407 716.145 26.1705ZM544.868 172.423C544.868 208.446 518.494 225.996 474.743 225.996C430.991 225.996 403.997 206.908 402.447 172.113H448.369C450.232 185.351 456.435 192.743 474.434 192.743C489.95 192.743 497.395 186.587 497.395 177.347C497.395 168.107 488.396 163.489 465.747 160.107C422.616 154.257 405.242 141.631 405.242 109.304C405.242 75.1293 436.582 58.1911 471.643 58.1911C509.186 58.1911 536.493 71.4293 540.218 108.688H495.225C493.054 96.9877 486.225 91.1376 471.951 91.1376C458.61 91.1376 451.161 97.2937 451.161 105.608C451.161 114.844 459.61 118.23 480.638 121.31C523.148 127.16 544.868 137.934 544.868 172.423ZM719.249 61.5771H768.896V222.61H719.249V61.5771ZM702.183 115.77V222.61H652.536V124.39C652.536 107.146 644.469 98.2197 629.884 98.2197C614.368 98.2197 603.51 108.072 603.51 127.47V222.61H553.863V3.38607H603.51V85.5617C611.32 70.1734 627.761 58.1911 651.603 58.1911C681.393 58.1911 702.179 76.9734 702.179 115.766Z"/></svg>',
-    "polymarket": '<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M8 11 24 6.8V25.2L8 21ZM8 11 24 16 8 21" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    "kalshi": '<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M5 24V8h4v16Z" fill="#00DD94"/><path d="M11 16 22 5h6L17 16l11 11h-6Z" fill="#00DD94"/><path d="M19 16l7-7v14Z" fill="#00DD94" opacity=".35"/></svg>',
+    "polymarket": '<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M7.8 11 24 6.2v19.6L7.8 21ZM7.8 11 24 16 7.8 21" fill="none" stroke="#6B8BFF" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     "bitcoin": '<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="16" cy="16" r="16" fill="#F7931A"/><g transform="rotate(14 16 16)" stroke="#fff" stroke-width="2.1" fill="none" stroke-linecap="square" stroke-linejoin="round"><path d="M10.2 9.7h8.3a3.2 3.2 0 0 1 0 6.4h-5.4m0-6.4v12.7m0-6.3h6.4a3.2 3.2 0 0 1 0 6.4h-9.3M14 6.5v3m4.4-3v3M14 22.5v3m4.4-3v3"/></g></svg>',
     "gold": '<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="m10 6 12 0 3 8H7Z" fill="#F8D57D"/><path d="m4 17 11 0 3 9H1Z" fill="#D5A64A"/><path d="m19 17 9 0 3 9H16Z" fill="#F6C761"/><path d="M10 6 7 14h18M4 17l-3 9h17M19 17l-3 9h15" fill="none" stroke="#FFE7A8" stroke-width=".8" stroke-linejoin="round"/></svg>',
     "weather": '<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><g stroke="#F9C65F" stroke-width="1.7" stroke-linecap="round"><path d="M12 2v3M3 6l2 2M1 13h3M21 6l-2 2"/><circle cx="12" cy="13" r="6.2" fill="#F9C65F" stroke="none"/></g><path d="M10 27a5.8 5.8 0 1 1 .3-11.5 8.2 8.2 0 0 1 15.3 2.1A4.8 4.8 0 0 1 26 27Z" fill="#D9EEFC" stroke="#87BFE7" stroke-width="1"/></svg>',
