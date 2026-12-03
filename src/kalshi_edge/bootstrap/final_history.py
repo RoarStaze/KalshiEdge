@@ -597,7 +597,13 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
                 parsed = urlsplit(self.path)
                 ticker = self._manual_ticker()
                 if parsed.path == "/api/manual-trade/market":
-                    result = manual.market(ticker)
+                    if parsed.query:
+                        params = parse_qs(parsed.query, keep_blank_values=True)
+                        if set(params) != {"outcome", "units", "amount"} or any(len(items) != 1 for items in params.values()):
+                            raise TradingError("Invalid market preview options")
+                        result = manual.market(ticker, buy_preview=(params["outcome"][0], params["units"][0], params["amount"][0]))
+                    else:
+                        result = manual.market(ticker)
                 elif parsed.path == "/api/manual-trade/sell-preview":
                     if parsed.query:
                         raise TradingError("Sell All does not accept quantity or overrides")
