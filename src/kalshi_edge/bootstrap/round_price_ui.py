@@ -63,7 +63,7 @@ HERO_MARKUP = r"""
     <div class="hero-meta" id="hero-strike-time">Waiting for the next round</div>
    </div>
    <div class="hero-price-half">
-    <div class="hero-price-label">CURRENT PRICE <span class="hero-info" title="Latest observed Kalshi BRTI index; indicative, not an executable trade quote" aria-label="Kalshi BRTI reference index">i</span></div>
+    <div class="hero-price-label">CURRENT PRICE <span class="hero-info" title="Kalshi published trailing 60-second BRTI average when available; explicitly labeled raw tick otherwise. Not an executable quote." aria-label="Kalshi BRTI reference index">i</span></div>
     <strong class="hero-price-number flat" id="hero-current">—</strong>
     <div class="hero-change flat" id="hero-change"><span id="hero-delta">—</span> <span id="hero-pct"></span></div>
     <div class="hero-meta source" id="price-source">Kalshi BRTI · reference index</div>
@@ -90,6 +90,7 @@ let lastMarketTicker=null;
 let lastObservedPrice=null;
 let lastObservedTs=null;
 let priceMovement=0;
+let lastPriceBasis=null;
 let heroClockCloseMs=null;
 let heroClockBaseRemainingMs=null;
 let heroClockUpdatedMono=null;
@@ -102,6 +103,7 @@ function clearRoundPrice(reason){
  heroPriceVisible=false;
  text("hero-current","—");text("hero-delta","—");text("hero-pct","");
  text("price-source","Kalshi BRTI · reference index");
+ el("price-source").title="";el("hero-current").title="";
  el("hero-current").className="hero-price-number flat";
  el("hero-change").className="hero-change flat";
  const state=el("hero-price-freshness");state.className="hero-freshness stale";state.textContent=reason;
@@ -135,6 +137,7 @@ function renderRoundPriceHero(data){
    lastObservedPrice=null;
    lastObservedTs=null;
    priceMovement=0;
+   lastPriceBasis=null;
  }
  const strike=Number(data.strike);
  const validMarket=typeof ticker==="string"&&ticker.startsWith("KXBTC15M-")
@@ -154,14 +157,18 @@ function renderRoundPriceHero(data){
     ?new Date(data.checkpoint_ts_ns/1e6).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit",timeZoneName:"short"})+""
     :"—");
 
- const price=prediction?.brti_value;
+ const rawPrice=prediction?.brti_value;
+ const average=prediction?.brti_trailing_average;
+ const hasAverage=typeof average==="number"&&Number.isFinite(average)&&average>0;
+ const basis=hasAverage?"60s":"raw";
+ const price=hasAverage?average:rawPrice;
  const observedNs=prediction?.brti_source_ts_ns;
  const sourceAgeMs=Number.isFinite(observedNs)&&Number.isFinite(data.server_time_ns)
     ?(data.server_time_ns-observedNs)/1e6:Infinity;
  heroSourceUpdatedMono=performance.now();
  heroSourceAgeMs=Number.isFinite(sourceAgeMs)?sourceAgeMs:null;
  heroPredictionAgeMs=Number.isFinite(prediction?.prediction_ts_ns)&&Number.isFinite(data.server_time_ns)?(data.server_time_ns-prediction.prediction_ts_ns)/1e6:null;
- const monotonic=lastObservedTs===null||observedNs>lastObservedTs||(observedNs===lastObservedTs&&price===lastObservedPrice);
+ const monotonic=lastObservedTs===null||observedNs>lastObservedTs||(observedNs===lastObservedTs&&price===lastObservedPrice&&basis===lastPriceBasis);
  const livePrice=validMarket&&monotonic&&prediction?.market_ticker===ticker
     &&typeof price==="number"&&Number.isFinite(price)&&price>0
     &&Number.isFinite(observedNs)&&sourceAgeMs>=-2000&&sourceAgeMs<=6000;
@@ -172,13 +179,14 @@ function renderRoundPriceHero(data){
  }
  heroPriceVisible=true;
  if(lastObservedTs===null||observedNs>lastObservedTs){
-   if(lastObservedPrice!==null){
+   if(lastObservedPrice!==null&&lastPriceBasis===basis){
      priceMovement=price>lastObservedPrice?1:price<lastObservedPrice?-1:0;
    }else{
      priceMovement=0;
    }
    lastObservedPrice=price;
    lastObservedTs=observedNs;
+   lastPriceBasis=basis;
  }
  // Tick movement drives current price color; the dollar/percent gap is
  // ALWAYS computed relative to the immutable Kalshi strike.
@@ -190,7 +198,9 @@ function renderRoundPriceHero(data){
  el("hero-current").className="hero-price-number "+tickClass;
  text("hero-delta",diffSign+"$"+Math.abs(delta).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2}));
  text("hero-pct","("+diffSign+(Math.abs(delta)/strike*100).toFixed(3)+"%)");
- text("price-source","Kalshi BRTI · "+(delta>0?"ABOVE STRIKE":delta<0?"BELOW STRIKE":"AT STRIKE"));
+ text("price-source","Kalshi BRTI "+(hasAverage?"60s avg":"raw tick")+" · "+(delta>0?"ABOVE STRIKE":delta<0?"BELOW STRIKE":"AT STRIKE"));
+ el("price-source").title=hasAverage&&Number.isFinite(rawPrice)?"Instantaneous BRTI: "+money(rawPrice):"Official trailing average unavailable; showing raw index tick.";
+ el("hero-current").title=el("price-source").title;
  el("hero-change").className="hero-change "+diffClass;
  const state=el("hero-price-freshness");
  state.className="hero-freshness fresh";
