@@ -882,7 +882,7 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
                 if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
                     self._json(403, {"error": "invalid local host"})
                     return
-                self._json(200, read_polymarket_snapshot())
+                self._json(200, read_polymarket_snapshot(root, read_live_dashboard))
                 return
             elif path in ("/gold", "/gold/train", "/gold/history", "/gold/data"):
                 section = "trade" if path == "/gold" else path.split("/")[-1]
