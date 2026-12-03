@@ -280,7 +280,7 @@ el("manual-submit")?.addEventListener("click",async()=>{
   blocked=result.status==="OUTCOME UNKNOWN";
   put("manual-status",result.status+(Number.isFinite(result.filled)?" · "+result.filled+" shares filled":"")+" · "+(result.order_id||"Check Polymarket account"));
  }catch(e){if(submitting)blocked=true;put("manual-status",e.message+(submitting?" · Reconcile before retrying.":""));}
- finally{busy=false;accountAt=0;drawTrade();}
+ finally{busy=false;if(submitting)accountAt=0;drawTrade();}
 });
 put("manual-status","Connecting Polymarket account…");accountRefresh();drawTrade();
 async function refresh(){
@@ -326,7 +326,7 @@ put("direction",d.direction);if(el("direction"))el("direction").className="direc
 put("direction-caption",d.forecast_method==="MATCHED_PROMOTED_MODEL"?"Matched champion · research transfer":"Promoted structural model · research transfer");
 put("detail-reason",d.reason);put("detail-status",d.forecast_method);put("detail-probability",(d.confidence*100).toFixed(1)+"%");
 }
-}catch(e){clear();put("connection-label","Unavailable");put("hero-price-freshness","Market data unavailable");}
+}catch(e){currentMarket=null;clear();put("connection-label","Unavailable");put("hero-price-freshness","Market data unavailable");}
 finally{clock();drawTrade();setTimeout(refresh,1000);}
 }
 refresh();setInterval(clock,250);
