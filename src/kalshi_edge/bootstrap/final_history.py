@@ -32,6 +32,7 @@ from .round_price_ui import integrate_round_price_hero
 from .site_pages import render_site_page
 from .polymarket_ui import read_snapshot as read_polymarket_snapshot, render_polymarket_page, render_polymarket_history_page, render_polymarket_api_page
 from .polymarket_credentials import credential_get, credential_post
+from .polymarket_trade import handle as polymarket_trade_handle
 from .strat_ui import render_value_strat_page
 from kalshi_edge.gold.research_ui import render_gold_page
 from kalshi_edge.gold.experiment import gold_experiment_status
@@ -719,6 +720,9 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
             self._json(404, {"error": "unknown AutoTrader action"})
 
         def do_POST(self) -> None:
+            if self.path.startswith("/api/polymarket/trade/"):
+                polymarket_trade_handle(self, "POST")
+                return
             if self.path.startswith("/api/polymarket/credentials/"):
                 credential_post(self)
                 return
@@ -877,6 +881,9 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
                 kind = "text/html; charset=utf-8"
             elif path == "/api/polymarket/credentials/status":
                 credential_get(self)
+                return
+            elif path == "/api/polymarket/trade/status":
+                polymarket_trade_handle(self, "GET")
                 return
             elif path == "/api/polymarket/live":
                 if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
