@@ -333,7 +333,7 @@ MARKET_SELECTOR_STYLE = r"""
 .venue-market-pickers .market-picker-symbol{width:31px;height:31px}
 .venue-market-pickers .market-picker-menu{min-width:150px}
 .venue-market-pickers [data-exchange-selected]{width:166px;flex:none}
-.venue-market-pickers [data-market-selected]{width:122px;flex:none}
+.venue-market-pickers [data-market-selected]{width:122px;flex:none;align-self:flex-end}
 .venue-market-pickers [data-market-selected] summary{padding:6px 8px;gap:5px}
 .venue-market-pickers [data-market-selected] .market-picker-symbol{width:22px;height:22px;font-size:13px}
 .venue-market-pickers [data-market-selected] .market-picker-label{font-size:8px;letter-spacing:1px}
