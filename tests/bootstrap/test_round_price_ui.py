@@ -121,10 +121,11 @@ const ticker="KXBTC15M-TEST";
 function packet(price,ts,server){
  return {market_ticker:ticker,strike:56112.86,market_close_ts_ns:start+600e9,
  checkpoint_ts_ns:start+120e9,server_time_ns:server,latest_prediction:{
- market_ticker:ticker,brti_value:price,brti_source_ts_ns:ts,prediction_ts_ns:server,status:"OK"}};
+ market_ticker:ticker,brti_value:price+50,brti_trailing_average:price,brti_source_ts_ns:ts,prediction_ts_ns:server,status:"OK"}};
 }
 renderRoundPriceHero(packet(56271.74,start,start+1e9));
-if(el("hero-current").textContent!=="56271.74")throw Error("missing fresh price");
+if(el("hero-current").textContent!=="56271.74")throw Error("official average not displayed");
+if(!el("price-source").textContent.includes("60s"))throw Error("average not identified");
 renderRoundPriceHero(packet(56218.60,start-1e9,start+2e9));
 if(el("hero-current").textContent!=="—")throw Error("regressing tick was displayed");
 renderRoundPriceHero(packet(56271.74,start,start+2e9));
