@@ -139,15 +139,15 @@ def _render_shared_page(section, trade_template=None):
         ("Manual real-money Kalshi Buy and Sell", "Polymarket order panel · read-only"),
         ("Connecting to Kalshi account…", "Polymarket account · see API"),
         ("Awaiting a live Kalshi market…", "Order placement is not enabled for Polymarket"),
-        ("POSITION UPDATING", "POLYMARKET · READ ONLY"),
-        ("LIVE ACCOUNT", "READ ONLY"),
-        ("Buy with 1-Click", "Trading unavailable"),
+        ("POSITION UPDATING", "POLYMARKET · MANUAL"),
+        ("LIVE ACCOUNT", "MANUAL ACCOUNT"),
+        ("Buy with 1-Click", "Preview buy"),
         ("UNREALIZED P/L —", "No position data loaded"),
-        ("Figures shown are exchange-reported, not simulated.", "Polymarket order execution is disabled."),
+        ("Figures shown are exchange-reported, not simulated.", "Manual orders require a preview and confirmation."),
     ):
         page = page.replace(before, after)
     page = re.sub(r"<footer>[\s\S]*?</footer>", 
-                  "<footer>Polymarket US research preview. Research forecasts are not Polymarket-calibrated. Order execution is disabled.</footer>", page, count=1)
+                  "<footer>Polymarket US research preview. Research forecasts are not Polymarket-calibrated. Manual trading requires local opt-in.</footer>", page, count=1)
     page = page.replace("</style>", """
 body[data-market="polymarket"] .site-nav-link[aria-disabled="true"]{opacity:.45;cursor:not-allowed}
 body[data-market="polymarket"] #manual-submit:disabled{cursor:not-allowed}
@@ -208,13 +208,86 @@ put("confidence-note","Research forecast only. Accuracy on Polymarket is not yet
 put("scalp-reversal-risk","UNAVAILABLE");put("scalp-reversal-detail","Polymarket model validation pending.");
 put("scalp-flip-alert","UNAVAILABLE");put("scalp-flip-detail","Flip alerts are disabled on Polymarket.");
 put("detail-status","RESEARCH TRANSFER");put("detail-reason","Waiting for valid inputs.");
-put("manual-account","Polymarket account · configure in API");
-put("manual-status","Trading disabled until Polymarket execution is implemented.");
+let account=null, selected="down", action="buy", busy=false, currentMarket=null, accountAt=0, blocked=false;
+const toggle=(id,show)=>el(id)?.classList.toggle("mt-hidden",!show);
+const enable=(id,on)=>{if(el(id))el(id).disabled=!on;};
+const money=v=>Number.isFinite(v)?usd(v):"—";
+const validAccount=()=>account?.connected===true&&Date.now()-accountAt<15000;
+const marketReady=()=>validAccount()&&currentMarket&&account?.market?.slug===currentMarket.slug&&Date.now()/1000<currentMarket.end-2&&account.position!==null;
+function drawTrade(){
+ const ready=marketReady(), pos=account?.position, sell=action==="sell";
+ if(sell&&pos?.side)selected=pos.side;
+ for(const key of ["buy","sell"])el("manual-"+key)?.classList.toggle("active",action===key);
+ for(const key of ["up","down"]){
+  el("manual-"+key)?.classList.toggle("active",selected===key);
+  enable("manual-"+key,!busy&&!sell);
+ }
+ enable("manual-buy",!busy);enable("manual-sell",!busy);enable("manual-amount",!busy&&!sell);enable("manual-units",!busy&&!sell);
+ toggle("manual-auto",false);toggle("manual-buy-inputbox",!sell);toggle("manual-sell-holding",sell);toggle("manual-pills",!sell);toggle("manual-payout-row",!sell);
+ put("manual-sell-shares",pos?.available??"—");
+ put("manual-inputunit",el("manual-units")?.value==="SHARES"?"shares":"$");
+ put("manual-cash",validAccount()?money(account.cash):"—");put("manual-portfolio",validAccount()?money(account.asset_notional):"—");
+ put("manual-account",validAccount()?"Polymarket US · "+(pos?.shares>0?pos.shares+" "+pos.side.toUpperCase()+" shares held":"No current position"):"Polymarket account · configure in API");
+ const price=ready?account.market[selected+(sell?"_bid":"_ask")]:null;
+ put("manual-odds",Number.isFinite(price)?cents(price):"—");put("manual-quote-label",sell?"Sell price":"Odds");
+ put("manual-cost-label",sell?"Estimated proceeds":"Estimated cost incl. fee");
+ let amount=Number(el("manual-amount")?.value), qty=0, total=null;
+ if(ready&&Number.isFinite(price)&&price>0&&price<1){
+  const step=Number(account.market.minimum);
+  if(step>0){
+   qty=sell?pos.available:el("manual-units").value==="SHARES"?amount:Math.max(0,Math.floor((amount-.01)/(price+.0695*price*(1-price))/step+1e-9)*step);
+   if(Number.isFinite(qty)&&qty>0){
+    const fee=Math.ceil(.0695*qty*price*(1-price)*100-1e-9)/100;
+    total=sell?qty*price-fee:qty*price+fee;
+   }
+  }
+ }
+ put("manual-estimated",money(total));put("manual-payout",!sell&&qty>0?money(qty):"—");
+ const can=!!(ready&&!busy&&!blocked&&!account.uncertain&&Number.isFinite(total)&&qty>0&&(!sell||pos?.available>0));
+ enable("manual-submit",can);
+ put("manual-submit",account?.enabled?(sell?"Review sell":"Review buy"):(sell?"Preview sell":"Preview buy"));
+}
+async function tradeRequest(path,data){
+ const options={cache:"no-store"};
+ if(data!==undefined){options.method="POST";options.headers={"Content-Type":"application/json","X-KalshiEdge-Action":"polymarket-manual"};options.body=JSON.stringify(data);}
+ const response=await fetch("/api/polymarket/trade/"+path,options), result=await response.json();
+ if(!response.ok)throw Error(result.error||"Polymarket request failed");
+ return result;
+}
+async function accountRefresh(){
+ if(!busy){
+ try{account=await tradeRequest("status");accountAt=Date.now();
+  if(!blocked)put("manual-status",account.uncertain?"Order outcome unknown — reconcile in Polymarket before continuing.":account.market_error||(!account.enabled?"Preview mode · live execution requires local opt-in":"Manual live orders · preview and confirm"));
+ }catch(e){account=null;accountAt=0;if(!blocked)put("manual-status",e.message);}
+ drawTrade();
+ }
+ setTimeout(accountRefresh,3000);
+}
+for(const key of ["buy","sell"])el("manual-"+key)?.addEventListener("click",()=>{action=key;drawTrade();});
+for(const key of ["up","down"])el("manual-"+key)?.addEventListener("click",()=>{selected=key;drawTrade();});
+el("manual-amount")?.addEventListener("input",drawTrade);el("manual-units")?.addEventListener("change",drawTrade);
+el("manual-submit")?.addEventListener("click",async()=>{
+ if(busy||!marketReady()||el("manual-submit").disabled)return;
+ busy=true;drawTrade();let submitting=false;
+ try{
+  const d=await tradeRequest("preview",{slug:currentMarket.slug,action,side:selected,units:el("manual-units").value.toLowerCase(),amount:el("manual-amount").value});
+  const summary=d.action.toUpperCase()+" "+d.side.toUpperCase()+" · "+d.quantity+" shares at "+cents(d.price)+" · estimated "+(d.action==="buy"?"cost ":"proceeds ")+money(d.estimated_total)+" (fees "+money(d.estimated_fee)+")";
+  put("manual-status",summary);
+  if(!d.enabled){put("manual-status","Preview verified · "+summary+" · No order placed");return;}
+  if(!confirm("REAL POLYMARKET US ORDER\n"+summary+"\nUnfilled quantity cancels. Submit now?"))return;
+  submitting=true;
+  const result=await tradeRequest("submit",{token:d.token});
+  blocked=result.status==="OUTCOME UNKNOWN";
+  put("manual-status",result.status+(Number.isFinite(result.filled)?" · "+result.filled+" shares filled":"")+" · "+(result.order_id||"Check Polymarket account"));
+ }catch(e){if(submitting)blocked=true;put("manual-status",e.message+(submitting?" · Reconcile before retrying.":""));}
+ finally{busy=false;accountAt=0;drawTrade();}
+});
+put("manual-status","Connecting Polymarket account…");accountRefresh();drawTrade();
 async function refresh(){
 try{
 const r=await fetch("/api/polymarket/live",{cache:"no-store"});
 if(!r.ok)throw Error("Market data unavailable");
-const d=await r.json();clear();
+const d=await r.json();clear();currentMarket=null;
 put("connection-label",d.status||"Unavailable");
 put("hero-price-freshness",d.status||"Unavailable");
 const reason=reasons[d.reason]||d.reason||"Waiting for fresh data";
@@ -222,7 +295,7 @@ clearForecast(reason+(d.reason==="INSUFFICIENT_REFERENCE_HISTORY"&&Number.isFini
 if(el("connection-label"))el("connection-label").title=d.book_reason||d.reason||"";
 tone("hero-price-freshness","hero-freshness","stale");
 if(!Number.isFinite(d.end)||d.end<=Date.now()/1000||d.status==="MARKET UNAVAILABLE"||d.status==="UNAVAILABLE")return;
-end=d.end;
+end=d.end;currentMarket=d;
 if(lastSlug!==d.slug){lastSlug=d.slug;lastObservedTs=null;lastObservedPrice=null;priceMovement=0;}
 put("hero-strike",usd(d.strike));
 put("hero-strike-time",Number.isFinite(d.strike)?"Published Polymarket price to beat":"Waiting for official price to beat");
@@ -254,7 +327,7 @@ put("direction-caption",d.forecast_method==="MATCHED_PROMOTED_MODEL"?"Matched ch
 put("detail-reason",d.reason);put("detail-status",d.forecast_method);put("detail-probability",(d.confidence*100).toFixed(1)+"%");
 }
 }catch(e){clear();put("connection-label","Unavailable");put("hero-price-freshness","Market data unavailable");}
-finally{clock();setTimeout(refresh,1000);}
+finally{clock();drawTrade();setTimeout(refresh,1000);}
 }
 refresh();setInterval(clock,250);
 })();
