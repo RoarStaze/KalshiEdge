@@ -30,6 +30,7 @@ _DASHBOARD_FILES = (
     "bootstrap/site_pages.py",
     "bootstrap/polymarket_us.py",
     "bootstrap/polymarket_ui.py",
+    "bootstrap/polymarket_credentials.py",
     "bootstrap/strat_ui.py",
     "bootstrap/strat_value_ui.py",
     "trading/strat_value_policy.py",
