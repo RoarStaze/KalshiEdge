@@ -26,6 +26,8 @@ from .final_forecast import FINAL_CHECKPOINT_SECONDS, FinalForecastRecord
 from .dashboard_ui import PAGE as _PAGE
 from .arctic_theme import apply_arctic_theme
 from .pbr_theme import DASHBOARD_CSP, renderer_asset
+from .workspace_ui import (render_workspace, render_panel, is_workspace_panel,
+                           WORKSPACE_CSP_SUFFIX, PANEL_CSP_SUFFIX)
 from .round_price_ui import integrate_round_price_hero
 from .site_pages import render_site_page
 from .polymarket_ui import read_snapshot as read_polymarket_snapshot, render_polymarket_page, render_polymarket_history_page, render_polymarket_api_page
@@ -405,6 +407,15 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
     polymarket_page = apply_arctic_theme(render_polymarket_page(site_template)).encode("utf-8")
     polymarket_history_page = apply_arctic_theme(render_polymarket_history_page(site_template)).encode("utf-8")
     polymarket_api_page = apply_arctic_theme(render_polymarket_api_page()).encode("utf-8")
+
+    # Prebuild renderer-free HTML for the persistent local workspace frame.
+    decorated_pages = {"/strat": strat_page, **{"/" + k: v for k, v in routed_pages.items()},
+                       "/polymarket": polymarket_page, "/polymarket/history": polymarket_history_page,
+                       "/polymarket/api": polymarket_api_page}
+    decorated_pages.update({("/gold" if k == "trade" else "/gold/" + k): v for k, v in gold_pages.items()})
+    decorated_pages.update({("/weather" if k == "forecast" else "/weather/" + k): v for k, v in weather_pages.items()})
+    panel_pages = {k: render_panel(v.decode("utf-8")).encode("utf-8") for k, v in decorated_pages.items()}
+    workspace_pages = {p: render_workspace(p).encode("utf-8") for p in ("/trade", "/api")}
 
     class HistoryHandler(BaseHTTPRequestHandler):
         def _json(self, status: int, data: dict) -> None:
@@ -840,7 +851,16 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
             if path == "/trade" and not self._has_saved_credentials():
                 self._local_redirect("/api")
                 return
-            if path == "/strat":
+            if path == "/workspace":
+                if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}" or self.headers.get("Sec-Fetch-Dest") == "iframe":
+                    self.send_error(403)
+                    return
+                content = workspace_pages["/trade" if self._has_saved_credentials() else "/api"]
+                kind = "text/html; charset=utf-8"
+            elif path in panel_pages and is_workspace_panel(self.headers, self.server.server_port):
+                content = panel_pages[path]
+                kind = "text/html; charset=utf-8"
+            elif path == "/strat":
                 content = strat_page
                 kind = "text/html; charset=utf-8"
             elif path in ("/trade", "/train", "/history", "/api"):
@@ -967,7 +987,8 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
                              "public, max-age=3600" if kind == "image/webp" else "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy",
-                             DASHBOARD_CSP)
+                             DASHBOARD_CSP + (WORKSPACE_CSP_SUFFIX if path == "/workspace" else
+                                              PANEL_CSP_SUFFIX if kind.startswith("text/html") else ""))
             self.send_header("Content-Length", str(len(content)))
             self.end_headers()
             self.wfile.write(content)
