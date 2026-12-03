@@ -856,3 +856,17 @@ def test_fusion_missing_verified_brti_risk_falls_back_without_fabricating():
     assert result.p_yes == pytest.approx(.66)
     assert result.fusion_hash is None
     assert result.unfused_p_yes is None
+
+
+def test_published_average_is_display_diagnostic_not_model_input():
+    now = CLOSE - 120 * NS
+    state = _healthy_state(now)
+    original = _predictor(state).predict(now)
+    state.brti_observations[-1] = state.latest_brti.model_copy(
+        update={"trailing_average": 59_950.0})
+    result = _predictor(state).predict(now)
+    assert result.status == "OK"
+    assert result.brti_value == original.brti_value
+    assert result.brti_trailing_average == 59_950.0
+    assert result.p_yes == original.p_yes
+    assert result.predicted_side == original.predicted_side
