@@ -33,7 +33,7 @@ from .site_pages import render_site_page
 from .polymarket_ui import read_snapshot as read_polymarket_snapshot, render_polymarket_page, render_polymarket_history_page, render_polymarket_api_page
 from .polymarket_credentials import credential_get, credential_post
 from .polymarket_trade import handle as polymarket_trade_handle
-from .btc_hour_change import integrate_hour_change, read_hour_change
+from .btc_quote_momentum import integrate_quote_momentum
 from .strat_ui import render_value_strat_page
 from kalshi_edge.gold.research_ui import render_gold_page
 from kalshi_edge.gold.experiment import gold_experiment_status
@@ -398,7 +398,7 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
     site_template = integrate_paper_scalp(integrate_api_credentials(
         integrate_manual_trade(integrate_round_price_hero(_PAGE))))
     routed_pages = {name: apply_arctic_theme(
-        integrate_hour_change(render_site_page(site_template, name)) if name == "trade"
+        integrate_quote_momentum(render_site_page(site_template, name)) if name == "trade"
         else render_site_page(site_template, name)).encode("utf-8")
                     for name in ("trade", "train", "history", "api")}
     # Separate static gold research routes never instantiate BTC trading widgets.
@@ -408,7 +408,7 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
     weather_pages = {name: apply_arctic_theme(render_weather_page(name)).encode("utf-8")
                      for name in ("forecast", "train", "history", "data")}
 
-    polymarket_page = apply_arctic_theme(integrate_hour_change(render_polymarket_page(site_template))).encode("utf-8")
+    polymarket_page = apply_arctic_theme(integrate_quote_momentum(render_polymarket_page(site_template))).encode("utf-8")
     polymarket_history_page = apply_arctic_theme(render_polymarket_history_page(site_template)).encode("utf-8")
     polymarket_api_page = apply_arctic_theme(render_polymarket_api_page()).encode("utf-8")
 
@@ -893,12 +893,6 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
                 return
             elif path == "/api/polymarket/trade/status":
                 polymarket_trade_handle(self, "GET")
-                return
-            elif path == "/api/btc/hour-change":
-                if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}" or self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
-                    self._json(403, {"error":"Local access required"})
-                    return
-                self._json(200, read_hour_change())
                 return
             elif path == "/api/polymarket/live":
                 if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
