@@ -47,8 +47,11 @@ def read_snapshot(root=None, live_reader=None):
                 data["reason"] = "WAITING_FOR_FRESH_REFERENCE"
                 try:
                     data.update(p.parse_book(get("/v1/markets/" + slug + "/bbo"), slug, data["up_is_long"]))
-                except (httpx.HTTPError, ValueError, TypeError, AttributeError, KeyError):
+                except (httpx.HTTPError, ValueError, TypeError, AttributeError, KeyError) as exc:
                     data["status"] = "BOOK UNAVAILABLE"
+                    data["book_reason"] = ("BOOK_HTTP_" + str(exc.response.status_code)
+                                           if isinstance(exc,httpx.HTTPStatusError) else
+                                           "BOOK_" + (str(exc)[:100] if isinstance(exc,ValueError) else type(exc).__name__))
                 try:
                     observed = int(time.time())
                     series = get("/v1/asset-prices/history", params={"assets":"crypto:btc", "from":observed-300,
@@ -57,7 +60,10 @@ def read_snapshot(root=None, live_reader=None):
                     data["reference"], data["reference_ts"] = p.parse_reference(series, decision)
                     if root is not None and data["reference"] is not None:
                         live = live_reader(root, now_ns=decision*10**9) if live_reader is not None else {}
-                        data.update(forecast(root, data, reference_samples(series, decision), live, decision))
+                        samples = reference_samples(series, decision)
+                        data["reference_sample_count"] = len(samples)
+                        data.update(forecast(root, data, samples, live, decision,
+                                             exact_samples=reference_samples(series, decision, exact=True)))
                 except (httpx.HTTPError, ValueError, TypeError, AttributeError, KeyError) as exc:
                     data["status"] = "REFERENCE UNAVAILABLE"
                     data["reason"] = ("REFERENCE_HTTP_" + str(exc.response.status_code)
@@ -165,13 +171,22 @@ const put=(id,v)=>{const node=el(id);if(node)node.textContent=v??"—";};
 const usd=v=>Number.isFinite(v)?v.toLocaleString("en-US",{style:"currency",currency:"USD"}):"—";
 const cents=v=>Number.isFinite(v)?(v*100).toFixed(1)+"¢":"—";
 const local=t=>Number.isFinite(t)?new Date(t*1000).toLocaleTimeString():"—";
-let end=null, referenceTs=null;
+let end=null, referenceTs=null, lastObservedTs=null, lastObservedPrice=null, lastSlug=null, priceMovement=0;
+function tone(id,base,value){const node=el(id);if(node)node.className=base+" "+value;}
+function resetPriceTone(){tone("hero-current","hero-price-number","flat");tone("hero-change","hero-change","flat");}
+const reasons={
+ WAITING_FOR_FRESH_REFERENCE:"Waiting for fresh, observed BRTI prices",
+ INSUFFICIENT_REFERENCE_HISTORY:"Collecting reference-price history",
+ INCOMPLETE_SETTLEMENT_MINUTE:"Waiting for complete settlement-minute observations",
+ UNVERIFIED_BRTI_SETTLEMENT_RULES:"Settlement rules could not be verified",
+ WAITING_FOR_OFFICIAL_STRIKE:"Waiting for official price to beat"
+};
 function clearForecast(reason="Waiting for fresh market data"){
 put("direction","WAITING");const direction=el("direction");if(direction)direction.className="direction waiting";
 put("confidence","—");if(el("confidence-fill"))el("confidence-fill").style.width="0%";
 put("direction-caption",reason);put("detail-reason",reason);put("detail-hash","—");put("detail-method","—");
 }
-function clearPrice(){put("hero-current","—");put("hero-delta","—");put("hero-pct","");clearForecast();}
+function clearPrice(){put("hero-current","—");put("hero-delta","—");put("hero-pct","");resetPriceTone();clearForecast();}
 function clear(){
 end=null;referenceTs=null;
 for(const id of ["hero-strike","hero-strike-time","hero-lock-at","hero-countdown"])put(id,"—");
@@ -180,7 +195,8 @@ clearPrice();put("manual-up","UP —");put("manual-down","DOWN —");
 function clock(){
 const now=Date.now()/1000;
 if(end!==null&&now>=end){clear();return;}
-if(referenceTs!==null&&(now-referenceTs>6||referenceTs>now+1)){clearPrice();put("hero-price-freshness","Reference stale");}
+if(referenceTs!==null&&(now-referenceTs>6||referenceTs>now+1)){clearPrice();tone("hero-price-freshness","hero-freshness","stale");put("hero-price-freshness","Reference stale");referenceTs=null;}
+else if(referenceTs!==null){tone("hero-price-freshness","hero-freshness","fresh");put("hero-price-freshness","LIVE BRTI · "+Math.max(0,Math.round(now-referenceTs))+"s old");}
 if(end===null){put("hero-countdown","—");return;}
 const seconds=Math.max(0,Math.ceil(end-now));
 put("hero-countdown",Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0"));
@@ -201,20 +217,38 @@ if(!r.ok)throw Error("Market data unavailable");
 const d=await r.json();clear();
 put("connection-label",d.status||"Unavailable");
 put("hero-price-freshness",d.status||"Unavailable");
-clearForecast(d.reason||"Waiting for fresh data");
+const reason=reasons[d.reason]||d.reason||"Waiting for fresh data";
+clearForecast(reason+(d.reason==="INSUFFICIENT_REFERENCE_HISTORY"&&Number.isFinite(d.reference_return_count)?" ("+d.reference_return_count+"/120 returns)":""));
+if(el("connection-label"))el("connection-label").title=d.book_reason||d.reason||"";
+tone("hero-price-freshness","hero-freshness","stale");
 if(!Number.isFinite(d.end)||d.end<=Date.now()/1000||d.status==="MARKET UNAVAILABLE"||d.status==="UNAVAILABLE")return;
 end=d.end;
+if(lastSlug!==d.slug){lastSlug=d.slug;lastObservedTs=null;lastObservedPrice=null;priceMovement=0;}
 put("hero-strike",usd(d.strike));
 put("hero-strike-time",Number.isFinite(d.strike)?"Published Polymarket price to beat":"Waiting for official price to beat");
 put("hero-lock-at",local(end-480));
 put("price-source",d.index_symbol||"Polymarket US · reference index");
 referenceTs=Number.isFinite(d.reference_ts)?d.reference_ts:null;
 if(Number.isFinite(d.reference)&&referenceTs!==null&&Date.now()/1000-referenceTs<=6&&referenceTs<=Date.now()/1000+1){
-put("hero-current",usd(d.reference));
-if(Number.isFinite(d.strike)&&d.strike>0){const delta=d.reference-d.strike;put("hero-delta",(delta>=0?"+":"")+usd(delta));put("hero-pct",(delta/d.strike*100).toFixed(3)+"%");}
+const monotonic=lastObservedTs===null||referenceTs>lastObservedTs||(referenceTs===lastObservedTs&&d.reference===lastObservedPrice);
+if(monotonic){
+ if(lastObservedTs===null||referenceTs>lastObservedTs){
+  priceMovement=lastObservedPrice===null?0:Math.sign(d.reference-lastObservedPrice);
+  lastObservedTs=referenceTs;lastObservedPrice=d.reference;
+ }
+ put("hero-current",usd(d.reference));
+ tone("hero-current","hero-price-number",priceMovement>0?"up":priceMovement<0?"down":"flat");
+ if(Number.isFinite(d.strike)&&d.strike>0){
+  const delta=d.reference-d.strike, sign=delta>0?"+":delta<0?"−":"";
+  put("hero-delta",sign+usd(Math.abs(delta)));
+  put("hero-pct","("+sign+(Math.abs(delta)/d.strike*100).toFixed(3)+"%)");
+  tone("hero-change","hero-change",delta>0?"up":delta<0?"down":"flat");
+  put("price-source","Polymarket BRTI · "+(delta>0?"ABOVE STRIKE":delta<0?"BELOW STRIKE":"AT STRIKE"));
+ }
+}else{referenceTs=null;put("hero-price-freshness","BRTI tick out of order");}
 }
 put("manual-up","UP "+cents(d.up_ask));put("manual-down","DOWN "+cents(d.down_ask));
-if(d.forecast==="RESEARCH_FORECAST"&&["UP","DOWN"].includes(d.direction)&&Number.isFinite(d.confidence)&&d.confidence>=.5&&d.confidence<=1&&Number.isFinite(d.forecast_ts)&&Date.now()/1000-d.forecast_ts<=8){
+if(referenceTs!==null&&d.forecast==="RESEARCH_FORECAST"&&["UP","DOWN"].includes(d.direction)&&Number.isFinite(d.confidence)&&d.confidence>=.5&&d.confidence<=1&&Number.isFinite(d.forecast_ts)&&Date.now()/1000-d.forecast_ts<=8){
 put("direction",d.direction);if(el("direction"))el("direction").className="direction "+d.direction.toLowerCase();put("confidence",(d.confidence*100).toFixed(1)+"%");if(el("confidence-fill"))el("confidence-fill").style.width=(d.confidence*100).toFixed(1)+"%";put("detail-method",d.forecast_method);put("detail-hash",d.model_hash);
 put("direction-caption",d.forecast_method==="MATCHED_PROMOTED_MODEL"?"Matched champion · research transfer":"Promoted structural model · research transfer");
 put("detail-reason",d.reason);put("detail-status",d.forecast_method);put("detail-probability",(d.confidence*100).toFixed(1)+"%");
