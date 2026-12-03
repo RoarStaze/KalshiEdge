@@ -41,6 +41,7 @@ from kalshi_edge.weather.hourly_model_comparison import _load_cached_for_root
 from .api_credentials_ui import integrate_api_credentials
 from .manual_trade_ui import integrate_manual_trade
 from kalshi_edge.trading.vault import CredentialVault, VaultError
+from .event_chart import EventChart
 from .live_dashboard import read_live_dashboard
 from .runtime_identity import dashboard_build_id
 
@@ -357,6 +358,7 @@ def read_final_history(root: Path) -> dict[str, Any]:
 def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_vault=None, manual_trader=None, auto_trader=None, paper_scalper=None, strat_trader=None) -> type[BaseHTTPRequestHandler]:
     from .training_cycle import TrainingController, CycleError
     from kalshi_edge.trading.paper import PaperTrader  # lazy: paper imports final_history
+    event_chart = EventChart()
     training_controller = controller or TrainingController(root)
     trader = paper_trader if paper_trader is not None else PaperTrader(root)
     try:
@@ -861,7 +863,16 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
                 content = json.dumps(read_final_history(root), separators=(",", ":"), allow_nan=False).encode("utf-8")
                 kind = "application/json; charset=utf-8"
             elif self.path == "/api/live":
-                content = json.dumps(read_live_dashboard(root), separators=(",", ":"), allow_nan=False).encode("utf-8")
+                data = read_live_dashboard(root)
+                prediction = data.get("latest_prediction") or {}
+                raw_ns = prediction.get("brti_source_ts_ns")
+                fresh_average = (
+                    prediction.get("brti_trailing_average") is not None and raw_ns is not None
+                    and -2_000_000_000 <= data["server_time_ns"] - raw_ns <= 6_000_000_000
+                )
+                if not fresh_average:
+                    data["chart_point"] = event_chart.snapshot(data.get("market_ticker"), data.get("market_close_ts_ns"))
+                content = json.dumps(data, separators=(",", ":"), allow_nan=False).encode("utf-8")
                 kind = "application/json; charset=utf-8"
             elif self.path in ("/api/training", "/api/training/progress"):
                 try:

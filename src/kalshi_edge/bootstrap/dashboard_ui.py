@@ -570,7 +570,7 @@ async function refreshLive(){
    const response=await fetch("/api/live",{cache:"no-store",signal:AbortSignal.timeout(4000)});
    if(!response.ok)throw Error("HTTP "+response.status);
    renderLive(await response.json());
-   if(typeof heroPriceVisible!=="undefined"&&!heroPriceVisible)invalidateLiveForecast("BRTI unavailable or stale");
+   if(typeof freshModelBRTI==="function"&&!freshModelBRTI())invalidateLiveForecast("BRTI unavailable or stale");
  }catch(err){
    if(typeof clearRoundPrice==="function")clearRoundPrice("Dashboard disconnected");
    invalidateLiveForecast("Dashboard disconnected");

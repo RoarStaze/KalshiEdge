@@ -100,10 +100,10 @@ def test_mockup_css_scoped_and_other_cards_preserved():
 def test_price_expires_without_another_response_and_rejects_regressing_ticks():
     import shutil
     import subprocess
-    import pytest
     from kalshi_edge.bootstrap.round_price_ui import HERO_SCRIPT
     node = shutil.which("node")
     if not node:
+        import pytest
         pytest.skip("Node unavailable")
     harness = """
 let mono=0;
@@ -135,7 +135,19 @@ if(!invalidated)throw Error("stale forecast remains visible");
 const fallback=packet(56280,start+8e9,start+9e9);
 delete fallback.latest_prediction.brti_trailing_average;
 renderRoundPriceHero(fallback);
-if(el("hero-current").textContent!=="56330"||!el("price-source").textContent.includes("raw tick"))throw Error("unlabeled fallback");
+if(el("hero-current").textContent!=="—")throw Error("raw tick substituted for chart price");
+fallback.chart_point={market_ticker:ticker,source_ts_ms:(start+8e9)/1e6,value:56234.41566666668};
+fallback.strike=56120.35;
+renderRoundPriceHero(fallback);
+if(Number(el("hero-current").textContent).toFixed(2)!=="56234.42")throw Error("exchange chart point missing");
+if(el("hero-delta").textContent!=="+$114.07")throw Error("wrong chart gap");
+fallback.chart_point.market_ticker="KXBTC15M-OTHER";
+renderRoundPriceHero(fallback);
+if(el("hero-current").textContent!=="—")throw Error("previous event chart value displayed");
+fallback.chart_point.market_ticker=ticker;
+fallback.server_time_ns+=7e9;
+renderRoundPriceHero(fallback);
+if(el("hero-current").textContent!=="—")throw Error("stale chart point displayed");
 """
     subprocess.run([node, "-e", harness + HERO_SCRIPT + cases], check=True, timeout=15)
 
