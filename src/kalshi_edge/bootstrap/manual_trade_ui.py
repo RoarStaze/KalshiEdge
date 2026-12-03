@@ -201,6 +201,12 @@ SCRIPT = r"""
  const cents=v=>v!=null&&Number.isFinite(Number(v))?(Number(v)*100).toLocaleString("en-US",{maximumFractionDigits:2})+"¢":"—";
  const priceCents=cents;
  const probabilityPercent=v=>v!=null&&Number.isFinite(Number(v))?(Number(v)*100).toLocaleString("en-US",{maximumFractionDigits:2})+"% chance":"—";
+ // Fee-inclusive break-even percentage, not a forecast probability.
+ const feeInclusiveOdds=q=>{
+  const debit=Number(q.amount_estimate),payout=Number(q.maximum_payout);
+  return q.amount_estimate!=null&&q.maximum_payout!=null&&Number.isFinite(debit)&&Number.isFinite(payout)&&payout>0&&debit>=0
+   ?Math.round(100*debit/payout)+"% incl. fee":"—";
+ };
  let action="BUY",outcome="DOWN",snapshot=null,quote=null,placing=false,previewGeneration=0;
  let buyUnits="DOLLARS",marketGeneration=0,autoSelected=false,autoBusy=false;
  let autoCurrent={state:"IDLE"},lastHistoryFetch=0,autoHistoryRows=[];
@@ -250,6 +256,7 @@ SCRIPT = r"""
  }
  function clearQuote(){
   quote=null;byId("manual-submit").disabled=true;
+  if(!autoSelected)shown("manual-payout-label","Max payout");
   shown("manual-odds","—");shown("manual-estimated","—");shown("manual-payout","—");
   byId("manual-estimated-pl").classList.add("mt-hidden");
  }
@@ -657,12 +664,14 @@ SCRIPT = r"""
    const qs=new URLSearchParams({action,outcome,units,amount});
    const value=await fetchJSON("preview?"+qs.toString());
    if(generation!==previewGeneration||!snapshot||value.ticker!==snapshot.ticker
-     ||action!=="BUY"||value.action!==action||value.outcome!==outcome
+     ||action!=="BUY"||autoSelected||value.action!==action||value.outcome!==outcome
      ||value.units!==units||byId("manual-amount").value!==amount)return;
    quote=value;
-   shown("manual-odds",probabilityPercent(value.unit_price));
+   shown("manual-"+outcome.toLowerCase(),outcome+" "+priceCents(value.unit_price));
+   shown("manual-payout-label","Max payout");
+   shown("manual-odds",feeInclusiveOdds(value));
    shown("manual-estimated",money(value.amount_estimate)+" est.");
-   shown("manual-payout","+"+money(value.maximum_payout));
+   shown("manual-payout",money(value.maximum_payout));
    byId("manual-submit").disabled=false;
    shown("manual-status","Live quote · "+Number(value.count).toFixed(2)+" shares · est. fee "+money(value.fee_estimate));
   }catch(e){
@@ -692,7 +701,7 @@ SCRIPT = r"""
    shown("manual-confirm-cost",result.action==="BUY"?money(result.actual_cost):result.fill_count);
    shown("manual-confirm-fee",result.actual_fees===null?"Check exchange fills":money(result.actual_fees));
    shown("manual-confirm-payout-label",result.action==="BUY"?"Max payout":"Cash out");
-   shown("manual-confirm-payout",result.action==="BUY"&&result.max_payout!=null?"+"+money(result.max_payout):money(result.actual_proceeds));
+   shown("manual-confirm-payout",result.action==="BUY"&&result.max_payout!=null?money(result.max_payout):money(result.actual_proceeds));
    shown("manual-confirm-order",result.order_id.slice(0,14)+"…");
    shown("manual-confirm-note","Exchange-reported result only. Check Kalshi for final balance and fills.");
    byId("manual-entry").classList.add("mt-hidden");
@@ -718,7 +727,7 @@ SCRIPT = r"""
  });
  let amountTimer;
  byId("manual-amount").addEventListener("input",()=>{
-  clearTimeout(amountTimer);amountTimer=setTimeout(refreshPreview,400);
+  previewGeneration++;clearQuote();clearTimeout(amountTimer);amountTimer=setTimeout(refreshPreview,400);
  });
  byId("manual-submit").addEventListener("click",place);
  byId("manual-done").addEventListener("click",()=>{
