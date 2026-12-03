@@ -28,6 +28,7 @@ from .arctic_theme import apply_arctic_theme
 from .pbr_theme import DASHBOARD_CSP, renderer_asset
 from .round_price_ui import integrate_round_price_hero
 from .site_pages import render_site_page
+from .polymarket_ui import read_snapshot as read_polymarket_snapshot, render_polymarket_page
 from .strat_ui import render_value_strat_page
 from kalshi_edge.gold.research_ui import render_gold_page
 from kalshi_edge.gold.experiment import gold_experiment_status
@@ -399,6 +400,8 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
     # Independent WeatherEdge pages contain no BTC account or order controls.
     weather_pages = {name: apply_arctic_theme(render_weather_page(name)).encode("utf-8")
                      for name in ("forecast", "train", "history", "data")}
+
+    polymarket_page = apply_arctic_theme(render_polymarket_page()).encode("utf-8")
 
     class HistoryHandler(BaseHTTPRequestHandler):
         def _json(self, status: int, data: dict) -> None:
@@ -837,6 +840,15 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
             elif path in ("/trade", "/train", "/history", "/api"):
                 content = routed_pages[path[1:]]
                 kind = "text/html; charset=utf-8"
+            elif path == "/polymarket":
+                content = polymarket_page
+                kind = "text/html; charset=utf-8"
+            elif path == "/api/polymarket/live":
+                if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
+                    self._json(403, {"error": "invalid local host"})
+                    return
+                self._json(200, read_polymarket_snapshot())
+                return
             elif path in ("/gold", "/gold/train", "/gold/history", "/gold/data"):
                 section = "trade" if path == "/gold" else path.split("/")[-1]
                 content = gold_pages[section]
