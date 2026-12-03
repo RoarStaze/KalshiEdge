@@ -45,6 +45,11 @@ h1{font-size:clamp(29px,4vw,42px);font-weight:700;letter-spacing:-1.6px;margin:8
 .lock-banner.pending .lock-heading{color:#c5c2b7}
 .lock-desc{font-size:12px;line-height:1.5;color:#d4dbe0;margin-top:8px}
 /* Position-only header: actual holdings, never archived forecast status. */
+.forecast #forecast-lock-banner{margin:12px 0 13px;padding:11px 13px}
+.forecast #forecast-lock-banner .lock-heading{display:flex;align-items:center;gap:8px}
+.forecast #forecast-lock-banner .lock-desc{margin-top:5px}
+body[data-market="polymarket"] #forecast-lock-banner{display:none!important}
+body:not([data-market="polymarket"]) #lock-banner:not([data-position-visible="true"]){display:none!important}
 .forecast .lock-banner.position-up{background:#102e29;border-color:#267b66;border-left-color:#36dda9}
 .forecast .lock-banner.position-down{background:#322329;border-color:#9b5263;border-left-color:#ff8197}
 .forecast .lock-banner.position-flat{background:#1b2629;border-color:#3b5356;border-left-color:#91aaa7}
@@ -220,6 +225,7 @@ footer{font-size:11px;line-height:1.8;color:#849baf;margin-top:24px}
 <section class="layout" aria-label="Current round">
  <article class="card forecast">
   <div class="panel-label">THIS ROUND'S FORECAST</div>
+  <div class="lock-banner pending" id="forecast-lock-banner" aria-label="Saved eight-minute forecast"><div class="lock-heading"><span aria-hidden="true">🔒</span><span id="forecast-lock-heading" role="status" aria-live="polite">AWAITING LOCK</span></div><div class="lock-desc" id="forecast-lock-detail">Waiting for the eight-minute forecast record.</div></div>
   <div class="lock-banner position-flat" id="lock-banner" aria-label="Actual held position and estimated unrealized profit or loss"><div class="lock-heading" id="lock-heading">POSITION UPDATING</div><div class="lock-desc pnl-pending" id="lock-description" role="status" aria-live="polite">UNREALIZED P/L —</div></div>
   <div class="direction waiting" id="direction">WAITING</div>
   <div class="direction-caption" id="direction-caption">No current model call available.</div>
@@ -378,9 +384,39 @@ function exactPnlAmount(raw){
  return parts[0]+"."+(fraction==="0000"||fraction.endsWith("00")
     ?fraction.slice(0,2):fraction);
 }
+function forecastLockState(data,now,previous){
+ const ticker=data?.market_ticker,close=data?.market_close_ts_ns/1e6,checkpoint=data?.checkpoint_ts_ns/1e6,f=data?.final_forecast;
+ const current=typeof ticker==="string"&&ticker.startsWith("KXBTC15M-")&&Number.isFinite(close)&&close>now;
+ const direction=f?.forecast==="ABOVE"?"UP":f?.forecast==="BELOW"?"DOWN":f?.forecast==="SKIP"?"SKIP":null;
+ if(current&&direction&&f.market_ticker===ticker&&f.checkpoint_seconds===480&&Number.isFinite(f.scheduled_ts_ns)&&Math.abs(f.scheduled_ts_ns/1e6+480000-close)<=2&&f.scheduled_ts_ns/1e6<=now){
+  return {state:"locked",ticker,close,direction,probability:f.directional_probability,reason:f.reason};
+ }
+ if(previous?.state==="locked"&&previous.close>now&&(!ticker||(current&&ticker===previous.ticker&&Math.abs(close-previous.close)<=2)))return previous;
+ return {state:current?(Number.isFinite(checkpoint)&&now>=checkpoint?"missing":"pending"):"unavailable",direction:null,checkpoint:current?checkpoint:null};
+}
+let savedLock=null;
+function renderForecastLock(data){
+ const banner=el("forecast-lock-banner");
+ if(!banner)return;
+ const state=forecastLockState(data,Date.now(),savedLock);
+ savedLock=state.state==="locked"?state:null;
+ const direction=state.direction;
+ banner.className="lock-banner "+(direction==="UP"?"position-up":direction==="DOWN"?"position-down":direction==="SKIP"?"locked":"pending");
+ text("forecast-lock-heading",direction?"LOCKED · "+direction:state.state==="missing"?"LOCK NOT RECORDED":state.state==="pending"?"AWAITING LOCK":"WAITING FOR MARKET");
+ let detail="Waiting for the eight-minute forecast record.";
+ if(direction==="UP"||direction==="DOWN"){
+  detail="8-minute final forecast"+(Number.isFinite(state.probability)?" · "+Math.round(state.probability*100)+"% probability":"");
+ }else if(direction==="SKIP"){
+  detail="8-minute final · "+(state.reason?String(state.reason).replaceAll("_"," "):"No qualifying forecast");
+ }else if(state.state==="pending"&&Number.isFinite(state.checkpoint)){
+  detail="Locks at "+local(state.checkpoint);
+ }else if(state.state==="missing"){detail="No saved final forecast is available for this round.";}
+ text("forecast-lock-detail",detail);
+}
 function renderPositionBanner(data){
  const banner=el("lock-banner");
  const details=el("lock-description");
+ banner.dataset.positionVisible="false";
  const now=Date.now();
  const status=positionLive,valid=!!status&&
    (!data?.market_ticker||status.ticker===data.market_ticker)&&
@@ -406,6 +442,7 @@ function renderPositionBanner(data){
   const sold=status.last_sell;
   const confirmed=!!sold&&sold.status==="SOLD"&&sold.ticker===status.ticker;
   banner.className="lock-banner position-flat";
+  banner.dataset.positionVisible=confirmed?"true":"false";
   text("lock-heading",confirmed?"SOLD":"NO POSITION");
   const profit=confirmed&&typeof sold.realized_pnl_dollars==="string"&&
     /^-?[0-9]+(?:[.][0-9]+)?$/.test(sold.realized_pnl_dollars)
@@ -421,6 +458,7 @@ function renderPositionBanner(data){
   return;
  }
  const up=held>0;
+ banner.dataset.positionVisible="true";
  banner.className="lock-banner "+(up?"position-up":"position-down");
  text("lock-heading",up?"BOUGHT UP":"BOUGHT DOWN");
  const value=status.position_unrealized_pnl_dollars;
@@ -507,6 +545,7 @@ function renderLive(data){
    text("lock-time-label",locked?"Locked at":"Forecast locks at");
  }else{text("lock-time","—");text("lock-time-label","Forecast locks at")}
  clock();
+ renderForecastLock(data);
  renderPositionBanner(data);
  const side=p?.status==="OK"?p.predicted_side:null;
  const display=side==="ABOVE"?"UP":side==="BELOW"?"DOWN":side==="SKIP"?"SKIP":current?"WAITING":"WAITING";
@@ -574,6 +613,7 @@ async function refreshLive(){
  }catch(err){
    if(typeof clearRoundPrice==="function")clearRoundPrice("Dashboard disconnected");
    invalidateLiveForecast("Dashboard disconnected");
+   renderForecastLock(null);
    el("connection-dot").classList.remove("on");
    text("connection-label","Dashboard disconnected");
    text("feed-status","DASHBOARD ERROR");
