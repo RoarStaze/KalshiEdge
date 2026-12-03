@@ -62,3 +62,20 @@ def test_trade_page_reuses_real_hero_and_order_panel_without_kalshi_scripts():
     assert "/api/live" not in scripts
     assert 'href="/polymarket/api"' in html
     assert 'href="/polymarket"' in render_polymarket_api_page()
+
+
+def test_polymarket_navigation_only_trade_history_api():
+    import re
+    from kalshi_edge.bootstrap.polymarket_ui import render_polymarket_history_page
+    pages = (render_polymarket_page(), render_polymarket_history_page(), render_polymarket_api_page())
+    routes = ("/polymarket", "/polymarket/history", "/polymarket/api")
+    for page, active in zip(pages, routes):
+        nav = re.search(r'<nav class="site-nav"[^>]*>(.*?)</nav>', page, re.S).group(1)
+        assert re.findall(r'href="([^"]+)"', nav) == list(routes)
+        assert 'aria-disabled' not in nav
+        assert nav.count('aria-current="page"') == 1
+        assert f'aria-current="page" href="{active}"' in nav
+    history = Page(pages[1])
+    assert all(key in history.ids for key in ("accuracy", "correctness", "history-rows"))
+    assert not history.scripts
+    assert "No Polymarket forecasts have been recorded" in pages[1]
