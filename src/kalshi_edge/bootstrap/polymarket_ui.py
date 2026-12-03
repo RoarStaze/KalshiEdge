@@ -6,6 +6,7 @@ import threading
 import httpx
 
 from . import polymarket_us as p
+from .polymarket_forecast import forecast, reference_samples
 from .dashboard_ui import PAGE
 from .site_pages import STYLE, MARKET_SELECTOR_STYLE, render_market_selector
 
@@ -14,7 +15,7 @@ _cache = None
 _cache_at = 0.0
 
 
-def read_snapshot():
+def read_snapshot(root=None, live_reader=None):
     """Return only venue-specific, validated data. No model probability is fabricated."""
     global _cache, _cache_at
     with _lock:
@@ -25,14 +26,23 @@ def read_snapshot():
         data = {"slug": slug, "start": now // 900 * 900, "end": now // 900 * 900 + 900,
                 "strike": None, "reference": None, "up_bid": None, "up_ask": None,
                 "down_bid": None, "down_ask": None, "status": "UNAVAILABLE",
-                "forecast": "NO_PREDICTION", "reason": "POLYMARKET_MODEL_NOT_VALIDATED"}
+                "forecast": "NO_PREDICTION", "reason": "WAITING_FOR_MARKET"}
         try:
             with httpx.Client(base_url=p.BASE, timeout=2.0, follow_redirects=False) as client:
                 def get(path, **kwargs):
                     response = client.get(path, **kwargs)
                     response.raise_for_status()
                     return response.json()
-                data.update(p.parse_market(get("/v1/market/slug/" + slug), slug, now))
+                try:
+                    market_payload = get("/v1/market/slug/" + slug)
+                except httpx.HTTPStatusError as exc:
+                    if exc.response.status_code != 404:
+                        raise
+                    rows = get("/v1/markets", params={"slug":slug}).get("markets", [])
+                    if len(rows) != 1:
+                        raise ValueError("No unique current-round market")
+                    market_payload = {"market": rows[0]}
+                data.update(p.parse_market(market_payload, slug, now))
                 data["status"] = "MARKET FOUND"
                 try:
                     data.update(p.parse_book(get("/v1/markets/" + slug + "/bbo"), slug, data["up_is_long"]))
@@ -40,13 +50,20 @@ def read_snapshot():
                     data["status"] = "BOOK UNAVAILABLE"
                 try:
                     observed = int(time.time())
-                    series = get("/v1/asset-prices/history", params={"assets":"crypto:btc", "from":observed-20,
+                    series = get("/v1/asset-prices/history", params={"assets":"crypto:btc", "from":observed-300,
                                  "to":0, "bucket":p.BUCKET})
-                    data["reference"], data["reference_ts"] = p.parse_reference(series, int(time.time()))
+                    decision = int(time.time())
+                    data["reference"], data["reference_ts"] = p.parse_reference(series, decision)
+                    if root is not None and data["reference"] is not None:
+                        live = live_reader(root) if live_reader is not None else {}
+                        data.update(forecast(root, data, reference_samples(series, decision), live, decision))
                 except (httpx.HTTPError, ValueError, TypeError, AttributeError, KeyError):
                     data["status"] = "REFERENCE UNAVAILABLE"
-        except (httpx.HTTPError, ValueError, TypeError, AttributeError, KeyError):
+        except (httpx.HTTPError, ValueError, TypeError, AttributeError, KeyError) as exc:
             data["status"] = "MARKET UNAVAILABLE"
+            data["reason"] = ("MARKET_HTTP_" + str(exc.response.status_code)
+                              if isinstance(exc,httpx.HTTPStatusError) else
+                              "MARKET_DATA_" + (str(exc)[:100] if isinstance(exc,ValueError) else type(exc).__name__))
         # Discard a response that crossed a round boundary during network calls.
         if p.round_slug(int(time.time())) != slug:
             return {"status":"ROUND CHANGING", "forecast":"NO_PREDICTION",
@@ -120,7 +137,7 @@ def _render_shared_page(section, trade_template=None):
     ):
         page = page.replace(before, after)
     page = re.sub(r"<footer>[\s\S]*?</footer>", 
-                  "<footer>Polymarket US research preview. Forecast model and order execution not yet enabled.</footer>", page, count=1)
+                  "<footer>Polymarket US research preview. Research forecasts are not Polymarket-calibrated. Order execution is disabled.</footer>", page, count=1)
     page = page.replace("</style>", """
 body[data-market="polymarket"] .site-nav-link[aria-disabled="true"]{opacity:.45;cursor:not-allowed}
 body[data-market="polymarket"] #manual-submit:disabled{cursor:not-allowed}
@@ -145,7 +162,8 @@ const usd=v=>Number.isFinite(v)?v.toLocaleString("en-US",{style:"currency",curre
 const cents=v=>Number.isFinite(v)?(v*100).toFixed(1)+"¢":"—";
 const local=t=>Number.isFinite(t)?new Date(t*1000).toLocaleTimeString():"—";
 let end=null, referenceTs=null;
-function clearPrice(){put("hero-current","—");put("hero-delta","—");put("hero-pct","");}
+function clearForecast(reason="Waiting for fresh market data"){put("direction","WAITING");put("confidence","—");put("direction-caption",reason);put("detail-reason",reason);}
+function clearPrice(){put("hero-current","—");put("hero-delta","—");put("hero-pct","");clearForecast();}
 function clear(){
 end=null;referenceTs=null;
 for(const id of ["hero-strike","hero-strike-time","hero-lock-at","hero-countdown"])put(id,"—");
@@ -160,12 +178,12 @@ const seconds=Math.max(0,Math.ceil(end-now));
 put("hero-countdown",Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0"));
 }
 put("direction","WAITING");
-put("direction-caption","Polymarket forecast unavailable until model transfer is validated.");
-put("confidence","—");put("confidence-sub","No validated Polymarket probability");
-put("confidence-note","The 8-minute checkpoint will use an independently validated Polymarket model.");
+put("direction-caption","Waiting for Polymarket market and reference data.");
+put("confidence","—");put("confidence-sub","Research transfer · not Polymarket-calibrated");
+put("confidence-note","Research forecast only. Accuracy on Polymarket is not yet established.");
 put("scalp-reversal-risk","UNAVAILABLE");put("scalp-reversal-detail","Polymarket model validation pending.");
 put("scalp-flip-alert","UNAVAILABLE");put("scalp-flip-detail","Flip alerts are disabled on Polymarket.");
-put("detail-status","MODEL VALIDATION REQUIRED");put("detail-reason","No Kalshi probability is reused as a Polymarket forecast.");
+put("detail-status","RESEARCH TRANSFER");put("detail-reason","Waiting for valid inputs.");
 put("manual-account","Polymarket account · configure in API");
 put("manual-status","Trading disabled until Polymarket execution is implemented.");
 async function refresh(){
@@ -175,6 +193,7 @@ if(!r.ok)throw Error("Market data unavailable");
 const d=await r.json();clear();
 put("connection-label",d.status||"Unavailable");
 put("hero-price-freshness",d.status||"Unavailable");
+clearForecast(d.reason||"Waiting for fresh data");
 if(!Number.isFinite(d.end)||d.end<=Date.now()/1000||d.status==="MARKET UNAVAILABLE"||d.status==="UNAVAILABLE")return;
 end=d.end;
 put("hero-strike",usd(d.strike));
@@ -187,6 +206,11 @@ put("hero-current",usd(d.reference));
 if(Number.isFinite(d.strike)&&d.strike>0){const delta=d.reference-d.strike;put("hero-delta",(delta>=0?"+":"")+usd(delta));put("hero-pct",(delta/d.strike*100).toFixed(3)+"%");}
 }
 put("manual-up","UP "+cents(d.up_ask));put("manual-down","DOWN "+cents(d.down_ask));
+if(d.forecast==="RESEARCH_FORECAST"&&["UP","DOWN"].includes(d.direction)&&Number.isFinite(d.confidence)&&d.confidence>=.5&&d.confidence<=1&&Number.isFinite(d.forecast_ts)&&Date.now()/1000-d.forecast_ts<=8){
+put("direction",d.direction);put("confidence",(d.confidence*100).toFixed(1)+"%");
+put("direction-caption",d.forecast_method==="MATCHED_PROMOTED_MODEL"?"Matched champion · research transfer":"Promoted structural model · research transfer");
+put("detail-reason",d.reason);put("detail-status",d.forecast_method);
+}
 }catch(e){clear();put("connection-label","Unavailable");put("hero-price-freshness","Market data unavailable");}
 finally{clock();setTimeout(refresh,1000);}
 }
