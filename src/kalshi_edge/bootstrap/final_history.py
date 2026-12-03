@@ -402,7 +402,7 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
     weather_pages = {name: apply_arctic_theme(render_weather_page(name)).encode("utf-8")
                      for name in ("forecast", "train", "history", "data")}
 
-    polymarket_page = apply_arctic_theme(render_polymarket_page()).encode("utf-8")
+    polymarket_page = apply_arctic_theme(render_polymarket_page(site_template)).encode("utf-8")
     polymarket_api_page = apply_arctic_theme(render_polymarket_api_page()).encode("utf-8")
 
     class HistoryHandler(BaseHTTPRequestHandler):
