@@ -332,6 +332,14 @@ MARKET_SELECTOR_STYLE = r"""
 .venue-market-pickers .market-picker-current{white-space:nowrap}
 .venue-market-pickers .market-picker-symbol{width:31px;height:31px}
 .venue-market-pickers .market-picker-menu{min-width:150px}
+.venue-market-pickers [data-exchange-selected]{width:166px;flex:none}
+.venue-market-pickers [data-market-selected]{width:122px;flex:none}
+.venue-market-pickers [data-market-selected] summary{padding:6px 8px;gap:5px}
+.venue-market-pickers [data-market-selected] .market-picker-symbol{width:22px;height:22px;font-size:13px}
+.venue-market-pickers [data-market-selected] .market-picker-label{font-size:8px;letter-spacing:1px}
+.venue-market-pickers [data-market-selected] .market-picker-current{font-size:12px}
+@media(max-width:650px){.venue-market-pickers [data-exchange-selected]{width:124px}
+.venue-market-pickers [data-market-selected]{width:98px}}
 @media(max-width:1450px){.site-header{grid-template-columns:minmax(0,1fr) auto;row-gap:10px}
 .site-header>.site-nav{grid-column:1/-1;grid-row:2;justify-self:center}
 .site-header>.header-right{grid-column:2;grid-row:1}}
@@ -412,8 +420,8 @@ def render_market_selector(market: str) -> str:
             + links + '</div></details>'
         )
 
-    return ('<div class="venue-market-pickers">' + picker("MARKET", selected, markets)
-            + picker("EXCHANGE", exchange, venues) + '</div>')
+    return ('<div class="venue-market-pickers">' + picker("EXCHANGE", exchange, venues)
+            + picker("MARKET", selected, markets) + '</div>')
 
 
 NAV = """<nav class="site-nav" aria-label="Primary navigation">
