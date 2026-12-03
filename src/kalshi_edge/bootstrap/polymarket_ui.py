@@ -46,7 +46,9 @@ def read_snapshot(root=None, live_reader=None):
                 data["status"] = "MARKET FOUND"
                 data["reason"] = "WAITING_FOR_FRESH_REFERENCE"
                 try:
+                    book_requested_ms = time.time_ns() // 1_000_000
                     data.update(p.parse_book(get("/v1/markets/" + slug + "/bbo"), slug, data["up_is_long"]))
+                    data["book_observed_at_ms"] = book_requested_ms
                 except (httpx.HTTPError, ValueError, TypeError, AttributeError, KeyError) as exc:
                     data["status"] = "BOOK UNAVAILABLE"
                     data["book_reason"] = ("BOOK_HTTP_" + str(exc.response.status_code)
@@ -294,7 +296,7 @@ const reason=reasons[d.reason]||d.reason||"Waiting for fresh data";
 clearForecast(reason+(d.reason==="INSUFFICIENT_REFERENCE_HISTORY"&&Number.isFinite(d.reference_return_count)?" ("+d.reference_return_count+"/120 returns)":""));
 if(el("connection-label"))el("connection-label").title=d.book_reason||d.reason||"";
 tone("hero-price-freshness","hero-freshness","stale");
-if(!Number.isFinite(d.end)||d.end<=Date.now()/1000||d.status==="MARKET UNAVAILABLE"||d.status==="UNAVAILABLE")return;
+if(!Number.isFinite(d.end)||d.end<=Date.now()/1000||d.status==="MARKET UNAVAILABLE"||d.status==="UNAVAILABLE"){document.dispatchEvent(new CustomEvent("kalshiedge:contract-quotes",{detail:null}));return;}
 end=d.end;currentMarket=d;
 if(lastSlug!==d.slug){lastSlug=d.slug;lastObservedTs=null;lastObservedPrice=null;priceMovement=0;}
 put("hero-strike",usd(d.strike));
@@ -321,12 +323,13 @@ if(monotonic){
 }else{referenceTs=null;put("hero-price-freshness","BRTI tick out of order");}
 }
 put("manual-up","UP "+cents(d.up_ask));put("manual-down","DOWN "+cents(d.down_ask));
+document.dispatchEvent(new CustomEvent("kalshiedge:contract-quotes",{detail:{ticker:d.slug,up:d.up_ask,down:d.down_ask,observed_at_ms:d.book_observed_at_ms}}));
 if(referenceTs!==null&&d.forecast==="RESEARCH_FORECAST"&&["UP","DOWN"].includes(d.direction)&&Number.isFinite(d.confidence)&&d.confidence>=.5&&d.confidence<=1&&Number.isFinite(d.forecast_ts)&&Date.now()/1000-d.forecast_ts<=8){
 put("direction",d.direction);if(el("direction"))el("direction").className="direction "+d.direction.toLowerCase();put("confidence",(d.confidence*100).toFixed(1)+"%");if(el("confidence-fill"))el("confidence-fill").style.width=(d.confidence*100).toFixed(1)+"%";put("detail-method",d.forecast_method);put("detail-hash",d.model_hash);
 put("direction-caption",d.forecast_method==="MATCHED_PROMOTED_MODEL"?"Matched champion · research transfer":"Promoted structural model · research transfer");
 put("detail-reason",d.reason);put("detail-status",d.forecast_method);put("detail-probability",(d.confidence*100).toFixed(1)+"%");
 }
-}catch(e){currentMarket=null;clear();put("connection-label","Unavailable");put("hero-price-freshness","Market data unavailable");}
+}catch(e){currentMarket=null;clear();document.dispatchEvent(new CustomEvent("kalshiedge:contract-quotes",{detail:null}));put("connection-label","Unavailable");put("hero-price-freshness","Market data unavailable");}
 finally{clock();drawTrade();setTimeout(refresh,1000);}
 }
 refresh();setInterval(clock,250);
