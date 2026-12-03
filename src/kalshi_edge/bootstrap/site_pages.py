@@ -394,6 +394,8 @@ html body .venue-market-pickers .market-picker-symbol svg{
 html body .venue-market-pickers summary .market-picker-symbol{width:30px;height:30px}
 html body .venue-market-pickers [data-market-selected] summary .market-picker-symbol{width:22px;height:22px}
 html body .venue-market-pickers .market-picker-menu .market-picker-symbol{width:21px;height:21px}
+html body .venue-market-pickers .picker-icon-bitcoin{aspect-ratio:1/1;flex-shrink:0;overflow:visible}
+html body .venue-market-pickers .picker-icon-bitcoin svg{aspect-ratio:1/1;overflow:visible;flex-shrink:0}
 html body .venue-market-pickers .market-picker-menu a{gap:9px}
 html body .venue-market-pickers .market-picker-menu a[aria-current="true"]{background:#ffffff0c;color:#fff}
 html body .venue-market-pickers .market-picker-menu a[aria-current="true"]::after{color:#9eb1c7}
@@ -407,7 +409,7 @@ html body .venue-market-pickers .market-picker-menu a[aria-current="true"]::afte
 _PICKER_ICONS = {
     "kalshi": '<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M5 24V8h4v16Z" fill="#00DD94"/><path d="M11 16 22 5h6L17 16l11 11h-6Z" fill="#00DD94"/><path d="M19 16l7-7v14Z" fill="#00DD94" opacity=".35"/></svg>',
     "polymarket": '<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M7.8 11 24 6.2v19.6L7.8 21ZM7.8 11 24 16 7.8 21" fill="none" stroke="#6B8BFF" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    "bitcoin": '<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="16" cy="16" r="16" fill="#F7931A"/><g transform="rotate(14 16 16)" stroke="#fff" stroke-width="2.1" fill="none" stroke-linecap="square" stroke-linejoin="round"><path d="M10.2 9.7h8.3a3.2 3.2 0 0 1 0 6.4h-5.4m0-6.4v12.7m0-6.3h6.4a3.2 3.2 0 0 1 0 6.4h-9.3M14 6.5v3m4.4-3v3M14 22.5v3m4.4-3v3"/></g></svg>',
+    "bitcoin": '<svg viewBox="-2 -2 36 36" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false"><circle cx="16" cy="16" r="16" fill="#F7931A"/><g transform="rotate(14 16 16)" stroke="#fff" stroke-width="2.1" fill="none" stroke-linecap="square" stroke-linejoin="round"><path d="M10.2 9.7h8.3a3.2 3.2 0 0 1 0 6.4h-5.4m0-6.4v12.7m0-6.3h6.4a3.2 3.2 0 0 1 0 6.4h-9.3M14 6.5v3m4.4-3v3M14 22.5v3m4.4-3v3"/></g></svg>',
     "gold": '<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="m10 6 12 0 3 8H7Z" fill="#F8D57D"/><path d="m4 17 11 0 3 9H1Z" fill="#D5A64A"/><path d="m19 17 9 0 3 9H16Z" fill="#F6C761"/><path d="M10 6 7 14h18M4 17l-3 9h17M19 17l-3 9h15" fill="none" stroke="#FFE7A8" stroke-width=".8" stroke-linejoin="round"/></svg>',
     "weather": '<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><g stroke="#F9C65F" stroke-width="1.7" stroke-linecap="round"><path d="M12 2v3M3 6l2 2M1 13h3M21 6l-2 2"/><circle cx="12" cy="13" r="6.2" fill="#F9C65F" stroke="none"/></g><path d="M10 27a5.8 5.8 0 1 1 .3-11.5 8.2 8.2 0 0 1 15.3 2.1A4.8 4.8 0 0 1 26 27Z" fill="#D9EEFC" stroke="#87BFE7" stroke-width="1"/></svg>',
 }
