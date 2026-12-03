@@ -66,7 +66,7 @@ def render_polymarket_page():
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>KalshiEdge · Polymarket BTC 15M</title>
 <style>""" + css + """</style></head><body data-page="trade" data-market="polymarket">
 <div class="shell"><header class="site-header">""" + selector + """
-<nav class="site-nav" aria-label="Polymarket navigation"><a class="site-nav-link is-active" href="/polymarket" aria-current="page">Market</a></nav>
+<nav class="site-nav" aria-label="Polymarket navigation"><a class="site-nav-link is-active" href="/polymarket" aria-current="page">Market</a><a class="site-nav-link" href="/polymarket/api">API</a></nav>
 <div class="header-right"><span class="chip">READ-ONLY PREVIEW</span></div></header>
 <main class="layout poly-layout" aria-label="Polymarket US Bitcoin 15-minute round">
 <article class="card forecast"><div class="panel-label">POLYMARKET US · BTC 15M</div>
@@ -108,5 +108,53 @@ async function refresh(){try{const r=await fetch("/api/polymarket/live",{cache:"
 end=d.end;put("market-ticker",d.slug);put("strike",usd(d.strike));put("btc",Number.isFinite(d.reference_ts)&&Date.now()/1000-d.reference_ts<=6?usd(d.reference):"—");put("up-book",cents(d.up_bid)+" / "+cents(d.up_ask));put("down-book",cents(d.down_bid)+" / "+cents(d.down_ask));put("index-symbol",d.index_symbol);put("close-at",local(end));put("lock-time",local(end-480));put("market-rules",d.rules);
 }catch(e){clear();put("market-state","UNAVAILABLE");}finally{clock();setTimeout(refresh,1000);}}
 refresh();setInterval(clock,250);
+})();
+</script></body></html>"""
+
+def render_polymarket_api_page():
+    from .api_credentials_ui import STYLE as API_STYLE
+    base_css = PAGE.split("<style>",1)[1].split("</style>",1)[0]
+    css = "\n".join((base_css,STYLE,MARKET_SELECTOR_STYLE,API_STYLE))
+    return """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>KalshiEdge · Polymarket API</title>
+<style>""" + css + """</style></head><body data-page="api" data-market="polymarket">
+<div class="shell"><header class="site-header">""" + render_market_selector("polymarket") + """
+<nav class="site-nav" aria-label="Polymarket navigation"><a class="site-nav-link" href="/polymarket">Market</a><a class="site-nav-link is-active" aria-current="page" href="/polymarket/api">API</a></nav>
+<div class="header-right"><span class="chip">READ ONLY</span></div></header>
+<main class="api-page"><div class="api-card"><p class="api-eyebrow">POLYMARKET US · ACCOUNT CONNECTION</p>
+<h1 class="api-title">Connect your Polymarket account</h1>
+<p class="api-intro">Enter your Polymarket US Key ID and Base64 Secret Key. Stored separately from Kalshi using Windows DPAPI. No order placement is enabled.</p>
+<div id="poly-status" class="api-status waiting" role="status" aria-live="polite">Checking local storage…</div>
+<form id="poly-form" class="api-form" autocomplete="off">
+<label for="poly-key" class="api-label">API Key ID</label>
+<input id="poly-key" class="api-input" autocomplete="off" maxlength="36" required spellcheck="false" placeholder="Key ID (UUID)">
+<label for="poly-secret" class="api-label">Secret Key</label>
+<input id="poly-secret" class="api-input" type="password" autocomplete="new-password" maxlength="128" required spellcheck="false" placeholder="Base64 secret">
+<div class="api-actions"><button id="poly-save" class="api-button" disabled type="submit">Save encrypted locally</button>
+<button id="poly-test" class="api-button secondary" disabled type="button">Test connection</button>
+<button id="poly-delete" class="api-button secondary" disabled type="button">Delete saved keys</button></div></form>
+<div class="market-data" style="margin-top:20px">
+<div class="datum"><div class="datum-label">Cash balance (USD)</div><div class="datum-number" id="poly-cash">—</div></div>
+<div class="datum"><div class="datum-label">Buying power (USD)</div><div class="datum-number" id="poly-power">—</div></div>
+<div class="datum"><div class="datum-label">Asset notional (USD)</div><div class="datum-number" id="poly-assets">—</div></div></div>
+<p class="api-fine">Saving validates the key format only. Test connection verifies authentication through a read-only balance request. Delete removes only the local copy; revoke exposed keys in the Polymarket developer portal.</p>
+</div></main></div>
+<script>
+(function(){
+"use strict";
+const el=id=>document.getElementById(id), prefix="/api/polymarket/credentials/";
+let busy=false,supported=false,stored=false;
+function show(message,kind="waiting"){el("poly-status").textContent=message;el("poly-status").className="api-status "+kind;}
+function controls(){el("poly-save").disabled=busy||!supported;el("poly-test").disabled=busy||!supported||!stored;el("poly-delete").disabled=busy||!supported||!stored;el("poly-key").disabled=busy||!supported;el("poly-secret").disabled=busy||!supported;}
+function clearAmounts(){for(const id of ["poly-cash","poly-power","poly-assets"])el(id).textContent="—";}
+function clearInputs(){el("poly-key").value="";el("poly-secret").value="";}
+function usd(v){return Number.isFinite(v)?v.toLocaleString("en-US",{style:"currency",currency:"USD"}):"—";}
+async function request(action,body){const options={cache:"no-store"};if(body!==undefined){options.method="POST";options.headers={"Content-Type":"application/json","X-KalshiEdge-Action":"polymarket-credentials"};options.body=JSON.stringify(body);}
+const r=await fetch(prefix+action,options);const d=await r.json();if(!r.ok)throw Error(d.error||"Connection failed");return d;}
+async function run(task){if(busy)return;busy=true;controls();try{await task();}catch(err){clearAmounts();show(err.message,"error");}finally{busy=false;controls();}}
+el("poly-form").addEventListener("submit",e=>{e.preventDefault();if(!supported)return;run(async()=>{clearAmounts();show("Encrypting credentials locally…");const d=await request("save",{key_id:el("poly-key").value.trim(),secret:el("poly-secret").value.trim()});if(d.saved!==true)throw Error("Save not confirmed");stored=true;clearInputs();show("Saved locally. Select Test connection to verify authentication.","");});});
+el("poly-test").addEventListener("click",()=>{if(!stored||!supported)return;run(async()=>{clearAmounts();show("Testing Polymarket US authentication…");const d=await request("test",{});if(d.connected!==true)throw Error("Authentication not confirmed");el("poly-cash").textContent=usd(d.cash);el("poly-power").textContent=usd(d.buying_power);el("poly-assets").textContent=usd(d.asset_notional);show("Connected · authenticated read-only balance request succeeded.","");});});
+el("poly-delete").addEventListener("click",()=>{if(!stored||!supported||!confirm("Delete local Polymarket credentials?"))return;run(async()=>{const d=await request("delete",{});if(d.saved!==false)throw Error("Delete not confirmed");stored=false;clearInputs();clearAmounts();show("Local keys deleted.");});});
+run(async()=>{const d=await request("status");supported=d.supported===true;stored=d.saved===true;show(!supported?"Windows DPAPI unavailable.":stored?"Encrypted keys saved. Test connection to verify.":"Enter your Polymarket US API keys.",supported?"waiting":"error");});
 })();
 </script></body></html>"""
