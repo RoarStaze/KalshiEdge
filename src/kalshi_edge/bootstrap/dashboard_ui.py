@@ -511,7 +511,7 @@ function renderLive(data){
  const side=p?.status==="OK"?p.predicted_side:null;
  const display=side==="ABOVE"?"UP":side==="BELOW"?"DOWN":side==="SKIP"?"SKIP":current?"WAITING":"WAITING";
  const direction=el("direction");direction.className="direction "+(display==="UP"?"up":display==="DOWN"?"down":display==="SKIP"?"skip":"waiting");direction.textContent=display;
- text("direction-caption",p?.status==="OK"?"Live settlement-direction estimate · updates through market close, not a scalp-return forecast.":current?"Live signal unavailable: "+(p?.reason||"waiting for healthy feeds"):"No currently readable market and prediction.");
+ text("direction-caption",p?.status==="OK"?"Settlement forecast · predicts the closing average, not the current strike position.":current?"Live signal unavailable: "+(p?.reason||"waiting for healthy feeds"):"No currently readable market and prediction.");
  const strength=locked?f.confidence:p?.confidence;
  const sideProbability=p?.status==="OK"?(p.predicted_side==="ABOVE"?p.p_yes:p.predicted_side==="BELOW"?p.p_no:null):null;
  text("confidence",Number.isFinite(sideProbability)?Math.round(sideProbability*100)+"%":"—");
@@ -553,15 +553,27 @@ function renderHistory(data){
    body.appendChild(tr);
  }
 }
+function invalidateLiveForecast(reason){
+ const direction=el("direction");direction.className="direction waiting";direction.textContent="WAITING";
+ text("confidence","—");el("confidence-fill").style.width="0%";
+ text("confidence-sub","Awaiting healthy live inputs");
+ text("direction-caption","Live settlement forecast unavailable: "+reason);
+ el("connection-dot").classList.remove("on");
+ text("connection-label","Waiting for feeds");text("feed-status","INPUTS NOT HEALTHY");
+ renderScalpMonitor({status:"DEGRADED",reversal_risk:{level:"UNAVAILABLE"}});
+}
 let liveRefreshPending=false;
 async function refreshLive(){
  if(liveRefreshPending)return;
  liveRefreshPending=true;
  try{
-   const response=await fetch("/api/live",{cache:"no-store"});
+   const response=await fetch("/api/live",{cache:"no-store",signal:AbortSignal.timeout(4000)});
    if(!response.ok)throw Error("HTTP "+response.status);
    renderLive(await response.json());
+   if(typeof heroPriceVisible!=="undefined"&&!heroPriceVisible)invalidateLiveForecast("BRTI unavailable or stale");
  }catch(err){
+   if(typeof clearRoundPrice==="function")clearRoundPrice("Dashboard disconnected");
+   invalidateLiveForecast("Dashboard disconnected");
    el("connection-dot").classList.remove("on");
    text("connection-label","Dashboard disconnected");
    text("feed-status","DASHBOARD ERROR");
