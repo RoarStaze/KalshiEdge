@@ -338,6 +338,8 @@ export function startScene(T,Reflector,canvas,onFailure){
  function fail(e){if(failed)return;failed=true;try{dispose();}finally{onFailure(e);}}
  function draw(now){
   raf=0;if(stopped||failed||document.hidden)return;
+  // Reserve browser time for input and navigation without changing scene quality.
+  if(document.body.dataset.keWorkspace==="true"&&!reduced()&&frames>0&&now-last<1000/30-1){raf=requestAnimationFrame(draw);return;}
   try{
    const dt=clamp((now-last)/1000,0,.05);last=now;const k=1-Math.exp(-dt*3);mx+=(px-mx)*k;my+=(py-my)*k;
    if(reduced()){mx=0;my=0;}camera.position.set(mx*.14,-1.5+my*.06,20.5);camera.lookAt(camera.position.x,camera.position.y,0);
