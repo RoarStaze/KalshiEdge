@@ -93,8 +93,30 @@ let priceMovement=0;
 let heroClockCloseMs=null;
 let heroClockBaseRemainingMs=null;
 let heroClockUpdatedMono=null;
+let heroSourceAgeMs=null;
+let heroSourceUpdatedMono=null;
+let heroPredictionAgeMs=null;
+let heroPriceVisible=false;
+
+function clearRoundPrice(reason){
+ heroPriceVisible=false;
+ text("hero-current","—");text("hero-delta","—");text("hero-pct","");
+ text("price-source","Kalshi BRTI · reference index");
+ el("hero-current").className="hero-price-number flat";
+ el("hero-change").className="hero-change flat";
+ const state=el("hero-price-freshness");state.className="hero-freshness stale";state.textContent=reason;
+}
+function expireRoundPriceSnapshot(){
+ if(heroSourceUpdatedMono===null)return;
+ const elapsed=Math.max(0,performance.now()-heroSourceUpdatedMono);
+ const age=heroSourceAgeMs===null?Infinity:heroSourceAgeMs+elapsed;
+ if(heroPriceVisible&&age>6000){clearRoundPrice("BRTI unavailable or stale");invalidateLiveForecast("BRTI stale");}
+ else if(heroPriceVisible){const state=el("hero-price-freshness");state.textContent="LIVE BRTI · "+Math.max(0,Math.round(age/1000))+"s old";}
+ if(heroPredictionAgeMs!==null&&heroPredictionAgeMs+elapsed>8000){heroPredictionAgeMs=null;invalidateLiveForecast("Prediction stale");}
+}
 
 function updateRoundPriceClock(){
+ expireRoundPriceSnapshot();
  const element=el("hero-countdown");
  if(heroClockBaseRemainingMs===null||heroClockUpdatedMono===null){
    element.textContent="—";return;
@@ -126,7 +148,6 @@ function renderRoundPriceHero(data){
  heroClockBaseRemainingMs=validMarket&&Number.isFinite(data.server_time_ns)
     ?Math.max(0,(data.market_close_ts_ns-data.server_time_ns)/1e6):null;
  heroClockUpdatedMono=heroClockBaseRemainingMs===null?null:performance.now();
- updateRoundPriceClock();
  const locked=!!data.final_forecast;
  text("hero-lock-label",locked?"8-MIN RECORD SAVED":"8-MIN RECORD AT");
  text("hero-lock-at",validMarket
@@ -137,21 +158,19 @@ function renderRoundPriceHero(data){
  const observedNs=prediction?.brti_source_ts_ns;
  const sourceAgeMs=Number.isFinite(observedNs)&&Number.isFinite(data.server_time_ns)
     ?(data.server_time_ns-observedNs)/1e6:Infinity;
- const livePrice=validMarket&&prediction?.market_ticker===ticker
+ heroSourceUpdatedMono=performance.now();
+ heroSourceAgeMs=Number.isFinite(sourceAgeMs)?sourceAgeMs:null;
+ heroPredictionAgeMs=Number.isFinite(prediction?.prediction_ts_ns)&&Number.isFinite(data.server_time_ns)?(data.server_time_ns-prediction.prediction_ts_ns)/1e6:null;
+ const monotonic=lastObservedTs===null||observedNs>lastObservedTs||(observedNs===lastObservedTs&&price===lastObservedPrice);
+ const livePrice=validMarket&&monotonic&&prediction?.market_ticker===ticker
     &&typeof price==="number"&&Number.isFinite(price)&&price>0
     &&Number.isFinite(observedNs)&&sourceAgeMs>=-2000&&sourceAgeMs<=6000;
  if(!livePrice){
-   text("hero-current","—");
-   text("hero-delta","—");
-   text("hero-pct","");
-   el("hero-current").className="hero-price-number flat";
-   el("hero-change").className="hero-change flat";
-   const state=el("hero-price-freshness");
-   state.className="hero-freshness stale";
-   state.textContent=validMarket?"BRTI unavailable or stale":"Waiting for active market";
-   lastObservedPrice=null;lastObservedTs=null;priceMovement=0;
+   clearRoundPrice(!monotonic?"BRTI tick out of order":validMarket?"BRTI unavailable or stale":"Waiting for active market");
+   updateRoundPriceClock();
    return;
  }
+ heroPriceVisible=true;
  if(lastObservedTs===null||observedNs>lastObservedTs){
    if(lastObservedPrice!==null){
      priceMovement=price>lastObservedPrice?1:price<lastObservedPrice?-1:0;
@@ -171,10 +190,11 @@ function renderRoundPriceHero(data){
  el("hero-current").className="hero-price-number "+tickClass;
  text("hero-delta",diffSign+"$"+Math.abs(delta).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2}));
  text("hero-pct","("+diffSign+(Math.abs(delta)/strike*100).toFixed(3)+"%)");
+ text("price-source","Kalshi BRTI · "+(delta>0?"ABOVE STRIKE":delta<0?"BELOW STRIKE":"AT STRIKE"));
  el("hero-change").className="hero-change "+diffClass;
  const state=el("hero-price-freshness");
  state.className="hero-freshness fresh";
- state.textContent="LIVE BRTI · "+Math.max(0,Math.round(sourceAgeMs/1000))+"s old";
+ updateRoundPriceClock();
 }
 """
 
