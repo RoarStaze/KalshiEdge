@@ -71,11 +71,11 @@ def wrap_scene(legacy: str) -> str:
     """Keep a single script tag, with a local-only module loader and fail-safe fallback."""
     assets = scene_bundle()
     original = legacy.removeprefix("<script>").removesuffix("</script>")
-    prefix = "<script>\n" + _STATUS + "\nfunction keLegacyStart(){\n" + original + "\n}\n"
+    prefix = "<script>\n" + _STATUS + "\nfunction keLegacyStart(){\n" + original + "\n}\n" + _STARTUP
     if not assets:
         return prefix + (
             'document.documentElement.setAttribute("data-ke-pbr-fallback",'
-            '"asset verification or read failed");keLegacyStart();</script>'
+            '"asset verification or read failed");keStartLegacy();</script>'
         )
     return prefix + _LOADER + "</script>"
 
@@ -96,26 +96,44 @@ _STATUS = r"""
 })();
 """
 
+_STARTUP = r"""
+function keStartupPaint(){
+ if(document.body.dataset.keWorkspace!=="true")return Promise.resolve();
+ return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+}
+async function keStartLegacy(){
+ const root=document.documentElement;
+ root.setAttribute("data-ke-stage","legacy-building");
+ root.removeAttribute("data-ke-frame");
+ await keStartupPaint();
+ keLegacyStart();
+}
+"""
+
 _LOADER = r"""
 (async function keLaunchPbr(){
  const q=new URLSearchParams(location.search),status=document.documentElement;
- if(q.get("renderer")==="legacy"){keLegacyStart();return;}
+ if(q.get("renderer")==="legacy"){keStartLegacy();return;}
  const canvas=document.getElementById("ke-ice-canvas");if(!canvas)return;
  let fallenBack=false;
  function fallback(error){
   if(fallenBack)return;fallenBack=true;
   console.warn("KalshiEdge PBR unavailable; using legacy renderer",error);
   const replacement=canvas.cloneNode(false);replacement.classList.remove("ke-ready");canvas.replaceWith(replacement);
-  status.setAttribute("data-ke-pbr-fallback",String(error?.message||error).slice(0,160));keLegacyStart();
+  status.setAttribute("data-ke-pbr-fallback",String(error?.message||error).slice(0,160));keStartLegacy();
  }
  try{
   status.setAttribute("data-ke-renderer","pbr-loading");
+  status.setAttribute("data-ke-stage","modules");
+  await keStartupPaint();
   const [T,R,S]=await Promise.all([
     import("/assets/ke-pbr/three.module.min.js"),
     import("/assets/ke-pbr/Reflector.js"),
     import("/assets/ke-pbr/scene.js")
   ]);
   if(T.REVISION!=="180")throw Error("Unexpected Three.js revision");
+  status.setAttribute("data-ke-stage","scene-building");
+  await keStartupPaint();
   S.startScene(T,R.Reflector,canvas,fallback);
  }catch(error){fallback(error);}
 
