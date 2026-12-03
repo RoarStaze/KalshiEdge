@@ -57,8 +57,27 @@ def read_snapshot():
         return data
 
 
+def _polymarket_nav(section):
+    routes = (("trade", "/polymarket", "Trade"),
+              ("history", "/polymarket/history", "History"),
+              ("api", "/polymarket/api", "API"))
+    links = []
+    for key, url, title in routes:
+        active = ' is-active" aria-current="page' if section == key else ''
+        links.append(f'<a class="site-nav-link{active}" href="{url}">{title}</a>')
+    return '<nav class="site-nav" aria-label="Polymarket navigation">' + "".join(links) + '</nav>'
+
+
 def render_polymarket_page(trade_template=None):
-    """Use the actual BTC trade document; remove every Kalshi behavior before use."""
+    return _render_shared_page("trade", trade_template)
+
+
+def render_polymarket_history_page(trade_template=None):
+    return _render_shared_page("history", trade_template)
+
+
+def _render_shared_page(section, trade_template=None):
+    """Use the actual BTC document; remove every Kalshi behavior before use."""
     import re
     from .site_pages import render_site_page
     if trade_template is None:
@@ -68,7 +87,7 @@ def render_polymarket_page(trade_template=None):
         from .scalp_paper_ui import integrate_paper_scalp
         trade_template = integrate_paper_scalp(integrate_api_credentials(
             integrate_manual_trade(integrate_round_price_hero(PAGE))))
-    page = render_site_page(trade_template, "trade")
+    page = render_site_page(trade_template, section)
     # No Kalshi JS, network polling, inline event handlers, or order submission
     # survives on this route. Apply the shared Arctic theme after this function.
     page = re.sub(r"<script\b[^>]*>[\s\S]*?</script\s*>", "", page, flags=re.I)
@@ -80,17 +99,11 @@ def render_polymarket_page(trade_template=None):
     if old_picker not in page:
         raise ValueError("Shared market selector not found")
     page = page.replace(old_picker, render_market_selector("polymarket"), 1)
-    page = page.replace('<body data-page="trade">', '<body data-page="trade" data-market="polymarket">', 1)
+    page = page.replace(f'<body data-page="{section}">', f'<body data-page="{section}" data-market="polymarket">', 1)
     # Keep the real selector's Kalshi route intact; only replace the navigation.
     start = page.index('<nav class="site-nav"')
     end = page.index('</nav>', start) + len('</nav>')
-    nav = ('<nav class="site-nav" aria-label="Polymarket navigation">'
-           '<a class="site-nav-link is-active" aria-current="page" href="/polymarket">Trade</a>'
-           '<span class="site-nav-link" aria-disabled="true" title="Polymarket training is not available">Train</span>'
-           '<span class="site-nav-link" aria-disabled="true" title="Polymarket forecast history is not available">History</span>'
-           '<span class="site-nav-link" aria-disabled="true" title="Polymarket strategy is not available">Strat</span>'
-           '<a class="site-nav-link" href="/polymarket/api">API</a></nav>')
-    page = page[:start] + nav + page[end:]
+    page = page[:start] + _polymarket_nav(section) + page[end:]
     # Do not globally rename Kalshi (the exchange picker must still say Kalshi).
     for before, after in (
         ("Current Bitcoin price compared with Kalshi price to beat", "Current Bitcoin price compared with Polymarket price to beat"),
@@ -107,11 +120,19 @@ def render_polymarket_page(trade_template=None):
     ):
         page = page.replace(before, after)
     page = re.sub(r"<footer>[\s\S]*?</footer>", 
-                  "<footer>Polymarket US research preview. Model, training, history and order execution not yet enabled.</footer>", page, count=1)
+                  "<footer>Polymarket US research preview. Forecast model and order execution not yet enabled.</footer>", page, count=1)
     page = page.replace("</style>", """
 body[data-market="polymarket"] .site-nav-link[aria-disabled="true"]{opacity:.45;cursor:not-allowed}
 body[data-market="polymarket"] #manual-submit:disabled{cursor:not-allowed}
 </style>""", 1)
+    if section == "history":
+        page = page.replace("Loading history…", "No Polymarket forecasts have been recorded.")
+        page = page.replace("Awaiting history data…", "No Polymarket forecasts have been recorded. Model validation is still pending.")
+        page = page.replace("Awaiting settled directions", "No settled Polymarket forecasts")
+        page = page.replace("Official Kalshi settlements only", "Official Polymarket settlements only")
+        page = page.replace("Only settled ABOVE/BELOW", "Only settled UP/DOWN")
+        page = page.replace("Recorded final forecasts", "Recorded Polymarket final forecasts")
+        return page
     return page.replace("</body>", POLY_TRADE_SCRIPT + "</body>", 1)
 
 
@@ -182,7 +203,7 @@ def render_polymarket_api_page():
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>KalshiEdge · Polymarket API</title>
 <style>""" + css + """</style></head><body data-page="api" data-market="polymarket">
 <div class="shell"><header class="site-header">""" + render_market_selector("polymarket") + """
-<nav class="site-nav" aria-label="Polymarket navigation"><a class="site-nav-link" href="/polymarket">Market</a><a class="site-nav-link is-active" aria-current="page" href="/polymarket/api">API</a></nav>
+""" + _polymarket_nav("api") + """
 <div class="header-right"><span class="chip">READ ONLY</span></div></header>
 <main class="api-page"><div class="api-card"><p class="api-eyebrow">POLYMARKET US · ACCOUNT CONNECTION</p>
 <h1 class="api-title">Connect your Polymarket account</h1>
