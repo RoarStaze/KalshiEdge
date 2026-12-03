@@ -209,6 +209,7 @@ SCRIPT = r"""
  };
  let action="BUY",outcome="DOWN",snapshot=null,quote=null,placing=false,previewGeneration=0;
  let buyUnits="DOLLARS",marketGeneration=0,autoSelected=false,autoBusy=false;
+ let marketBusy=false,marketAgain=false,quoteReceivedAt=0;
  let autoCurrent={state:"IDLE"},lastHistoryFetch=0,autoHistoryRows=[];
  const signedPnl=v=>typeof v==="string"&&/^-?\d+(\.\d+)?$/.test(v)?
     (v.startsWith("-")?"−":"+")+"$"+v.replace(/^-/, ""):"—";
@@ -245,9 +246,8 @@ SCRIPT = r"""
  function renderAutoPayout(){
   if(action!=="BUY"||!autoSelected)return;
   const current=autoHistoryRows.find(entry=>snapshot&&entry.ticker===snapshot.ticker&&entry.max_payout_dollars!=null);
-  const latest=current||autoHistoryRows.find(entry=>entry.max_payout_dollars!=null);
-  shown("manual-payout-label",current?"Max payout (this trade)":latest?"Last AutoTrade max payout":"Max payout");
-  shown("manual-payout",latest?"+"+money(latest.max_payout_dollars):"—");
+  shown("manual-payout-label","Max payout");
+  shown("manual-payout",current?money(current.max_payout_dollars):"—");
  }
  const setLiquidity=visible=>byId("manual-liquidity").classList.toggle("show",visible);
  function renderAccountSummary(value){
@@ -255,7 +255,7 @@ SCRIPT = r"""
   shown("manual-portfolio",value?exactMoney(value.portfolio_display):"—");
  }
  function clearQuote(){
-  quote=null;byId("manual-submit").disabled=true;
+  quote=null;quoteReceivedAt=0;byId("manual-submit").disabled=true;
   if(!autoSelected)shown("manual-payout-label","Max payout");
   shown("manual-odds","—");shown("manual-estimated","—");shown("manual-payout","—");
   byId("manual-estimated-pl").classList.add("mt-hidden");
@@ -578,9 +578,16 @@ SCRIPT = r"""
  }
  async function refreshMarket(){
   if(placing)return;
+  if(marketBusy){marketAgain=true;return;}
+  marketBusy=true;
   const generation=++marketGeneration;
+  const requestedGeneration=previewGeneration;
+  const amount=byId("manual-amount").value,units=byId("manual-units").value;
+  const requestBuy=action==="BUY"&&!autoSelected&&Number(amount)>0;
+  const query=requestBuy?"?"+new URLSearchParams({outcome,units,amount}).toString():"";
+  const requestedAt=Date.now();
   try{
-   const value=await fetchJSON("market");
+   const value=await fetchJSON("market"+query,{signal:AbortSignal.timeout(6000)});
    if(generation!==marketGeneration||placing)return;
    snapshot=value;
    renderAccountSummary(value);
@@ -598,7 +605,11 @@ SCRIPT = r"""
    }}));
    shown("manual-up",value.up_ask==null?"UP —":"UP "+priceCents(value.up_ask));
    shown("manual-down",value.down_ask==null?"DOWN —":"DOWN "+priceCents(value.down_ask));
-   await refreshPreview();
+   if(requestedGeneration===previewGeneration){
+    await refreshPreview({preview:value.buy_preview,error:value.buy_preview_error,requestedAt});
+   }else{
+    marketAgain=true;
+   }
   }catch(e){
    if(generation!==marketGeneration||placing)return;
    snapshot=null;previewGeneration++;clearQuote();setLiquidity(false);
@@ -607,6 +618,9 @@ SCRIPT = r"""
    document.dispatchEvent(new CustomEvent("kalshiedge:position-snapshot",{detail:null}));
    shown("manual-status",e.message);
    shown("manual-account","Kalshi market or credentials unavailable");
+  }finally{
+   marketBusy=false;
+   if(marketAgain){marketAgain=false;if(!placing)setTimeout(refreshMarket,100);}
   }
  }
  function renderProfit(value){
@@ -621,8 +635,11 @@ SCRIPT = r"""
   el.classList.add(net<0?"loss":"gain");
   el.textContent=(net<0?"−":"+")+money(Math.abs(net))+" est. P/L";
  }
- async function refreshPreview(){
+ async function refreshPreview(combined){
   if(placing)return;
+  if(!combined){
+   previewGeneration++;clearQuote();return refreshMarket();
+  }
   const generation=++previewGeneration;
   clearQuote();setLiquidity(false);
   const amount=byId("manual-amount").value,units=byId("manual-units").value;
@@ -644,7 +661,7 @@ SCRIPT = r"""
     // The server, not browser input, decides which shares are owned and sold.
     if(value.action!=="SELL"||value.sell_all!==true||value.outcome!==(held>0?"UP":"DOWN")
        ||Number(value.count)!==Math.abs(held))return;
-    quote=value;
+    quote=value;quoteReceivedAt=Date.now();
     shown("manual-estimated",money(value.amount_estimate));
     renderProfit(value);
     byId("manual-submit").disabled=false;
@@ -661,12 +678,15 @@ SCRIPT = r"""
   if(ask==null){setLiquidity(true);shown("manual-status","Selected side has no liquidity");return}
   if(!(Number(amount)>0)){shown("manual-status","Enter a trade amount to receive a live quote.");return}
   try{
-   const qs=new URLSearchParams({action,outcome,units,amount});
-   const value=await fetchJSON("preview?"+qs.toString());
+   if(combined.error)throw Error(combined.error);
+   const value=combined.preview;
+   if(!value||Date.now()-combined.requestedAt>3000){
+    shown("manual-status","Waiting for a fresh executable quote");return;
+   }
    if(generation!==previewGeneration||!snapshot||value.ticker!==snapshot.ticker
      ||action!=="BUY"||autoSelected||value.action!==action||value.outcome!==outcome
      ||value.units!==units||byId("manual-amount").value!==amount)return;
-   quote=value;
+   quote=value;quoteReceivedAt=combined.requestedAt;
    shown("manual-"+outcome.toLowerCase(),outcome+" "+priceCents(value.unit_price));
    shown("manual-payout-label","Max payout");
    shown("manual-odds",feeInclusiveOdds(value));
@@ -684,6 +704,7 @@ SCRIPT = r"""
  }
  async function place(){
   if(placing||!quote||byId("manual-submit").disabled)return;
+  if(Date.now()-quoteReceivedAt>3000){clearQuote();shown("manual-status","Quote expired; refreshing");refreshMarket();return;}
   placing=true;const button=byId("manual-submit");button.disabled=true;
   shown("manual-status","Sending real Kalshi order…");
   const current=quote;quote=null;
@@ -727,7 +748,7 @@ SCRIPT = r"""
  });
  let amountTimer;
  byId("manual-amount").addEventListener("input",()=>{
-  previewGeneration++;clearQuote();clearTimeout(amountTimer);amountTimer=setTimeout(refreshPreview,400);
+  previewGeneration++;clearQuote();clearTimeout(amountTimer);amountTimer=setTimeout(()=>refreshPreview(),120);
  });
  byId("manual-submit").addEventListener("click",place);
  byId("manual-done").addEventListener("click",()=>{
@@ -737,7 +758,8 @@ SCRIPT = r"""
   refreshMarket();
  });
  refreshMarket();refreshAuto();
- setInterval(refreshMarket,4500);
+ setInterval(refreshMarket,1000);
+ setInterval(()=>{if(!placing&&quote&&Date.now()-quoteReceivedAt>3000){clearQuote();shown("manual-status","Waiting for a fresh executable quote");}},250);
  setInterval(refreshAuto,1800);
 })();
 </script>
