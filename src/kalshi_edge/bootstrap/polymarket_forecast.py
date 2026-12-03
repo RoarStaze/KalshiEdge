@@ -47,20 +47,26 @@ def result(score, digest, method, timestamp):
             "reason":"TRANSFER_NOT_POLYMARKET_CALIBRATED"}
 
 
-def reference_samples(payload, now):
+def reference_samples(payload, now, *, exact=False):
     series = [s for s in payload.get("series",[]) if s.get("asset")==p.ASSET
               and s.get("currency")=="USD" and s.get("bucket")==p.BUCKET]
     if len(series)!=1:
         return {}
     samples={}
+    seen=set()
     ambiguous=set()
     for c in series[0].get("candles",[]):
         ts,ticks=p._integer(c.get("timestamp")),p._integer(c.get("tickCount",0))
-        # A completed, exactly one-tick bucket is a single BRTI observation.
-        if ts is None or ticks!=1 or not now-600<=ts<now:
+        if ts is None or not now-600<=ts<now:
             continue
-        if ts in samples:
+        if ts in seen:
             ambiguous.add(ts)
+        seen.add(ts)
+        # OHLC close is a usable observed price for research inference even
+        # when multiple ticks populated the bucket. It is not an exact
+        # single settlement observation in that case.
+        if ticks is None or ticks<=0 or (exact and ticks!=1):
+            continue
         samples[ts]=p._number(c.get("close"),positive=True)
     return {ts:value for ts,value in samples.items() if ts not in ambiguous}
 
@@ -77,13 +83,13 @@ def _structural_model(root):
         return _cached[1:]
 
 
-def forecast(root, market, samples, live, now):
+def forecast(root, market, samples, live, now, *, exact_samples=None):
     if not supported_rules(market):
         return {"reason":"UNVERIFIED_BRTI_SETTLEMENT_RULES"}
     if not market.get("strike"):
         return {"reason":"WAITING_FOR_OFFICIAL_STRIKE"}
     if not samples or now-max(samples)-1>6:
-        return {"reason":"WAITING_FOR_FRESH_REFERENCE"}
+        return {"reason":"WAITING_FOR_FRESH_REFERENCE", "reference_sample_count":len(samples), "reference_sample_age":None if not samples else now-max(samples)-1}
     transferred=matching_champion(market,live,now)
     if transferred:
         return transferred
@@ -93,7 +99,7 @@ def forecast(root, market, samples, live, now):
         return {"reason":"ROUND_CLOSED"}
     returns=[math.log(samples[t]/samples[t-1]) for t in sorted(samples) if t-1 in samples]
     if len(returns)<120:
-        return {"reason":"INSUFFICIENT_REFERENCE_HISTORY"}
+        return {"reason":"INSUFFICIENT_REFERENCE_HISTORY", "reference_sample_count":len(samples), "reference_return_count":len(returns)}
     volatility=statistics.stdev(returns)
     if not math.isfinite(volatility) or volatility<=0:
         return {"reason":"INVALID_REFERENCE_VOLATILITY"}
@@ -110,10 +116,13 @@ def forecast(root, market, samples, live, now):
                 recent_return_5s=samples[last]/samples[last-5]-1 if last-5 in samples else 0))
         else:
             times=range(close-60,last+1)
-            if any(t not in samples for t in times):
-                return {"reason":"INCOMPLETE_SETTLEMENT_MINUTE"}
+            exact_samples=exact_samples or {}
+            if any(t not in exact_samples for t in times):
+                return {"reason":"INCOMPLETE_SETTLEMENT_MINUTE", "reference_sample_count":len(samples),
+                        "settlement_sample_count":sum(t in exact_samples for t in times),
+                        "settlement_samples_required":len(times)}
             observations=tuple(FinalMinuteObservation(second_index=t-(close-60),
-                 value=samples[t],source_ts_ns=t*NS) for t in times)
+                 value=exact_samples[t],source_ts_ns=t*NS) for t in times)
             score=model.predict_final_minute(FinalMinuteState(strike=strike,
                  current_value=samples[last],volatility_per_second=volatility,
                  elapsed_observations=len(observations),observations=observations))
