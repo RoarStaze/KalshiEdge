@@ -72,6 +72,8 @@ class BRTIObservation(BaseModel):
 
     source_ts_ns: int = Field(gt=0)
     value: float = Field(gt=0)
+    # Exchange-published trailing average, display only; never substitute for raw ticks.
+    trailing_average: float | None = Field(default=None, gt=0, allow_inf_nan=False)
 
 
 class MarketLifecycle(BaseModel):
@@ -450,7 +452,29 @@ class KalshiLiveFeed:
             value = _finite_float(value_raw, "BRTI value", minimum=0.0)
             if value <= 0.0:
                 raise LiveFeedProtocolError("BRTI value must be positive")
-            return (BRTIObservation(source_ts_ns=_epoch_to_ns(int(time_raw)), value=value),)
+            source_ts_ns = _epoch_to_ns(int(time_raw))
+            average = None
+            window = msg.get("avg_60s_data")
+            if isinstance(window, dict):
+                # Official 1Hz channel: preceding 60 seconds, excluding current tick.
+                # Do not mistake a short warm-up or the final-minute accumulator
+                # for a full trailing average. Invalid optional metadata must not
+                # affect the raw settlement observations or trained predictor.
+                try:
+                    count = window.get("window_size")
+                    start = window.get("window_start_ts_ms")
+                    end = window.get("window_end_ts_exclusive")
+                    if (
+                        type(count) is int and 59 <= count <= 61
+                        and type(start) is int and type(end) is int
+                        and end * 1_000_000 == source_ts_ns and end - start == 60_000
+                    ):
+                        parsed = _finite_float(window.get("value"), "BRTI trailing average")
+                        if parsed > 0:
+                            average = parsed
+                except (LiveFeedProtocolError, ValueError, TypeError, OverflowError):
+                    pass
+            return (BRTIObservation(source_ts_ns=source_ts_ns, value=value, trailing_average=average),)
 
         if kind == "market_lifecycle_v2":
             ticker = str(msg.get("market_ticker", ""))
