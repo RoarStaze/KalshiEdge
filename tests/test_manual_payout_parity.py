@@ -19,3 +19,17 @@ def test_manual_preview_resets_auto_label_and_uses_fee_inclusive_odds():
     assert 'shown("manual-odds",feeInclusiveOdds(value));' in SCRIPT
     assert 'shown("manual-payout",money(value.maximum_payout));' in SCRIPT
     assert '||autoSelected||value.action!==action' in SCRIPT
+
+
+def test_fast_polling_and_constant_payout_label():
+    assert 'Last AutoTrade max payout' not in SCRIPT
+    assert 'setInterval(refreshMarket,1000)' in SCRIPT
+    assert 'if(marketBusy)' in SCRIPT
+    assert 'value.buy_preview' in SCRIPT
+
+def test_47_vs_48_cent_payout():
+    market={"market":{"status":"active","fractional_trading_enabled":True}}
+    for ask,expected in (("0.47","4.10"),("0.48","4.02")):
+        book={"orderbook_fp":{"yes_dollars":[[str(Decimal("1")-Decimal(ask)),"100"]],"no_dollars":[["0.50","100"]]}}
+        q=ManualTrader.size_order(None,Decimal("100"),"BUY","DOWN","DOLLARS",Decimal("2"),Decimal("0"),book,market)
+        assert Decimal(q["maximum_payout"])==Decimal(expected)
