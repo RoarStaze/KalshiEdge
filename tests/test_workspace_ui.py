@@ -32,3 +32,25 @@ def test_workspace_rejects_external_frame():
     import pytest
     with pytest.raises(ValueError):
         render_workspace("https://example.com")
+
+
+def test_startup_loading_screen_blocks_panel_until_rendered_frame():
+    page = render_workspace("/trade")
+    assert 'id="ke-startup"' in page
+    assert 'id="ke-startup-stage"' in page
+    assert 'id="ke-startup-retry"' in page
+    assert 'data-ke-workspace="true"' in page
+    assert 'id="ke-panel" title="KalshiEdge dashboard" inert aria-hidden="true"' in page
+    assert 'data-ke-startup="loading"' in page
+    assert 'canvas.classList.contains("ke-ready")' in page
+    assert 'Number(root.dataset.keFrame)>0' in page
+    assert 'attached.readyState==="complete"' in page
+    assert 'root.dataset.keStartup="ready"' in page
+    assert 'frame.removeAttribute("inert")' in page
+    assert 'data-ke-stage' in page
+
+def test_panel_navigation_has_no_startup_overlay():
+    page = apply_arctic_theme('<html><head></head><body>Panel</body></html>')
+    panel = render_panel(page)
+    assert 'id="ke-startup"' not in panel
+    assert 'data-ke-startup="loading"' not in panel
