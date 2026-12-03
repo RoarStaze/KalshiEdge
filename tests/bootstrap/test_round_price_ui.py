@@ -133,3 +133,11 @@ if(el("hero-current").textContent!=="—")throw Error("stale price remains visib
 if(!invalidated)throw Error("stale forecast remains visible");
 """
     subprocess.run([node, "-e", harness + HERO_SCRIPT + cases], check=True, timeout=15)
+
+
+def test_refresh_failure_clears_live_forecast_and_price():
+    page = integrate_round_price_hero(PAGE)
+    assert 'signal:AbortSignal.timeout(4000)' in page
+    assert 'clearRoundPrice("Dashboard disconnected")' in page
+    assert 'invalidateLiveForecast("Dashboard disconnected")' in page
+    assert 'closing average, not the current strike position' in page
