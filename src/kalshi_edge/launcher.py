@@ -263,7 +263,7 @@ def start(*, port: int = DASHBOARD_PORT, open_browser: bool = True) -> int:
         print(f"Port {port} is occupied by a different service. Stop it or select --port.", file=sys.stderr)
         return 2
 
-    dashboard_url = f"http://127.0.0.1:{port}/"
+    dashboard_url = f"http://127.0.0.1:{port}/workspace"
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     history_log = log_dir / f"app-history-{timestamp}.log"
     predictor_log = log_dir / f"app-predictor-{timestamp}.log"
