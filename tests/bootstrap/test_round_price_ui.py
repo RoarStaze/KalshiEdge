@@ -132,6 +132,10 @@ renderRoundPriceHero(packet(56271.74,start,start+2e9));
 mono=5001;updateRoundPriceClock();
 if(el("hero-current").textContent!=="—")throw Error("stale price remains visible");
 if(!invalidated)throw Error("stale forecast remains visible");
+const fallback=packet(56280,start+8e9,start+9e9);
+delete fallback.latest_prediction.brti_trailing_average;
+renderRoundPriceHero(fallback);
+if(el("hero-current").textContent!=="56330"||!el("price-source").textContent.includes("raw tick"))throw Error("unlabeled fallback");
 """
     subprocess.run([node, "-e", harness + HERO_SCRIPT + cases], check=True, timeout=15)
 
