@@ -47,16 +47,24 @@ def parse_market(payload, slug, now):
     start, end = _time(t.get('windowStart')), _time(t.get('windowEnd'))
     if start != int(now)//900*900 or end != start+900 or not start <= now < end:
         raise ValueError('wrong round window')
-    if m.get('active') is not True or m.get('closed') is not False:
+    if m.get('active') is not True or m.get('closed', False) is not False:
         raise ValueError('inactive market')
     sides = m.get('marketSides') or []
-    mapping = {str(s.get('description', '')).strip().lower(): s.get('long') for s in sides}
+    mapping = {str(s.get('description', '')).strip().lower(): s.get('long', False) for s in sides}
     if len(sides) != 2 or set(mapping) != {'up', 'down'} or type(mapping['up']) is not bool or type(mapping['down']) is not bool or mapping['up'] == mapping['down']:
-        raise ValueError('unverified outcome mapping')
+        mapping = {}
     strike = None if t.get('priceToBeat') is None else _usd(t['priceToBeat'], positive=True)
     return {'slug': slug, 'start': start, 'end': end, 'seconds_remaining': end-now,
-            'strike': strike, 'up_is_long': mapping['up'], 'index_symbol': t.get('indexSymbol'),
+            'strike': strike, 'up_is_long': mapping.get('up'), 'index_symbol': t.get('indexSymbol'),
             'rules': m.get('description')}
+
+
+def _integer(value):
+    if type(value) is int:
+        return value
+    if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) <= 19:
+        return int(value)
+    return None
 
 
 def parse_reference(payload, now):
@@ -66,7 +74,7 @@ def parse_reference(payload, now):
     candles = matches[0].get('candles', [])
     eligible = []
     for c in candles:
-        ts, ticks = c.get('timestamp'), c.get('tickCount')
+        ts, ticks = _integer(c.get('timestamp')), _integer(c.get('tickCount', 0))
         if type(ts) is int and type(ticks) is int and ticks > 0 and 0 <= now-(ts+1) <= 6:
             eligible.append((ts+1, _number(c.get('close'), positive=True)))
     if not eligible:
@@ -79,6 +87,8 @@ def parse_reference(payload, now):
 
 
 def parse_book(payload, slug, up_is_long):
+    if type(up_is_long) is not bool:
+        raise ValueError('unverified outcome mapping')
     b = payload.get('marketData') or {}
     if b.get('marketSlug') != slug or b.get('state') != 'MARKET_STATE_OPEN':
         raise ValueError('wrong or inactive order book')
