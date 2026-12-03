@@ -21,6 +21,7 @@ _DASHBOARD_FILES = (
     "bootstrap/round_price_ui.py",
     "bootstrap/dashboard_ui.py",
     "bootstrap/arctic_theme.py",
+    "bootstrap/workspace_ui.py",
     "bootstrap/pbr_theme.py",
     "bootstrap/pbr_assets/scene.js",
     "bootstrap/pbr_assets/three.core.min.js",
