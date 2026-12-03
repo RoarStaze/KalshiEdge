@@ -28,7 +28,7 @@ from .arctic_theme import apply_arctic_theme
 from .pbr_theme import DASHBOARD_CSP, renderer_asset
 from .round_price_ui import integrate_round_price_hero
 from .site_pages import render_site_page
-from .polymarket_ui import read_snapshot as read_polymarket_snapshot, render_polymarket_page, render_polymarket_api_page
+from .polymarket_ui import read_snapshot as read_polymarket_snapshot, render_polymarket_page, render_polymarket_history_page, render_polymarket_api_page
 from .polymarket_credentials import credential_get, credential_post
 from .strat_ui import render_value_strat_page
 from kalshi_edge.gold.research_ui import render_gold_page
@@ -403,6 +403,7 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
                      for name in ("forecast", "train", "history", "data")}
 
     polymarket_page = apply_arctic_theme(render_polymarket_page(site_template)).encode("utf-8")
+    polymarket_history_page = apply_arctic_theme(render_polymarket_history_page(site_template)).encode("utf-8")
     polymarket_api_page = apply_arctic_theme(render_polymarket_api_page()).encode("utf-8")
 
     class HistoryHandler(BaseHTTPRequestHandler):
@@ -847,6 +848,9 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
                 kind = "text/html; charset=utf-8"
             elif path == "/polymarket":
                 content = polymarket_page
+                kind = "text/html; charset=utf-8"
+            elif path == "/polymarket/history":
+                content = polymarket_history_page
                 kind = "text/html; charset=utf-8"
             elif path == "/polymarket/api":
                 content = polymarket_api_page
