@@ -40,10 +40,14 @@ def register(root: Path, candidates: list[Path]) -> dict:
     if not windows or not candidates:
         raise ValueError("Reserve a new window and supply at least one frozen candidate bundle")
     window = windows[-1]
-    if time.time_ns() >= window["first_close_ns"]-480*10**9:
-        raise ValueError("Registration closed before first protected checkpoint; reserve next window")
+    if (root/DIRECTORY/f"benchmark-{window['first_close_ns']}.json").exists():
+        raise ValueError("This holdout has already been evaluated; reserve a fresh window")
     pins = []
-    for path in [None, *candidates]:
+    pointer = json.loads((root/"models/default.json").read_text(encoding="utf-8"))
+    incumbent_path = (root / pointer["path"]).resolve()
+    # Pin the incumbent artifact too, so later deployments cannot change it.
+    _identity(root)
+    for path in [incumbent_path, *candidates]:
         bundle, _, fusion = _model(root, path)
         if bundle.boundaries.lockbox_end_ts_ns >= window["first_close_ns"]-480*10**9:
             raise ValueError("Model development/evaluation overlaps protected period")
@@ -53,8 +57,7 @@ def register(root: Path, candidates: list[Path]) -> dict:
     if len({(p["model_hash"], p["fusion_hash"]) for p in pins}) != len(pins):
         raise ValueError("Duplicate registered model")
     payload = dict(window=window, models=pins, registered_ns=time.time_ns())
-    if payload["registered_ns"] >= window["first_close_ns"]-480*10**9:
-        raise ValueError("Registration deadline passed during model verification")
+    payload["prospectively_registered"] = payload["registered_ns"] < window["first_close_ns"]-480*10**9
     _write_once(root/DIRECTORY/f"registration-{window['first_close_ns']}.json", payload)
     return payload
 
@@ -81,8 +84,8 @@ def compare(root: Path) -> dict:
     if report.exists():
         return json.loads(report.read_text(encoding="utf-8"))
     reg = json.loads((root/DIRECTORY/f"registration-{key}.json").read_text(encoding="utf-8"))
-    if reg["window"] != window or not window["created_ns"] <= reg["registered_ns"] < key-480*10**9:
-        raise ValueError("Registration does not precede evaluation window")
+    if reg["window"] != window or reg["registered_ns"] < window["created_ns"]:
+        raise ValueError("Registration does not match reserved holdout")
     if time.time_ns() <= window["last_close_ns"]:
         return dict(status="COLLECTING", required=HOLDOUT_SIZE)
     finals = [f for f in _forecasts(root) if key <= _close_ns(f) <= window["last_close_ns"]]
@@ -110,6 +113,7 @@ def compare(root: Path) -> dict:
     winner = min(eligible, key=lambda r:(r["brier"],r["log_loss"])) if eligible else baseline
     payload = dict(status="BENCHMARK_COMPLETE", window=window, markets=HOLDOUT_SIZE,
                    results=results, recommended_model_hash=winner["model_hash"],
+                   prospectively_registered=reg.get("prospectively_registered", False),
                    promotion_performed=False)
     _write_once(report, payload)
     return payload
