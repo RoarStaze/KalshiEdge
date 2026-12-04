@@ -476,6 +476,10 @@ function renderPositionBanner(data){
  text("lock-description","UNREALIZED P/L "+(profit<0?"−":"+")+"$"+shown+" est.");
 }
 function renderScalpMonitor(data){
+ if(document.body.dataset.page==="trade"&&el("btc-momentum")&&document.body.dataset.market!=="polymarket"){
+  document.dispatchEvent(new CustomEvent("kalshiedge:joint-momentum",{detail:data.status==="LIVE"?data.joint_momentum:null}));
+  return;
+ }
  const risk=data.reversal_risk||{},level=["LOW","MEDIUM","HIGH"].includes(risk.level)&&data.status==="LIVE"
    ?risk.level:"UNAVAILABLE";
  const badge=el("scalp-reversal-risk");
