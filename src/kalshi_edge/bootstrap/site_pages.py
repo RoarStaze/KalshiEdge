@@ -327,7 +327,7 @@ body[data-page="api"] .section-intro{display:none!important}
 # Shared native dropdown: one navigation surface, no JS state or browser storage.
 MARKET_SELECTOR_STYLE = r"""
 .venue-market-pickers{display:flex;align-items:center;gap:8px;position:relative;z-index:65;min-width:0;width:max-content;max-width:100%}
-.venue-market-pickers .market-picker{min-width:0;max-width:none}
+.venue-market-pickers .market-picker{min-width:0;max-width:none;margin:0}
 .venue-market-pickers .market-picker summary{gap:7px;padding:8px 10px}
 .venue-market-pickers .market-picker-copy{min-width:0}
 .venue-market-pickers .market-picker-current{white-space:nowrap}
