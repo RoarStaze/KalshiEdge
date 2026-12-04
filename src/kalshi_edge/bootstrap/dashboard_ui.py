@@ -438,7 +438,7 @@ function renderPositionBanner(data){
  text("lock-description","UNREALIZED P/L "+(profit<0?"−":"+")+"$"+shown+" est.");
 }
 function renderScalpMonitor(data){
- const risk=data.reversal_risk||{},level=["LOW","MEDIUM","HIGH"].includes(risk.level)&&data.status==="LIVE"
+ const risk=(data.reversal_risk?.level==="UNAVAILABLE"?data.display_reversal_risk:data.reversal_risk)||{},level=["LOW","MEDIUM","HIGH"].includes(risk.level)&&data.status==="LIVE"
    ?risk.level:"UNAVAILABLE";
  const badge=el("scalp-reversal-risk");
  badge.className="scalp-risk-value "+(level==="UNAVAILABLE"?"":level.toLowerCase());
@@ -460,6 +460,7 @@ function renderScalpMonitor(data){
  text("scalp-reversal-detail",good
     ?"5/15/30s multi-signal · "+quality+" evidence"+score+
       (drivers.length?" · "+drivers.join(", "):" · No major stress drivers")+
+      (risk.evidence_sources?.includes("kalshi_quote")?"":" · Book unavailable; display only")+
       " · "+age+"s old"
     :"Insufficient, unhealthy or stale live market data; not safe to classify.");
  const alert=good?risk.flip_alert:null;
