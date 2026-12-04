@@ -110,3 +110,30 @@ def test_opposite_side_reliability_can_exchange_gate_members_with_fixed_directio
     assert slopes["above"] > slopes["pooled"] > slopes["below"]
     assert harness.adjust(.68, slopes["above"]) > .69
     assert harness.adjust(.30, slopes["below"]) > .31
+
+
+def test_walkforward_uses_only_earlier_available_labels_and_disjoint_blocks(monkeypatch):
+    examples = rows(520)
+    examples[0] = replace(examples[0], fetched_ts_ns=examples[400].checkpoint_ts_ns)
+    fits = []
+
+    def fit(training):
+        fits.append(training)
+        return dict(above=1., below=1.)
+
+    monkeypatch.setattr(harness, "_calibration", fit)
+    result = harness._walk_folds(examples)
+    assert [f["markets"] for f in result["folds"]] == [100] * 3
+    assert result["markets"] == 300
+    assert result["pooled"]["incumbent"] == result["pooled"]["harness"]
+    assert result["matched_count_incumbent"]["correct"] == result["pooled"]["harness"]["correct"]
+    for fold, training in zip(result["folds"], fits):
+        assert max(r.fetched_ts_ns for r in training) < fold["first_checkpoint_ns"]
+    assert result["folds"][0]["last_checkpoint_ns"] < result["folds"][1]["first_checkpoint_ns"]
+
+
+def test_matched_coverage_ranking_honors_veto_and_uses_original_confidence():
+    examples = [replace(r, issued_p_yes=p, actual_yes=y, risk_z=z)
+                for r, p, y, z in zip(rows(4), [.99, .85, .15, .55], [1,1,1,0], [.1,1,1,1])]
+    assert harness._matched_correct(examples, 2) == 1
+    assert harness._matched_correct(examples, 0) == 0
