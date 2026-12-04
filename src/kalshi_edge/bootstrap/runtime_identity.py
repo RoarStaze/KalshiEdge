@@ -35,6 +35,8 @@ _DASHBOARD_FILES = (
     "bootstrap/polymarket_credentials.py",
     "bootstrap/polymarket_trade.py",
     "bootstrap/btc_quote_momentum.py",
+    "bootstrap/joint_momentum.py",
+    "bootstrap/live_dashboard.py",
     "bootstrap/strat_ui.py",
     "bootstrap/strat_value_ui.py",
     "trading/strat_value_policy.py",
