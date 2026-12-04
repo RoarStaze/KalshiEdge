@@ -533,7 +533,7 @@ function cell(tr,value){const td=document.createElement("td");if(value instanceo
 function renderHistory(data){
  history=data;const s=data.summary;
  text("accuracy",pct(s.accuracy));
- text("accuracy-detail",s.settled_directional_forecasts+" settled directional predictions");
+ text("accuracy-detail",s.settled_directional_forecasts+" settled directional predictions"+(data.mode==="CURRENT_REPLAY"?" · current model":" · original live"));
  text("correctness",s.correct+" / "+s.incorrect);
  text("skips",s.skipped);
  text("pending",s.pending_settlement);
@@ -584,7 +584,7 @@ async function refreshLive(){
    liveRefreshPending=false;
  }
 }
-async function refreshHistory(){try{const response=await fetch(el("history-mode")?.value==="original"?"/api/history":"/api/history/current",{cache:"no-store"});if(!response.ok)throw Error("HTTP "+response.status);renderHistory(await response.json())}
+async function refreshHistory(){try{const mode=el("history-mode")?.value||"current";const response=await fetch(mode==="original"?"/api/history":"/api/history/current",{cache:"no-store"});if(!response.ok)throw Error("HTTP "+response.status);const data=await response.json();if((el("history-mode")?.value||"current")===mode)renderHistory(data)}
 catch(err){text("history-status","Could not refresh: "+err.message)}}
 el("filter")?.addEventListener("change",()=>{if(history)renderHistory(history)});
 el("history-mode")?.addEventListener("change",refreshHistory);
