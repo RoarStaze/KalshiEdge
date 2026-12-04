@@ -35,3 +35,23 @@ def test_entry_cost_uses_correct_ask_and_veto():
 
 def test_equal_paired_scores_have_zero_interval():
     assert m._paired_interval(np.zeros(100)) == {"mean":0., "interval95":[0.,0.]}
+
+
+def test_disagreements_separate_raw_sides_gates_and_economics():
+    base = rows(1)[0]
+    batch = [replace(base, ticker="A", incumbent=.8, bid=.18, ask=.22, y=1),
+             replace(base, ticker="B", incumbent=.6, bid=.18, ask=.22, y=0),
+             replace(base, ticker="C", incumbent=.9, bid=.49, ask=.51, risk=.1),
+             replace(base, ticker="D", incumbent=.72, bid=.62, ask=.66, y=0)]
+    audit = m.disagreements(batch, details=True)
+    opposite = audit["direction"]["opposite"]
+    assert opposite["markets"] == 2
+    assert opposite["model_direction_correct"] == opposite["market_direction_correct"] == 1
+    assert opposite["assumed_entries"] == 1
+    assert audit["gate"]["both_opposite"]["markets"] == 1
+    assert audit["gate"]["market_only"]["market_issued_correct"] == 1
+    assert audit["gate"]["model_only"]["model_issued_correct"] == 0
+    assert audit["direction"]["neutral"]["markets"] == 1
+    assert [r["ticker"] for r in audit["changed_markets"]] == ["A","B","D"]
+    assert sum(g["net_dollars"] for g in audit["gate"].values()) == pytest.approx(
+        m.quote_scenario(batch,[r.incumbent for r in batch])["net_dollars"])
