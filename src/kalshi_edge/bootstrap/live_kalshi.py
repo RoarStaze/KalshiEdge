@@ -500,7 +500,7 @@ class KalshiLiveFeed:
             raise LiveFeedProtocolError(f"Kalshi subscription error: {msg.get('msg') or msg.get('code')}")
         return ()
 
-    async def run_forever(self, callback: Callable[[object], object]) -> None:
+    async def run_forever(self, callback: Callable[[object], object], *, observer=None) -> None:
         delay = self.settings.reconnect_initial_seconds
         while True:
             try:
@@ -543,6 +543,8 @@ class KalshiLiveFeed:
                     ping_timeout=20,
                     max_queue=4096,
                 ) as ws:
+                    if observer is not None:
+                        observer.begin(market)
                     for message in self.subscription_messages(tickers):
                         await ws.send(json.dumps(message, separators=(",", ":")))
                     delay = self.settings.reconnect_initial_seconds
@@ -552,6 +554,7 @@ class KalshiLiveFeed:
                         if market is not None and time.time_ns() >= market.close_ts_ns:
                             raise LiveFeedProtocolError("tracked market has closed; refreshing active market")
                         raw = await asyncio.wait_for(ws.recv(), timeout=self.settings.stale_after_seconds)
+                        receive_ts_ns = time.time_ns()
                         try:
                             payload = json.loads(raw)
                         except (json.JSONDecodeError, TypeError) as exc:
@@ -559,7 +562,10 @@ class KalshiLiveFeed:
                         if payload.get("type") in {"orderbook_snapshot", "orderbook_delta"}:
                             if payload.get("sid") is None or payload.get("seq") is None:
                                 raise LiveFeedProtocolError("live orderbook frame missing subscription sequence")
-                        for event in self.process_message(payload, receive_ts_ns=time.time_ns()):
+                        events = self.process_message(payload, receive_ts_ns=receive_ts_ns)
+                        if observer is not None:
+                            observer.frame(payload, events, receive_ts_ns)
+                        for event in events:
                             await _dispatch(callback, event)
                             if isinstance(event, MarketLifecycle) and _needs_market_refresh(
                                 event, market, self.series_ticker
@@ -574,3 +580,6 @@ class KalshiLiveFeed:
                 )
                 await asyncio.sleep(delay)
                 delay = min(delay * 2.0, self.settings.reconnect_max_seconds)
+            finally:
+                if observer is not None:
+                    observer.end()
