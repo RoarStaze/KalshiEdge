@@ -12,7 +12,6 @@ import hashlib
 import json
 import math
 import os
-import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -262,6 +261,8 @@ class _Example:
     risk_z: float
     vector: tuple[float, ...]
     actual_yes: int
+    applied_fusion_hash: str | None = None
+    issued_p_yes: float | None = None
 
 
 def _verified_examples(root: Path, model_hash: str) -> tuple[list[_Example], dict[str, Any]]:
@@ -322,7 +323,7 @@ def _verified_examples(root: Path, model_hash: str) -> tuple[list[_Example], dic
             reasons["settlement_invalid"] += 1
             continue
         base_probability = (
-            final.unfused_p_yes if final.unfused_p_yes is not None
+            final.unfused_p_yes if final.fusion_hash is not None or final.unfused_p_yes is not None
             else final.p_yes
         )
         if (not _number(final.p_yes, 0, 1)
@@ -336,7 +337,8 @@ def _verified_examples(root: Path, model_hash: str) -> tuple[list[_Example], dic
             float(base_probability), snapshot.features,
             risk_z=final.coin_flip_risk_z,
         )
-        if vector is None:
+        remaining = (_close_ns(final) - snapshot.prediction_ts_ns) / 1e9
+        if vector is None or not 479 <= remaining <= 482:
             reasons["signal_inputs_missing_or_invalid"] += 1
             continue
         if snapshot.market_ticker in seen:
@@ -351,6 +353,7 @@ def _verified_examples(root: Path, model_hash: str) -> tuple[list[_Example], dic
             risk_z=float(final.coin_flip_risk_z),
             vector=vector,
             actual_yes=int(settled.result == "yes"),
+            applied_fusion_hash=final.fusion_hash, issued_p_yes=final.p_yes,
         ))
         counts["eligible"] += 1
     rows.sort(key=lambda item: (item.checkpoint_ts_ns, item.ticker))
@@ -358,6 +361,70 @@ def _verified_examples(root: Path, model_hash: str) -> tuple[list[_Example], dic
     if counts["eligible"] + counts["missing_or_invalid"] != counts["same_model_finals"]:
         raise FusionError("fusion readiness accounting violated")
     return rows, counts
+
+
+def _anchored_fit(vectors, labels, scaler):
+    """Keep the incumbent logit slope fixed and shrink other corrections toward zero."""
+    import numpy as np
+    from scipy.optimize import minimize
+    from scipy.special import expit
+
+    offset = vectors[:, 0]
+    signals = scaler.transform(vectors)[:, 1:]
+    # Same L2 strength as the free logistic fit. Bias is calibrated separately.
+    penalty = 1 / .05
+
+    def objective(weights):
+        logits = offset + signals @ weights
+        loss = np.sum(np.logaddexp(0., logits) - labels * logits)
+        gradient = signals.T @ (expit(logits) - labels)
+        return loss + .5 * penalty * (weights @ weights), gradient + penalty * weights
+
+    fit = minimize(objective, np.zeros(signals.shape[1]), jac=True, method="L-BFGS-B")
+    if not fit.success or not np.isfinite(fit.x).all():
+        raise FusionError("anchored correction optimization failed")
+    # Encode the offset in the existing standardized affine artifact.
+    return np.r_[scaler.scale_[0], fit.x], float(scaler.mean_[0])
+
+
+def _select_correction(fit, cal):
+    import numpy as np
+    from scipy.optimize import minimize_scalar
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.preprocessing import StandardScaler
+
+    vectors = np.asarray([r.vector for r in fit])
+    labels = np.asarray([r.actual_yes for r in fit])
+    scaler = StandardScaler().fit(vectors)
+    scaler.scale_[scaler.scale_ < 1e-12] = 1.0
+    free = LogisticRegression(C=.05, solver="lbfgs", max_iter=2000, random_state=0)
+    free.fit(scaler.transform(vectors), labels)
+    candidates = {"anchored": _anchored_fit(vectors, labels, scaler)}
+    if free.coef_[0, 0] > 0:
+        candidates["free_logistic"] = (free.coef_[0], float(free.intercept_[0]))
+
+    cal_x = scaler.transform([r.vector for r in cal])
+    cal_y = np.asarray([r.actual_yes for r in cal])
+    losses = {"base": probability_metrics(cal_y.tolist(), [r.probability for r in cal]).log_loss}
+    parameters = {}
+    for name, (weights, intercept) in candidates.items():
+        logits = cal_x @ weights + intercept
+
+        def calibration_loss(shift):
+            z = logits + shift
+            return np.mean(np.logaddexp(0., z) - cal_y * z) + .002 * shift**2
+
+        result = minimize_scalar(calibration_loss, bounds=(-1.5, 1.5), method="bounded",
+                                 options={"xatol": 1e-6})
+        if not result.success:
+            raise FusionError("calibration optimization failed")
+        bias = float(intercept + result.x)
+        probabilities = [_sigmoid(float(z + result.x)) for z in logits]
+        losses[name] = probability_metrics(cal_y.tolist(), probabilities).log_loss
+        parameters[name] = dict(means=scaler.mean_, scales=scaler.scale_,
+                                coefficients=weights, intercept=bias)
+    selected = min(losses, key=losses.get)
+    return selected, parameters.get(selected), losses
 
 
 def train_verified_fusion(root: Path, *, deploy: bool = False) -> dict[str, Any]:
@@ -372,7 +439,8 @@ def train_verified_fusion(root: Path, *, deploy: bool = False) -> dict[str, Any]
     model_hash = load_default_bundle(root).bundle_sha256
     if model_hash is None:
         raise FusionError("no hash-verified active model")
-    if load_active_fusion(root, model_hash) is not None:
+    active = load_active_fusion(root, model_hash)
+    if active is not None and deploy:
         raise FusionError("existing active fusion is immutable; refusing to overwrite")
     rows, counts = _verified_examples(root, model_hash)
     result: dict[str, Any] = dict(
@@ -382,6 +450,15 @@ def train_verified_fusion(root: Path, *, deploy: bool = False) -> dict[str, Any]
     if len(rows) < MIN_ELIGIBLE:
         return result
     val = rows[-EVAL_MARKETS:]
+    if active is not None:
+        # Previously issued predictions establish that the active artifact already
+        # existed at every comparison checkpoint, including legacy v3 artifacts.
+        if any(r.applied_fusion_hash != active.sha256 or r.issued_p_yes is None for r in val):
+            result["status"] = "INSUFFICIENT_ACTIVE_FUSION_EVIDENCE"
+            result["evaluation_markets_required"] = EVAL_MARKETS
+            result["active_in_latest_evaluation_block"] = sum(
+                r.applied_fusion_hash == active.sha256 and r.issued_p_yes is not None for r in val)
+            return result
     cal_start = len(rows) - EVAL_MARKETS - EMBARGO_MARKETS - CAL_MARKETS
     fit = [r for r in rows[:cal_start - EMBARGO_MARKETS]
            if r.fetched_ts_ns < rows[cal_start].checkpoint_ts_ns]
@@ -394,48 +471,22 @@ def train_verified_fusion(root: Path, *, deploy: bool = False) -> dict[str, Any]
         result["fit_markets"] = len(fit)
         result["calibration_markets"] = len(cal)
         return result
-    from sklearn.linear_model import LogisticRegression
-    from sklearn.preprocessing import StandardScaler
-    from scipy.optimize import minimize_scalar
-
-    scaler = StandardScaler().fit([r.vector for r in fit])
-    x_fit = scaler.transform([r.vector for r in fit])
-    estimator = LogisticRegression(C=.05, solver="lbfgs", max_iter=2000, random_state=0)
-    estimator.fit(x_fit, [r.actual_yes for r in fit])
-    weights = tuple(float(v) for v in estimator.coef_[0])
-    if weights[0] <= 0:
-        result["status"] = "UNRELIABLE_BASE_MODEL_COEFFICIENT"
-        return result
-    means = tuple(float(v) for v in scaler.mean_)
-    scales = tuple(float(v) if v > 1e-12 else 1.0 for v in scaler.scale_)
-    raw_intercept = float(estimator.intercept_[0])
-    logits_cal = [
-        raw_intercept + sum(w * ((x - m) / s)
-                            for x, w, m, s in zip(r.vector, weights, means, scales))
-        for r in cal
-    ]
-    y_cal = [r.actual_yes for r in cal]
-    def cal_loss(offset: float) -> float:
-        return sum(
-            -y * math.log(max(1e-12, _sigmoid(logit + offset)))
-            -(1-y) * math.log(max(1e-12, 1-_sigmoid(logit + offset)))
-            for logit, y in zip(logits_cal, y_cal)
-        ) / len(y_cal) + 0.002 * offset * offset
-    optimized = minimize_scalar(cal_loss, bounds=(-1.5, 1.5), method="bounded",
-                                options={"xatol": 1e-6})
-    if not optimized.success:
-        raise FusionError("calibration optimization failed")
-    intercept = raw_intercept + float(optimized.x)
-    raw_p = [r.probability for r in val]
+    selected, parameters, losses = _select_correction(fit, cal)
+    result.update(selected_method=selected, calibration_log_loss=losses,
+                  comparison_fusion_hash=None if active is None else active.sha256)
+    raw_p = [r.probability if active is None else r.issued_p_yes for r in val]
     labels = [r.actual_yes for r in val]
-    # Evaluate exactly the stored numeric coefficients, before any activation.
-    candidate = FusionModel.build(
-        model_hash=model_hash, means=means, scales=scales, coefficients=weights,
-        intercept=intercept, fit_markets=len(fit), calibration_markets=len(cal),
-        evaluation_markets=len(val), evaluation={"brier_improvement": 0.0},
-        training_through_ts_ns=fit[-1].checkpoint_ts_ns,
-    )
-    fused_p = [candidate.predict(r.vector) for r in val]
+    # Selection and the deployment gate both consume evidence. Bind new artifacts
+    # to the last observed settlement used by either decision.
+    provenance = dict(model_hash=model_hash, fit_markets=len(fit), calibration_markets=len(cal),
+                      evaluation_markets=len(val),
+                      training_through_ts_ns=max(r.fetched_ts_ns for r in (*fit, *cal, *val)))
+    candidate = None
+    if parameters is None:
+        fused_p = [r.probability for r in val]
+    else:
+        candidate = FusionModel.build(**parameters, **provenance, evaluation={})
+        fused_p = [candidate.predict(r.vector) for r in val]
     base_metrics = probability_metrics(labels, raw_p)
     new_metrics = probability_metrics(labels, fused_p)
     before = summarize_decisions(raw_p, labels, [r.risk_z for r in val])
@@ -445,6 +496,7 @@ def train_verified_fusion(root: Path, *, deploy: bool = False) -> dict[str, Any]
     result.update(
         status="HOLDOUT_NOT_BEATEN", fit_markets=len(fit),
         calibration_markets=len(cal), evaluation_markets=len(val),
+        base_accuracy=base_metrics.accuracy, fused_accuracy=new_metrics.accuracy,
         base_brier=base_metrics.brier, fused_brier=new_metrics.brier,
         base_log_loss=base_metrics.log_loss, fused_log_loss=new_metrics.log_loss,
         base_ece=base_metrics.ece, fused_ece=new_metrics.ece,
@@ -459,25 +511,18 @@ def train_verified_fusion(root: Path, *, deploy: bool = False) -> dict[str, Any]
         and after["coverage"] >= before["coverage"]
         and after["accuracy"] >= before["accuracy"] - 0.005
     )
-    if not accepted:
+    if not accepted or candidate is None:
         return result
     result["status"] = "VERIFIED_480_HOLDOUT_PASS"
     if deploy:
         active_now = load_default_bundle(root)
         if active_now.bundle_sha256 != model_hash:
             raise FusionError("active model identity changed before activation")
-        signed = candidate.model_copy(update={
-            "evaluation": {"brier_improvement": diff_brier,
-                           "logloss_improvement": diff_log,
-                           "base_gate_coverage": before["coverage"],
-                           "fused_gate_coverage": after["coverage"]},
+        model = FusionModel.build(**parameters, **provenance, evaluation={
+            "brier_improvement": diff_brier, "logloss_improvement": diff_log,
+            "base_gate_coverage": before["coverage"], "fused_gate_coverage": after["coverage"],
+            "anchored_fit": float(selected == "anchored"),
         })
-        model = FusionModel.build(
-            model_hash=model_hash, means=means, scales=scales, coefficients=weights,
-            intercept=intercept, fit_markets=len(fit), calibration_markets=len(cal),
-            evaluation_markets=len(val), evaluation=signed.evaluation,
-            training_through_ts_ns=fit[-1].checkpoint_ts_ns,
-        )
         path = persist_fusion(root, model)
         result["deployed"] = True
         result["artifact_sha256"] = model.sha256
@@ -489,15 +534,15 @@ def train_verified_fusion(root: Path, *, deploy: bool = False) -> dict[str, Any]
 def main(argv: list[str] | None = None) -> int:
     from .config import BootstrapSettings
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("status", "fit"))
+    parser.add_argument("command", choices=("status", "evaluate", "fit"))
     parser.add_argument("--root", type=Path, default=BootstrapSettings().bootstrap_dir)
     args = parser.parse_args(argv)
+    from .live import LiveModelError, load_default_bundle
     try:
-        from .live import load_default_bundle
-        model_hash = load_default_bundle(args.root).bundle_sha256
-        if model_hash is None:
-            raise FusionError("active model missing bundle hash")
         if args.command == "status":
+            model_hash = load_default_bundle(args.root).bundle_sha256
+            if model_hash is None:
+                raise FusionError("active model missing bundle hash")
             deployed = load_active_fusion(args.root, model_hash)
             _, counts = _verified_examples(args.root, model_hash)
             result = dict(policy=POLICY, model_hash=model_hash,
@@ -508,10 +553,12 @@ def main(argv: list[str] | None = None) -> int:
                 result["artifact_sha256"] = deployed.sha256
                 result["evaluation"] = deployed.evaluation
         else:
-            result = train_verified_fusion(args.root, deploy=True)
-    except (FusionError, OSError, ValueError) as exc:
+            result = train_verified_fusion(args.root, deploy=args.command == "fit")
+    except (LiveModelError, OSError, ValueError) as exc:
         result = {"status": "REFUSED", "reason": str(exc), "deployed": False}
     print(json.dumps(result, indent=2, sort_keys=True, allow_nan=False))
+    if args.command == "evaluate" and result.get("status") != "REFUSED":
+        return 0
     return 0 if result.get("status") in ("ACTIVE", "NOT_ACTIVE", "DEPLOYED_RESTART_PREDICTOR") else 2
 
 
