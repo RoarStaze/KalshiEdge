@@ -49,7 +49,7 @@ with tempfile.TemporaryDirectory() as tmp:
     trade = apply_arctic_theme(integrate_quote_momentum(render_site_page(
         integrate_manual_trade(integrate_round_price_hero(PAGE)), "trade")))
     # Isolate layout from live requests and the renderer's GPU initialization.
-    trade = re.sub(r"<script\\b[^>]*>[\\s\\S]*?</script\\s*>", "", trade, flags=re.I)
+    trade = re.sub(r"<script\b[^>]*>[\s\S]*?</script\s*>", "", trade, flags=re.I)
     Path(tmp, "trade.html").write_text(trade, encoding="utf-8")
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), partial(ProductionPolicyHandler, directory=tmp))
@@ -94,7 +94,7 @@ with tempfile.TemporaryDirectory() as tmp:
             assert page.locator('[data-market-selected] svg').count() >= 1
             assert page.locator('#btc-momentum').count() == 1
             assert page.locator('#cheap-reversal-panel').count() == 1
-            page.screenshot(path="header-smoke.png")
+            print("Header alignment and required controls passed at 1100, 1262, 1440 and 1920 pixels")
             browser.close()
     finally:
         server.shutdown()
