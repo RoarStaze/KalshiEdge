@@ -60,7 +60,9 @@ def test_insufficient_history():
 def test_calibration_can_reject_all_adjustments():
     data = rows(300)
     fit = data[:240]
-    # An abrupt inversion makes positive historical corrections harmful.
-    cal = [replace(r,y=1-r.y) for r in data[240:]]
+    # At exactly 80% correctness, the incumbent is calibrated. Positive
+    # corrections learned from all-correct history should not improve it.
+    cal = [replace(r,y=1-r.y) if i%5==0 else r
+           for i,r in enumerate(data[240:])]
     selected, _ = m.select(fit, cal)
     assert selected is None
