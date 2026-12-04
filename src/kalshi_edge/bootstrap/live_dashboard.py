@@ -17,6 +17,7 @@ from typing import Any
 from .final_forecast import FINAL_CHECKPOINT_SECONDS, MINIMUM_FINAL_CONFIDENCE, FinalForecastRecord
 from .live import LivePredictionRecord
 from .reversal_monitor import assess_reversal_risk
+from .joint_momentum import assess_joint_momentum
 
 LOG = logging.getLogger(__name__)
 NS = 1_000_000_000
@@ -135,6 +136,7 @@ def read_live_dashboard(root: Path, *, now_ns: int | None = None) -> dict[str, A
         "latest_prediction": None,
         "final_forecast": None,
         "reversal_risk": assess_reversal_risk([], now_ns=now_ns, market_ticker=""),
+        "joint_momentum": assess_joint_momentum([], now_ns=now_ns, market_ticker=""),
         "minimum_confidence": MINIMUM_FINAL_CONFIDENCE,
     }
     prediction = _latest_prediction(root.resolve(), now_ns=now_ns)
@@ -158,6 +160,7 @@ def read_live_dashboard(root: Path, *, now_ns: int | None = None) -> dict[str, A
         # The JSONL seconds_remaining field is a float; use the exact sealed
         # checkpoint timestamp after a tolerance-checked match.
         close_ns = final.scheduled_ts_ns + final.checkpoint_seconds * NS
+    recent = _recent_monitor_records(root.resolve(), now_ns=now_ns)
     result.update(
         {
             "status": "LIVE" if prediction.status == "OK" and prediction.feed_quality.healthy else "DEGRADED",
@@ -169,7 +172,11 @@ def read_live_dashboard(root: Path, *, now_ns: int | None = None) -> dict[str, A
             "latest_prediction": prediction.model_dump(mode="json"),
             "final_forecast": None if final is None else final.model_dump(mode="json"),
             "reversal_risk": assess_reversal_risk(
-                _recent_monitor_records(root.resolve(), now_ns=now_ns),
+                recent,
+                now_ns=now_ns, market_ticker=prediction.market_ticker,
+            ),
+            "joint_momentum": assess_joint_momentum(
+                recent if prediction.status == "OK" and prediction.feed_quality.healthy else [],
                 now_ns=now_ns, market_ticker=prediction.market_ticker,
             ),
         }
