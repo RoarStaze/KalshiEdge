@@ -1,6 +1,7 @@
 """Optional isolated browser smoke: python tests/browser/pbr_smoke.py."""
 from pathlib import Path
 import sys
+import os
 import tempfile
 import threading
 from functools import partial
@@ -56,7 +57,8 @@ with tempfile.TemporaryDirectory() as tmp:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+            channel = os.environ.get("KE_PLAYWRIGHT_CHANNEL")
+            browser = pw.chromium.launch(channel=channel, args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
             page = browser.new_page(viewport={"width": 480, "height": 220})
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
