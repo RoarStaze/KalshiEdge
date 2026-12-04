@@ -14,6 +14,7 @@ STYLE = """
 .forecast .btc-momentum-card #btc-momentum{font-variant-numeric:tabular-nums}
 .forecast .btc-momentum-card #btc-momentum.up{color:#18dfa0!important}
 .forecast .btc-momentum-card #btc-momentum.down{color:#ff647e!important}
+.forecast .btc-momentum-card #btc-momentum.caution{color:#ffd277!important}
 """
 
 MOMENTUM_LOGIC = r"""function assessMomentum(samples,now){
@@ -40,6 +41,36 @@ SCRIPT = r"""<script>
 """ + MOMENTUM_LOGIC + r"""
 const value=document.getElementById("btc-momentum"), detail=document.getElementById("btc-momentum-detail");
 if(!value||!detail||document.body.dataset.page!=="trade")return;
+// Kalshi uses one server-side diagnostic for BOTH cards. No account/REST polling
+// and no settlement direction fallback. Polymarket retains its separate baseline.
+if(document.body.dataset.market!=="polymarket"){
+ const risk=document.getElementById("scalp-reversal-risk"),riskDetail=document.getElementById("scalp-reversal-detail");
+ let joint=null;
+ const set=(node,v)=>{if(node&&node.textContent!==v)node.textContent=v;};
+ const cents=v=>Number.isFinite(v)?(v*100).toLocaleString("en-US",{maximumFractionDigits:2})+"¢":"—";
+ function drawJoint(){
+  const r=joint, age=r&&Number.isFinite(r.observed_ts_ns)?Date.now()-r.observed_ts_ns/1e6:Infinity;
+  const valid=r&&age>=-100&&age<=3000&&["LOW","MEDIUM","HIGH","UNAVAILABLE"].includes(r.risk)&&["CONFIRMED","CAUTION","CONFLICT","FADING","MONITORING","UNAVAILABLE"].includes(r.momentum);
+  const level=valid?r.risk:"UNAVAILABLE", state=valid?r.momentum:"UNAVAILABLE";
+  const side=valid&&["UP","DOWN"].includes(r.direction)?r.direction:null;
+  if(risk){risk.className="scalp-risk-value "+(level==="UNAVAILABLE"?"":level.toLowerCase());set(risk,level);}
+  value.className="scalp-flip-status";
+  if(state==="CONFIRMED"&&side)value.classList.add(side.toLowerCase());
+  else if(["CONFLICT","CAUTION","FADING"].includes(state))value.classList.add("caution");
+  set(value,side&&state!=="MONITORING"&&state!=="UNAVAILABLE"?side+" · "+state:state);
+  if(!valid||state==="UNAVAILABLE"){
+   set(riskDetail,"Waiting for fresh, contiguous market evidence.");
+   set(detail,"Waiting for shared market evidence.");
+   return;
+  }
+  const support=Array.isArray(r.support)?r.support.join(", "):"", opposition=Array.isArray(r.opposition)?r.opposition.join(", "):"";
+  set(riskDetail,(side?side+" contract · ":"")+(r.reason||"Monitoring")+" · "+(opposition?"Opposing: "+opposition:support?"Supporting: "+support:"No strong confirmation")+" · heuristic");
+  set(detail,side?cents(r.price)+" · 5s "+(r.delta_5s>0?"+":"")+cents(r.delta_5s)+" · 15s "+(r.delta_15s>0?"+":"")+cents(r.delta_15s)+" mid · "+(level==="LOW"?"Aligned":level==="HIGH"?"Reversal warning":"Unconfirmed"):(r.reason||"Monitoring"));
+ }
+ document.addEventListener("kalshiedge:joint-momentum",e=>{joint=e.detail;drawJoint();});
+ setInterval(drawJoint,250);drawJoint();
+ return;
+}
 let samples=[],ticker=null;
 const price=v=>v!==null&&v!==undefined&&v!==""&&Number.isFinite(Number(v))&&Number(v)>0&&Number(v)<1?Math.round(Number(v)*10000):null;
 const cents=v=>(v/100).toLocaleString("en-US",{maximumFractionDigits:2})+"¢";
