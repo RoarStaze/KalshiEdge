@@ -32,6 +32,7 @@ class Row:
     incumbent: float
     risk: float | None
     y: int
+    ticker: str = ""
 
 
 def load_rows(root, frozen):
@@ -59,7 +60,7 @@ def load_rows(root, frozen):
             counts["unavailable_settlement_at_cutoff"] += 1
             continue
         rows.append(Row(f.prediction_ts_ns, outcome.fetched_ts_ns, bid, ask, shadow.p_yes,
-                        f.p_yes, f.coin_flip_risk_z, int(outcome.result == "yes")))
+                        f.p_yes, f.coin_flip_risk_z, int(outcome.result == "yes"), f.market_ticker))
     return rows, counts
 
 
@@ -125,21 +126,80 @@ def predict(fit, cal, test):
     return result
 
 
+def _entry_cost(row, p, side):
+    if side == "SKIP":
+        return None
+    above = side == "ABOVE"
+    ask = Decimal(str(row.ask)) if above else 1 - Decimal(str(row.bid))
+    cost = ask + taker_fee_reserve(ask, Decimal(1)) + Decimal(".01")
+    side_p = Decimal(str(p)) if above else 1 - Decimal(str(p))
+    return cost if side_p > cost else None
+
+
 def quote_scenario(rows, probs):
     entries = 0
     net = Decimal(0)
     for row, p in zip(rows, probs):
         side = decision(float(p), row.risk)
-        if side == "SKIP":
-            continue
-        above = side == "ABOVE"
-        ask = Decimal(str(row.ask)) if above else 1 - Decimal(str(row.bid))
-        cost = ask + taker_fee_reserve(ask, Decimal(1)) + Decimal(".01")
-        side_p = Decimal(str(p)) if above else 1 - Decimal(str(p))
-        if side_p > cost:
+        cost = _entry_cost(row, p, side)
+        if cost is not None:
             entries += 1
-            net += int(bool(row.y) == above) - cost
+            net += int(bool(row.y) == (side == "ABOVE")) - cost
     return dict(assumed_entries=entries, net_dollars=float(net), net_per_market=float(net)/len(rows))
+
+
+def _raw_side(p):
+    return "ABOVE" if p > .5 else "BELOW" if p < .5 else "NEUTRAL"
+
+
+def disagreements(rows, *, details=False):
+    # Each market contributes to one bucket on each axis. Comparing the two
+    # partitions separately avoids counting both a gate change and a side flip twice.
+    groups = {}
+    for axis, names in (("direction", ("same", "opposite", "neutral")),
+                        ("gate", ("both_same", "both_opposite", "model_only", "market_only", "neither"))):
+        groups[axis] = {name: dict(markets=0, model_direction_correct=0, market_direction_correct=0,
+                                   model_issued_correct=0, market_issued_correct=0,
+                                   assumed_entries=0, entry_wins=0, net_dollars=Decimal(0)) for name in names}
+    changes = []
+    for row in rows:
+        mid = (row.bid + row.ask) / 2
+        model_side, market_side = _raw_side(row.incumbent), _raw_side(mid)
+        model_call, market_call = decision(row.incumbent, row.risk), decision(mid, row.risk)
+        actual = "ABOVE" if row.y else "BELOW"
+        direction = "same" if model_side == market_side else "opposite"
+        if "NEUTRAL" in (model_side, market_side):
+            direction = "neutral"
+        if model_call == "SKIP":
+            gate = "neither" if market_call == "SKIP" else "market_only"
+        elif market_call == "SKIP":
+            gate = "model_only"
+        else:
+            gate = "both_same" if model_call == market_call else "both_opposite"
+        cost = _entry_cost(row, row.incumbent, model_call)
+        net = None if cost is None else int(model_call == actual) - cost
+        for group in (groups["direction"][direction], groups["gate"][gate]):
+            group["markets"] += 1
+            group["model_direction_correct"] += model_side == actual
+            group["market_direction_correct"] += market_side == actual
+            group["model_issued_correct"] += model_call == actual
+            group["market_issued_correct"] += market_call == actual
+            if net is not None:
+                group["assumed_entries"] += 1
+                group["entry_wins"] += model_call == actual
+                group["net_dollars"] += net
+        if details and (direction == "opposite" or model_call != market_call):
+            changes.append(dict(ticker=row.ticker, checkpoint_ns=row.ts, model_p_yes=row.incumbent,
+                                bid=row.bid, ask=row.ask, midpoint=mid, model_call=model_call,
+                                market_call=market_call, outcome=actual,
+                                assumed_entry_cost=float(cost) if cost is not None else None,
+                                net_dollars=float(net) if net is not None else None))
+    for axis in groups.values():
+        for group in axis.values():
+            group["net_dollars"] = float(group["net_dollars"])
+    if details:
+        groups["changed_markets"] = changes
+    return groups
 
 
 def _metrics(rows, probs):
@@ -167,7 +227,7 @@ def _paired_interval(deltas):
     return dict(mean=float(values.mean()), interval95=np.quantile(total/len(values), [.025,.975]).tolist())
 
 
-def run(root, artifact):
+def run(root, artifact, *, disagreement_only=False, details=False):
     frozen = _load(_artifact_path(root,artifact))
     rows, counts = load_rows(root,frozen)
     report = dict(status="INSUFFICIENT_MATCHED_HISTORY", matched=len(rows), counts=dict(counts),
@@ -177,12 +237,22 @@ def run(root, artifact):
     pooled = {}
     scored = []
     for fit, cal, test in folds(rows):
+        if disagreement_only:
+            scored.extend(test)
+            report["folds"].append(dict(start_ns=test[0].ts, end_ns=test[-1].ts,
+                                        opposite=disagreements(test)["direction"]["opposite"]))
+            continue
         predictions = predict(fit, cal, test)
         report["folds"].append(dict(start_ns=test[0].ts, end_ns=test[-1].ts, fit=len(fit), calibration=len(cal),
                                     metrics={k:_metrics(test,p) for k,p in predictions.items()}))
         scored.extend(test)
         for k,p in predictions.items():
             pooled.setdefault(k,[]).extend(p)
+    if disagreement_only:
+        if scored:
+            report.update(status="HISTORICAL_DEVELOPMENT", markets=len(scored),
+                          paired_audit=disagreements(scored, details=details))
+        return report
     if scored:
         report.update(status="HISTORICAL_DEVELOPMENT", markets=len(scored),
                       pooled={k:_metrics(scored,p) for k,p in pooled.items()})
@@ -198,5 +268,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifact", required=True, type=Path)
     parser.add_argument("--root", type=Path, default=BootstrapSettings().bootstrap_dir)
+    parser.add_argument("--disagreements", action="store_true", help="Audit the incumbent versus midpoint on the same outer folds without refitting")
+    parser.add_argument("--details", action="store_true", help="Include each opposite-side or changed-gate checkpoint in the audit")
     args = parser.parse_args()
-    print(json.dumps(run(args.root,args.artifact), indent=2, allow_nan=False))
+    if args.details and not args.disagreements:
+        parser.error("--details requires --disagreements")
+    print(json.dumps(run(args.root, args.artifact, disagreement_only=args.disagreements, details=args.details), indent=2, allow_nan=False))
