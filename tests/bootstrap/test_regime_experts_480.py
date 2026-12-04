@@ -34,9 +34,22 @@ def test_specialists_need_independent_validation():
 
 
 def test_opposite_calibration_rejects_experts():
-    policy = m.fit_policy(rows(240), rows(60, 240, invert=True))
+    # Reverse the signs of the actual correctness residuals, not merely
+    # the binary labels: high vol 22/30 correct (< .8), low vol 30/30
+    # correct (> .8), pooled 52/60 correct (> .8).
+    cal = [replace(r, y=int((r.incumbent > .5) == (i % 8 != 0)))
+           for i,r in enumerate(rows(60, 240))]
+    policy = m.fit_policy(rows(240), cal)
     test = rows(100, 300)
+    assert not policy["active"]
     assert m.predict(policy, test) == [r.incumbent for r in test]
+
+
+def test_inverted_labels_can_still_validate_negative_corrections():
+    policy = m.fit_policy(rows(240), rows(60, 240, invert=True))
+    assert policy["active"]
+    assert "high_vol" not in policy["active"]
+    assert all(e["delta"] < 0 for e in policy["active"].values())
 
 
 def test_sparse_calibration_falls_back_exactly():
