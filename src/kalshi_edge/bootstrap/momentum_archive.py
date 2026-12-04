@@ -210,14 +210,72 @@ def load(paths):
                            "labeled_rows":len(examples)}
 
 
+# Self-contained archive metrics; deliberately independent of live research modules.
+def market_folds(markets):
+    """Ordered expanding train / calibration / test; purge overlapping market intervals."""
+    ordered=sorted(markets,key=lambda x:(x[1],x[0]))
+    n=len(ordered)
+    if n<60:
+        raise ValueError("At least 60 labeled markets required")
+    boundaries=[n//2,n*2//3,n*5//6,n]
+    folds=[]
+    for lo,hi in zip(boundaries,boundaries[1:]):
+        cal_start=lo-max(10,n//10)
+        cal_raw=ordered[cal_start:lo]
+        test=ordered[lo:hi]
+        cal=[m for m in cal_raw if m[2]<test[0][1]]
+        train=[m for m in ordered[:cal_start] if cal and m[2]<cal[0][1]]
+        if min(len(train),len(cal),len(test))<5:
+            raise ValueError("Insufficient disjoint chronological markets")
+        folds.append(tuple([m[0] for m in group] for group in (train,cal,test)))
+    return folds
+
+
+def score_policy(continuation,adverse,confirmed,high):
+    n=len(continuation)
+    nc=sum(bool(x) for x in confirmed)
+    nh=sum(bool(x) for x in high)
+    c=sum(int(y) for y,selected in zip(continuation,confirmed) if selected)
+    a=sum(int(y) for y,selected in zip(adverse,confirmed) if selected)
+    h=sum(int(y) for y,selected in zip(adverse,high) if selected)
+    def ratio(a,b):
+        return float(a/b) if b else None
+    return {"rows":n,"base_continuation_rate":ratio(sum(continuation),n),
+            "base_adverse_rate":ratio(sum(adverse),n),"confirmed":nc,
+            "confirmation_coverage":ratio(nc,n),"continuation_precision":ratio(c,nc),
+            "adverse_rate_when_confirmed":ratio(a,nc),"high_risk":nh,
+            "high_risk_coverage":ratio(nh,n),"high_risk_adverse_rate":ratio(h,nh),
+            "high_risk_recall":ratio(h,sum(adverse))}
+
+
+def match_threshold(scores, allowed, count):
+    import numpy as np
+    selected=np.sort(np.asarray(scores)[allowed])[::-1]
+    if count<=0 or not len(selected):
+        return 1.0
+    if count>=len(selected):
+        return float(np.nextafter(selected[-1],-np.inf))
+    # Strict comparison abstains when the cutoff is tied.
+    return float(selected[count])
+
+
+def policy_metrics(y, confirmed, high):
+    import numpy as np
+    result=score_policy(y[:,0],y[:,1],confirmed,high)
+    clean=(y[:,0]==1)&(y[:,1]==0)
+    n=int(np.count_nonzero(confirmed))
+    result["base_clean_rate"]=float(clean.mean())
+    result["clean_precision"]=float(clean[confirmed].mean()) if n else None
+    result["clean_confirmed"]=int(np.count_nonzero(clean&confirmed))
+    return result
+
+
 def benchmark(examples,bounds):
     import numpy as np
     from sklearn.ensemble import HistGradientBoostingClassifier
     from sklearn.linear_model import LogisticRegression
     from sklearn.metrics import brier_score_loss,log_loss
     from threadpoolctl import threadpool_limits
-    from .momentum_research_v3 import market_folds
-    from .momentum_research_v4 import policy_metrics,match_threshold
     if len(bounds)<60 or len(examples)<300:
         return {"status":"INSUFFICIENT_ARCHIVE_EVIDENCE"}
     def matrix(fs):
