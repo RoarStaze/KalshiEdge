@@ -1,8 +1,11 @@
+import json
+from types import SimpleNamespace
+import numpy as np
 import math
 import pytest
 
 from kalshi_edge.bootstrap.cheap_reversal_v2 import (
-    causal_vector, evaluate, examples_for_market, stable_scale, price_band, quoted_policy
+    _metrics, causal_vector, evaluate, examples_for_market, stable_scale, price_band, quoted_policy
 )
 
 NS = 10**9
@@ -84,3 +87,16 @@ def test_matched_models_and_protected_market_exclusion():
     assert set(report["models"])=={"standard","v1_refit","v2_xgboost"}
     assert all(m["metrics"]["observations"]==22 for m in report["models"].values())
     assert report["status"]=="DEVELOPMENT_ONLY"
+    assert json.loads(json.dumps(report, allow_nan=False)) == report
+
+
+def test_float32_probability_metrics_are_json_serializable():
+    es = [SimpleNamespace(ticker="A", won=1), SimpleNamespace(ticker="A", won=0),
+          SimpleNamespace(ticker="B", won=0)]
+    ps = np.array([.25, .125, .5], dtype=np.float32)
+    metrics = _metrics(es, ps)
+    assert type(metrics["brier"]) is float
+    assert type(metrics["mean_probability"]) is float
+    assert json.loads(json.dumps(metrics, allow_nan=False)) == metrics
+    assert metrics["brier"] == pytest.approx(.26953125)
+    assert metrics["mean_probability"] == pytest.approx(.34375)

@@ -202,6 +202,8 @@ def _metrics(es,ps):
     for e in es: counts[e.ticker]+=1
     weights=[1/counts[e.ticker] for e in es]
     total=sum(weights)
+    # NumPy float32 predictions can otherwise propagate into non-JSON scalar metrics.
+    ps=[float(p) for p in ps]
     clipped=[min(1-1e-9,max(1e-9,float(p))) for p in ps]
     return dict(observations=len(es),markets=len(counts),
                 brier=sum(w*(p-e.won)**2 for e,p,w in zip(es,ps,weights))/total,
