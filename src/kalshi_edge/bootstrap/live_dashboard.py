@@ -19,6 +19,7 @@ from .live import LivePredictionRecord
 from .reversal_monitor import assess_reversal_risk
 from .cheap_reversal import inspect_cheap_side
 from .cheap_reversal_model import add_development_score
+from .joint_momentum_v2 import assess_joint_momentum_v2 as assess_joint_momentum
 
 LOG = logging.getLogger(__name__)
 NS = 1_000_000_000
@@ -138,6 +139,7 @@ def read_live_dashboard(root: Path, *, now_ns: int | None = None) -> dict[str, A
         "final_forecast": None,
         "reversal_risk": assess_reversal_risk([], now_ns=now_ns, market_ticker=""),
         "cheap_reversal": inspect_cheap_side({}, now_ns=now_ns, market_ticker=""),
+        "joint_momentum": assess_joint_momentum([], now_ns=now_ns, market_ticker=""),
         "minimum_confidence": MINIMUM_FINAL_CONFIDENCE,
     }
     prediction = _latest_prediction(root.resolve(), now_ns=now_ns)
@@ -183,6 +185,10 @@ def read_live_dashboard(root: Path, *, now_ns: int | None = None) -> dict[str, A
             "display_reversal_risk": assess_reversal_risk(
                 monitor_records, now_ns=now_ns, market_ticker=prediction.market_ticker,
                 display_only_without_book=True,
+            ),
+            "joint_momentum": assess_joint_momentum(
+                monitor_records if prediction.status == "OK" and prediction.feed_quality.healthy else [],
+                now_ns=now_ns, market_ticker=prediction.market_ticker,
             ),
         }
     )
