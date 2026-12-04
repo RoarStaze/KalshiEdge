@@ -775,6 +775,7 @@ async def _run_live_async(collector: CollectorSettings, bootstrap: BootstrapSett
     from .forward_feature_evidence_480 import Forward480FeatureWriter, capture_forward_480_feature
     from .settlement_challenger_480 import SettlementShadowWriter, capture_settlement_shadow
     from .adaptive_ensemble_480 import AdaptiveEnsembleWriter, capture_adaptive_ensemble
+    from .momentum_capture import MomentumRecorder
 
     bundle, pipeline = load_default_model(bootstrap.bootstrap_dir)
     state = LiveFeatureState()
@@ -933,8 +934,10 @@ async def _run_live_async(collector: CollectorSettings, bootstrap: BootstrapSett
             sleep_seconds = max(0.001, 1.0 - ((time.time_ns() - now_ns) / NS))
             await asyncio.sleep(sleep_seconds)
 
+    momentum_recorder = MomentumRecorder(bootstrap.bootstrap_dir)
+    print(f"MOMENTUM CAPTURE: {momentum_recorder.path}", flush=True)
     tasks = [
-        asyncio.create_task(kalshi.run_forever(on_kalshi), name="bootstrap-kalshi-live"),
+        asyncio.create_task(kalshi.run_forever(on_kalshi, observer=momentum_recorder), name="bootstrap-kalshi-live"),
         asyncio.create_task(binance.run_forever(on_binance), name="bootstrap-binance-live"),
         asyncio.create_task(predict_loop(), name="bootstrap-prediction-loop"),
     ]
@@ -944,6 +947,7 @@ async def _run_live_async(collector: CollectorSettings, bootstrap: BootstrapSett
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        await asyncio.to_thread(momentum_recorder.close)
 
 
 def run_live() -> int:

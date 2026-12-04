@@ -377,13 +377,16 @@ class ManualTrader:
             "position_yes": _shares(position),
         }
 
-    def _prepare(self, ticker, action, outcome, units, amount, *, fresh_account=False):
+    def _prepare(self, ticker, action, outcome, units, amount, *, fresh_account=False, observed=None):
         if not ticker.startswith("KXBTC15M-") or not ticker.replace("-", "").isalnum():
             raise TradingError("Unsupported market ticker")
         # Read potentially rate-limited cash/positions BEFORE requesting
         # a final executable quote; this minimizes stale IOC limits.
-        balance, position = self._account(ticker, fresh=fresh_account)
-        market, book = self.market_client.quote(ticker)
+        if observed is None:
+            balance, position = self._account(ticker, fresh=fresh_account)
+            market, book = self.market_client.quote(ticker)
+        else:
+            balance, position, market, book = observed
         if market.get("market", {}).get("ticker") != ticker:
             raise TradingError("Market ticker changed")
         close_raw = market["market"].get("close_time")
@@ -404,13 +407,13 @@ class ManualTrader:
             plan["position_exposure_dollars"] = _money(exposure) if exposure is not None else None
         return plan
 
-    def market(self, ticker):
+    def market(self, ticker, *, buy_preview=None):
         if not ticker.startswith("KXBTC15M-") or not ticker.replace("-", "").isalnum():
             raise TradingError("Unsupported market ticker")
+        balance, position = self._account(ticker)
         market, book = self.market_client.quote(ticker)
         if market.get("market", {}).get("ticker") != ticker:
             raise TradingError("Market ticker mismatch")
-        balance, position = self._account(ticker)
         with self._account_lock:
             cache = self._account_cache
             exposure = (cache.get("exposure") if cache is not None
@@ -437,7 +440,7 @@ class ManualTrader:
             down = quote_from_book(book, "BUY", "DOWN")
         except NoLiquidityError:
             down = None
-        return {
+        result = {
             "ticker": ticker,
             "status": market["market"].get("status"),
             "up_ask": _money(up["unit_cash"]) if up else None,
@@ -456,6 +459,15 @@ class ManualTrader:
             **estimate_held_position_pnl(book, position=position, exposure=exposure),
             "average_entry_price": _money(average_entry) if average_entry is not None else None,
         }
+        if buy_preview is not None:
+            outcome, units, amount = buy_preview
+            try:
+                plan = self._prepare(ticker, "BUY", outcome, units, amount,
+                                     observed=(balance, position, market, book))
+                result["buy_preview"] = self._store_preview(ticker, "BUY", outcome, units, amount, plan)
+            except (TradingError, ValueError, KeyError, TypeError) as exc:
+                result["buy_preview_error"] = str(exc)[:180]
+        return result
 
     def preview_all(self, ticker: str):
         """Preview the entire held UP or DOWN position without user-entered size.
@@ -481,6 +493,9 @@ class ManualTrader:
 
     def preview(self, ticker, action, outcome, units, amount):
         plan = self._prepare(ticker, action, outcome, units, amount)
+        return self._store_preview(ticker, action, outcome, units, amount, plan)
+
+    def _store_preview(self, ticker, action, outcome, units, amount, plan):
         preview_id = str(uuid.uuid4())
         with self._lock:
             now = time.monotonic()

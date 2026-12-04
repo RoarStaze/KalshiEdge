@@ -26,8 +26,14 @@ from .final_forecast import FINAL_CHECKPOINT_SECONDS, FinalForecastRecord
 from .dashboard_ui import PAGE as _PAGE
 from .arctic_theme import apply_arctic_theme
 from .pbr_theme import DASHBOARD_CSP, renderer_asset
+from .workspace_ui import (render_workspace, render_panel, is_workspace_panel,
+                           WORKSPACE_CSP_SUFFIX, PANEL_CSP_SUFFIX)
 from .round_price_ui import integrate_round_price_hero
 from .site_pages import render_site_page
+from .polymarket_ui import read_snapshot as read_polymarket_snapshot, render_polymarket_page, render_polymarket_history_page, render_polymarket_api_page
+from .polymarket_credentials import credential_get, credential_post
+from .polymarket_trade import handle as polymarket_trade_handle
+from .btc_quote_momentum import integrate_quote_momentum
 from .strat_ui import render_value_strat_page
 from kalshi_edge.gold.research_ui import render_gold_page
 from kalshi_edge.gold.experiment import gold_experiment_status
@@ -391,7 +397,9 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
     serving_build_id = dashboard_build_id()
     site_template = integrate_paper_scalp(integrate_api_credentials(
         integrate_manual_trade(integrate_round_price_hero(_PAGE))))
-    routed_pages = {name: apply_arctic_theme(render_site_page(site_template, name)).encode("utf-8")
+    routed_pages = {name: apply_arctic_theme(
+        integrate_quote_momentum(render_site_page(site_template, name)) if name == "trade"
+        else render_site_page(site_template, name)).encode("utf-8")
                     for name in ("trade", "train", "history", "api")}
     # Separate static gold research routes never instantiate BTC trading widgets.
     gold_pages = {name: apply_arctic_theme(render_gold_page(name)).encode("utf-8")
@@ -399,6 +407,19 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
     # Independent WeatherEdge pages contain no BTC account or order controls.
     weather_pages = {name: apply_arctic_theme(render_weather_page(name)).encode("utf-8")
                      for name in ("forecast", "train", "history", "data")}
+
+    polymarket_page = apply_arctic_theme(integrate_quote_momentum(render_polymarket_page(site_template))).encode("utf-8")
+    polymarket_history_page = apply_arctic_theme(render_polymarket_history_page(site_template)).encode("utf-8")
+    polymarket_api_page = apply_arctic_theme(render_polymarket_api_page()).encode("utf-8")
+
+    # Prebuild renderer-free HTML for the persistent local workspace frame.
+    decorated_pages = {"/strat": strat_page, **{"/" + k: v for k, v in routed_pages.items()},
+                       "/polymarket": polymarket_page, "/polymarket/history": polymarket_history_page,
+                       "/polymarket/api": polymarket_api_page}
+    decorated_pages.update({("/gold" if k == "trade" else "/gold/" + k): v for k, v in gold_pages.items()})
+    decorated_pages.update({("/weather" if k == "forecast" else "/weather/" + k): v for k, v in weather_pages.items()})
+    panel_pages = {k: render_panel(v.decode("utf-8")).encode("utf-8") for k, v in decorated_pages.items()}
+    workspace_pages = {p: render_workspace(p).encode("utf-8") for p in ("/trade", "/api")}
 
     class HistoryHandler(BaseHTTPRequestHandler):
         def _json(self, status: int, data: dict) -> None:
@@ -576,7 +597,13 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
                 parsed = urlsplit(self.path)
                 ticker = self._manual_ticker()
                 if parsed.path == "/api/manual-trade/market":
-                    result = manual.market(ticker)
+                    if parsed.query:
+                        params = parse_qs(parsed.query, keep_blank_values=True)
+                        if set(params) != {"outcome", "units", "amount"} or any(len(items) != 1 for items in params.values()):
+                            raise TradingError("Invalid market preview options")
+                        result = manual.market(ticker, buy_preview=(params["outcome"][0], params["units"][0], params["amount"][0]))
+                    else:
+                        result = manual.market(ticker)
                 elif parsed.path == "/api/manual-trade/sell-preview":
                     if parsed.query:
                         raise TradingError("Sell All does not accept quantity or overrides")
@@ -702,6 +729,12 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
             self._json(404, {"error": "unknown AutoTrader action"})
 
         def do_POST(self) -> None:
+            if self.path.startswith("/api/polymarket/trade/"):
+                polymarket_trade_handle(self, "POST")
+                return
+            if self.path.startswith("/api/polymarket/credentials/"):
+                credential_post(self)
+                return
             if self.path.startswith("/api/strat/"):
                 self._strat_post()
                 return
@@ -831,12 +864,42 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
             if path == "/trade" and not self._has_saved_credentials():
                 self._local_redirect("/api")
                 return
-            if path == "/strat":
+            if path == "/workspace":
+                if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}" or self.headers.get("Sec-Fetch-Dest") == "iframe":
+                    self.send_error(403)
+                    return
+                content = workspace_pages["/trade" if self._has_saved_credentials() else "/api"]
+                kind = "text/html; charset=utf-8"
+            elif path in panel_pages and is_workspace_panel(self.headers, self.server.server_port):
+                content = panel_pages[path]
+                kind = "text/html; charset=utf-8"
+            elif path == "/strat":
                 content = strat_page
                 kind = "text/html; charset=utf-8"
             elif path in ("/trade", "/train", "/history", "/api"):
                 content = routed_pages[path[1:]]
                 kind = "text/html; charset=utf-8"
+            elif path == "/polymarket":
+                content = polymarket_page
+                kind = "text/html; charset=utf-8"
+            elif path == "/polymarket/history":
+                content = polymarket_history_page
+                kind = "text/html; charset=utf-8"
+            elif path == "/polymarket/api":
+                content = polymarket_api_page
+                kind = "text/html; charset=utf-8"
+            elif path == "/api/polymarket/credentials/status":
+                credential_get(self)
+                return
+            elif path == "/api/polymarket/trade/status":
+                polymarket_trade_handle(self, "GET")
+                return
+            elif path == "/api/polymarket/live":
+                if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
+                    self._json(403, {"error": "invalid local host"})
+                    return
+                self._json(200, read_polymarket_snapshot(root, read_live_dashboard))
+                return
             elif path in ("/gold", "/gold/train", "/gold/history", "/gold/data"):
                 section = "trade" if path == "/gold" else path.split("/")[-1]
                 content = gold_pages[section]
@@ -944,7 +1007,8 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
                              "public, max-age=3600" if kind == "image/webp" else "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy",
-                             DASHBOARD_CSP)
+                             DASHBOARD_CSP + (WORKSPACE_CSP_SUFFIX if path == "/workspace" else
+                                              PANEL_CSP_SUFFIX if kind.startswith("text/html") else ""))
             self.send_header("Content-Length", str(len(content)))
             self.end_headers()
             self.wfile.write(content)
