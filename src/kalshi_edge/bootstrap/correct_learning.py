@@ -118,7 +118,11 @@ def _verified_correct(root: Path, path: Path) -> CorrectCase:
 def enroll_correct_forecasts(root: Path) -> dict[str, int]:
     root = root.resolve()
     stats = {"eligible": 0, "new_cases": 0, "already_enrolled": 0, "pending": 0, "errors": 0}
+    from .protected_holdout import load_windows, is_reserved
+    protected_windows = load_windows(root)
     for forecast in _forecasts(root):
+        if is_reserved(protected_windows, _close_ns(forecast)):
+            continue
         try:
             official = _load_saved_settlement(root, forecast)
             if official is None:
