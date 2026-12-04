@@ -35,13 +35,13 @@ def digest(path):
     return h.hexdigest()
 
 
-def download(root):
+def download(root, files=None):
     import httpx
     folder=Path(root)/"research"/"noncommercial"/"kalshieye"/REVISION
     folder.mkdir(parents=True,exist_ok=True)
     result={}
     with httpx.Client(follow_redirects=True,timeout=httpx.Timeout(60.,connect=30.)) as client:
-        for name,(relative,expected) in FILES.items():
+        for name,(relative,expected) in (FILES if files is None else files).items():
             path=folder/Path(relative).name
             if not path.exists() or digest(path)!=expected:
                 partial=path.with_suffix(".partial")
@@ -53,8 +53,8 @@ def download(root):
                         with partial.open("wb") as f:
                             for chunk in response.iter_bytes(chunk_size=1024*1024):
                                 size+=len(chunk)
-                                if size>512*1024**2:
-                                    raise ValueError("Archive exceeds 512 MiB per-file safety limit")
+                                if size>1024**3:
+                                    raise ValueError("Archive exceeds 1 GiB per-file safety limit")
                                 f.write(chunk);h.update(chunk)
                     if h.hexdigest()!=expected:
                         raise ValueError(f"Checksum mismatch: {name}")
@@ -139,22 +139,24 @@ def extract(history,sign,remaining):
     return base,depth
 
 
-def examples_for_market(rows,opened,closed):
+def examples_for_market(rows,opened,closed,horizon=15):
+    if horizon not in (5,10,15,30,60):
+        raise ValueError('Unsupported horizon')
     rows=sorted(rows,key=lambda r:r[0])
     if any(a[0]==b[0] for a,b in zip(rows,rows[1:])):
         return []
     output=[]
     last=None
-    for i in range(30,len(rows)-15):
+    for i in range(30,len(rows)-horizon):
         t,book=rows[i]
-        if last is not None and t-last<20*NS:
+        if last is not None and t-last<(horizon+5)*NS:
             continue
-        start,end=t-30*NS,t+15*NS
+        start,end=t-30*NS,t+horizon*NS
         if start<max(opened,DAY_START) or end>=min(closed,DAY_START+86400*NS):
             continue
         if start<INCIDENT_END and end>=INCIDENT_START:
             continue
-        window=rows[i-30:i+16]
+        window=rows[i-30:i+horizon+1]
         if any(ts!=start+j*NS or b is None for j,(ts,b) in enumerate(window)):
             continue
         m=mid(book)
@@ -171,7 +173,7 @@ def examples_for_market(rows,opened,closed):
     return output
 
 
-def load(paths):
+def load(paths,horizon=15):
     import pyarrow as pa
     import pyarrow.parquet as pq
     m=pq.ParquetFile(paths["markets"]).read(columns=["ticker","series","open_ts","close_ts"])
@@ -201,7 +203,7 @@ def load(paths):
     valid=[]
     for ticker,group in rows.items():
         o,c=bounds[ticker]
-        ex=examples_for_market(group,o,c)
+        ex=examples_for_market(group,o,c,horizon=horizon)
         if ex:
             valid.append((ticker,o,c))
             examples.extend((ticker,*x) for x in ex)
@@ -270,7 +272,7 @@ def policy_metrics(y, confirmed, high):
     return result
 
 
-def benchmark(examples,bounds):
+def benchmark(examples,bounds,event_features=None):
     import numpy as np
     from sklearn.ensemble import HistGradientBoostingClassifier
     from sklearn.linear_model import LogisticRegression
@@ -283,6 +285,10 @@ def benchmark(examples,bounds):
         return np.asarray([[f[k] for k in keys] for f in fs],dtype=float)
     X={"TOP1":matrix([e[2] for e in examples]),
        "TOP10":matrix([{**e[2],**e[3]} for e in examples])}
+    if event_features is not None:
+        if len(event_features)!=len(examples):
+            raise ValueError("Event feature alignment mismatch")
+        X["TICK"]=matrix([{**e[2],**e[3],**f} for e,f in zip(examples,event_features)])
     y=np.asarray([e[4] for e in examples],dtype=int)
     ticker=np.asarray([e[0] for e in examples])
     labels=(y[:,0],y[:,1],((y[:,0]==1)&(y[:,1]==0)).astype(int))
