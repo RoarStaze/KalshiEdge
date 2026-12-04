@@ -299,10 +299,15 @@ def capture_forward_480_feature(
 def _joined(root:Path) -> tuple[list[FeatureRow],dict[str,Any]]:
     """Join only immutable snapshots and official settlements, never raw labels."""
     root=Path(root).resolve()
+    from .protected_holdout import load_windows, is_reserved
+    protected_windows = load_windows(root)
     counts=Counter()
     examples:list[FeatureRow]=[]
     confidence_skip_counterfactual_wrong=0
     for final in _forecasts(root):
+        if is_reserved(protected_windows, _close_ns(final)):
+            counts["protected_holdout_excluded"]+=1
+            continue
         if final.checkpoint_seconds!=FINAL_CHECKPOINT_SECONDS:
             counts["legacy_240_excluded"]+=1
             continue
