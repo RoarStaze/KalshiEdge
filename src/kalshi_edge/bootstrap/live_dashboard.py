@@ -17,7 +17,7 @@ from typing import Any
 from .final_forecast import FINAL_CHECKPOINT_SECONDS, MINIMUM_FINAL_CONFIDENCE, FinalForecastRecord
 from .live import LivePredictionRecord
 from .reversal_monitor import assess_reversal_risk
-from .joint_momentum import assess_joint_momentum
+from .joint_momentum_v2 import assess_joint_momentum_v2 as assess_joint_momentum
 
 LOG = logging.getLogger(__name__)
 NS = 1_000_000_000
