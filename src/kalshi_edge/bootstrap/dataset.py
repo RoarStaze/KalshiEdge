@@ -582,6 +582,8 @@ def build_dataset(
     if not market_root.exists():
         raise DatasetBuildError("Kalshi backfill must be completed before dataset build")
 
+    from .protected_holdout import load_windows, is_reserved
+    protected_windows = load_windows(root)
     labels: list[MarketLabel] = []
     excluded: list[str] = []
     provenance: dict[str, str] = {}
@@ -599,6 +601,11 @@ def build_dataset(
         try:
             label = normalize_market_label(payload)
         except LabelNormalizationError:
+            excluded.append(ticker)
+            if progress_callback is not None:
+                progress_callback(file_index, len(market_paths), ticker, "labels")
+            continue
+        if is_reserved(protected_windows, label.close_ts_ns):
             excluded.append(ticker)
             if progress_callback is not None:
                 progress_callback(file_index, len(market_paths), ticker, "labels")
@@ -624,14 +631,17 @@ def build_dataset(
     saved = _load_dataset_checkpoints(
         root, settings, progress_callback=progress_callback,
     )
-    for item in saved.values():
+    for label in labels:
+        if label.ticker not in saved:
+            continue
+        item = saved[label.ticker]
         provenance.update({str(key): str(value) for key, value in item["inputs"].items()})
     rows: list[FeatureRow] = [
         FeatureRow.model_validate(row)
         for label in labels
         for row in saved.get(label.ticker, {}).get("rows", [])
     ]
-    included_market_count = len(saved)
+    included_market_count = sum(label.ticker in saved for label in labels)
     total_markets = len(labels)
     def report_progress(completed: int, ticker: str) -> None:
         if progress_callback is not None:
@@ -709,6 +719,8 @@ def build_dataset(
         sample = "; ".join(f"{item.code}: {item.detail}" for item in audit.findings[:5])
         raise DatasetBuildError(f"leakage audit failed with {audit.finding_count} finding(s): {sample}")
 
+    if load_windows(root) != protected_windows:
+        raise DatasetBuildError("Protected holdout changed during build; retry")
     records = _flatten_rows(rows)
     dataset_path = root / "derived" / "features.parquet"
     _write_parquet_atomic(dataset_path, records)
