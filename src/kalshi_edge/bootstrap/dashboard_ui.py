@@ -250,10 +250,10 @@ footer{font-size:11px;line-height:1.8;color:#849baf;margin-top:24px}
 
   <section class="scalp-monitor" aria-label="Continuous intramarket reversal monitor">
    <div class="scalp-monitor-row">
-    <span class="scalp-monitor-title">REVERSAL RISK</span>
+    <span class="scalp-monitor-title">CONTRACT PRICE REVERSAL RISK</span>
     <span class="scalp-risk-value" id="scalp-reversal-risk">UNAVAILABLE</span>
    </div>
-   <div class="scalp-monitor-note" id="scalp-reversal-detail">Analyzing live model and Kalshi market quotes…</div>
+   <div class="scalp-monitor-note" id="scalp-reversal-detail">Analyzing contract price movement and opposing market pressure…</div>
    <div class="scalp-flip-row">
     <div class="scalp-monitor-row">
      <span class="scalp-monitor-title">FLIP ALERTS</span>
