@@ -475,6 +475,9 @@ class LivePredictor:
             kalshi_yes_bid=None if quote is None else quote.yes_bid,
             kalshi_yes_ask=None if quote is None else quote.yes_ask,
             brti_value=None if brti is None else brti.value,
+            brti_trailing_average=None if brti is None else brti.trailing_average,
+            brti_source_ts_ns=self.state.latest_brti_ts_ns if brti is not None else None,
+            binance_source_ts_ns=self.state.latest_binance_ts_ns if bar is not None else None,
             btc_reference=None if bar is None else bar.close,
             model_version=self.bundle.model_version,
         )
@@ -536,14 +539,20 @@ class LivePredictor:
             return self._no_prediction(now_ns, "NO_ACTIVE_MARKET_AT_TIMESTAMP")
 
         quote = self.state.latest_quote
-        if quote is None or quote.yes_bid is None or quote.yes_ask is None:
-            return self._no_prediction(now_ns, "MISSING_KALSHI_BOOK")
-        if quote.yes_bid > quote.yes_ask:
-            return self._no_prediction(now_ns, "INCONSISTENT_KALSHI_QUOTE")
-        if self.state.latest_quote_ts_ns is None or now_ns < self.state.latest_quote_ts_ns:
-            return self._no_prediction(now_ns, "INCONSISTENT_KALSHI_TIMESTAMP")
-        if (now_ns - self.state.latest_quote_ts_ns) / NS > self.settings.kalshi_stale_seconds:
-            return self._no_prediction(now_ns, "STALE_KALSHI_BOOK")
+        # A missing side or an empty book is not a missing Bitcoin reference.
+        # The pipeline has causal completed-candle/trade availability features.
+        # Keep integrity checks; never manufacture an executable quote.
+        if quote is not None:
+            if self.state.latest_quote_ts_ns is None or now_ns < self.state.latest_quote_ts_ns:
+                return self._no_prediction(now_ns, "INCONSISTENT_KALSHI_TIMESTAMP")
+            two_sided = quote.yes_bid is not None and quote.yes_ask is not None
+            if two_sided and quote.yes_bid > quote.yes_ask:
+                return self._no_prediction(now_ns, "INCONSISTENT_KALSHI_QUOTE")
+            if (now_ns - self.state.latest_quote_ts_ns) / NS > self.settings.kalshi_stale_seconds:
+                if two_sided:
+                    return self._no_prediction(now_ns, "STALE_KALSHI_BOOK")
+                # Expired one-sided price is not actionable.
+                quote = None
 
         if self.state.latest_bar is None or self.state.latest_binance_ts_ns is None:
             return self._no_prediction(now_ns, "MISSING_BINANCE")
@@ -680,10 +689,10 @@ class LivePredictor:
             strike=market.strike,
             market_stream_epoch=self.state.market_stream_epoch,
             seconds_remaining=seconds_remaining,
-            kalshi_yes_bid=quote.yes_bid,
-            kalshi_yes_ask=quote.yes_ask,
-            kalshi_yes_bid_depth=quote.yes_bid_depth,
-            kalshi_yes_ask_depth=quote.yes_ask_depth,
+            kalshi_yes_bid=None if quote is None else quote.yes_bid,
+            kalshi_yes_ask=None if quote is None else quote.yes_ask,
+            kalshi_yes_bid_depth=None if quote is None else quote.yes_bid_depth,
+            kalshi_yes_ask_depth=None if quote is None else quote.yes_ask_depth,
             kalshi_taker_signed_volume_10s=flow_signed,
             kalshi_taker_total_volume_10s=flow_total,
             kalshi_prior=values["kalshi_prior"],
