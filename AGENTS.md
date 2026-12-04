@@ -2,6 +2,14 @@
 
 These repository-wide instructions apply to every human-directed AI coding agent and every task in this repository. Read this file from the latest origin/main at the beginning of each task. If narrower instructions exist, follow them only where consistent with this protocol. The user's explicitly requested scope governs product changes.
 
+## Mandatory main-branch delivery — applies to every agent
+
+**The user requires every KalshiEdge agent, in every chat, to deliver all completed authorized repository changes to GitHub main. This is not optional and applies to research code, benchmark commands, model-development tooling, UI, fixes, documentation and all other milestones.** A feature branch, pushed commit, open PR, patch, or local-only change is not a completed deliverable. Agents must take ownership of integration, resolve conflicts with current main without losing other agents' work, run verification, and merge the PR themselves when authorized and eligible. Do not ask the user to merge or switch branches as a substitute for delivery.
+
+Temporary branches and isolated worktrees are implementation tools, not final delivery destinations. Research-only software belongs on main as safe, isolated, explicitly invoked code; merging research code does not promote its model, authorize live orders or permit use of the protected holdout. If an experiment is not validated, keep it disabled by default or in a research namespace with explicit execution controls. Local data, credentials, private artifacts and generated model weights are not required to be committed.
+
+Fix failing tests or integration problems before merge. If a real permission, verification, conflict or safety blocker cannot be resolved in the current task, state it explicitly and identify the PR and remaining work; do not label the task complete or bypass protections. Every subsequent continuation must resume the outstanding integration rather than treating the feature branch as the finished product.
+
 ## Canonical integration and coordination
 
 - GitHub main is the canonical integrated production code. The user's Windows installation at $HOME\Desktop\KalshiEdge is the production checkout and stays on the named main branch.
@@ -33,7 +41,7 @@ kalshiedge start
 
 If the checkout is detached, dirty, or diverged, inspect git status --short --branch, git branch --show-current, git log --oneline --left-right HEAD...origin/main, and relevant stashes first. Preserve the current commit with a uniquely named backup branch before switching. Do not discard working changes. Do not automatically merge a divergent local production branch into main. Report the situation and use a non-destructive recovery appropriate to the observed state.
 
-For an unmerged research benchmark, provide commands using an isolated named worktree (never the production checkout). Example for an already pushed, unique research branch; replace the branch, local name, and directory with actual verified values:
+For development-stage testing that cannot yet safely merge, use an isolated named worktree (never the production checkout). This is a temporary exception for testing, not a delivery option. Merge verified research code into main before presenting the final milestone command. Example for an already pushed, unique research branch; replace the branch, local name, and directory with actual verified values:
 
 ```powershell
 cd "$HOME\Desktop\KalshiEdge"
@@ -66,6 +74,6 @@ Shared hot spots include bootstrap/site_pages.py, dashboard_ui.py, final_history
 2. Scoped change with regression tests; existing functionality retained.
 3. Exact tested head and integration base verified; full CI green before production merge.
 4. PR merged and confirmed, or explicitly report the blocker and do not claim completion.
-5. Supply the guarded production update and kalshiedge start command above after a verified merge. For research-only work, supply isolated worktree commands and leave production on main.
+5. Supply the guarded production update and kalshiedge start command above after every verified merge, including research milestones. Supply any additional research command against the merged revision with a separate data/output root where needed; do not make the user switch the production checkout to a feature branch.
 
 Agents cannot assume they can see another chat's context. GitHub issues, PRs, commits, this file, and checked-in documentation are the shared coordination record. These instructions are not a technical lock or substitute for branch protection. If tools or permissions prevent any required check, report that limitation and do not claim it was performed.
