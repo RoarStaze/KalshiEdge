@@ -158,6 +158,7 @@ def read_live_dashboard(root: Path, *, now_ns: int | None = None) -> dict[str, A
         # The JSONL seconds_remaining field is a float; use the exact sealed
         # checkpoint timestamp after a tolerance-checked match.
         close_ns = final.scheduled_ts_ns + final.checkpoint_seconds * NS
+    monitor_records = _recent_monitor_records(root.resolve(), now_ns=now_ns)
     result.update(
         {
             "status": "LIVE" if prediction.status == "OK" and prediction.feed_quality.healthy else "DEGRADED",
@@ -169,8 +170,12 @@ def read_live_dashboard(root: Path, *, now_ns: int | None = None) -> dict[str, A
             "latest_prediction": prediction.model_dump(mode="json"),
             "final_forecast": None if final is None else final.model_dump(mode="json"),
             "reversal_risk": assess_reversal_risk(
-                _recent_monitor_records(root.resolve(), now_ns=now_ns),
+                monitor_records,
                 now_ns=now_ns, market_ticker=prediction.market_ticker,
+            ),
+            "display_reversal_risk": assess_reversal_risk(
+                monitor_records, now_ns=now_ns, market_ticker=prediction.market_ticker,
+                display_only_without_book=True,
             ),
         }
     )
