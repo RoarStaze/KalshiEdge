@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from kalshi_edge.bootstrap import live, signal_fusion_480 as sf
 
 
@@ -69,3 +71,61 @@ def test_refuses_activation_when_original_model_already_beats_fusion(monkeypatch
     assert result["deployed"] is False
     assert result["status"] in {"HOLDOUT_NOT_BEATEN", "UNRELIABLE_BASE_MODEL_COEFFICIENT"}
     assert sf.load_active_fusion(tmp_path, model_hash) is None
+
+
+def test_anchored_correction_preserves_base_log_odds_and_learns_incremental_signal():
+    import math
+    import numpy as np
+    from sklearn.preprocessing import StandardScaler
+
+    # Each log-odds level occurs with both signs of a second signal.
+    vectors = np.array([[base, sign] for _ in range(80)
+                        for base in (-1., 1.) for sign in (-1., 1.)])
+    labels = (vectors[:, 1] > 0).astype(int)
+    scaler = StandardScaler().fit(vectors)
+    weights, intercept = sf._anchored_fit(vectors, labels, scaler)
+    logits = scaler.transform(vectors) @ weights + intercept
+    assert logits[2] - logits[0] == pytest.approx(2.0)
+    assert logits[1] > logits[0]
+    assert math.isfinite(intercept)
+
+
+def test_evaluate_chooses_before_validation_and_writes_nothing(monkeypatch, tmp_path):
+    from dataclasses import replace
+
+    rows = _rows(perfect_base=False)
+    _monkeypatch_snapshot_source(monkeypatch, rows)
+    first = sf.train_verified_fusion(tmp_path)
+    for i in range(len(rows) - sf.EVAL_MARKETS, len(rows)):
+        rows[i] = replace(rows[i], actual_yes=1 - rows[i].actual_yes)
+    second = sf.train_verified_fusion(tmp_path)
+    assert first["selected_method"] == second["selected_method"]
+    assert first["calibration_log_loss"] == second["calibration_log_loss"]
+    assert first["fused_accuracy"] == 1 and second["fused_accuracy"] == 0
+    assert second["status"] == "HOLDOUT_NOT_BEATEN"
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_evaluate_cli_runs_read_only(monkeypatch, tmp_path):
+    _monkeypatch_snapshot_source(monkeypatch, _rows(perfect_base=False))
+    assert sf.main(["evaluate", "--root", str(tmp_path)]) == 0
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_active_comparison_uses_previously_issued_probabilities(monkeypatch, tmp_path):
+    from dataclasses import replace
+
+    rows = _rows(perfect_base=False)
+    model_hash = _monkeypatch_snapshot_source(monkeypatch, rows)
+    sf.train_verified_fusion(tmp_path, deploy=True)
+    active = sf.load_active_fusion(tmp_path, model_hash)
+    assert sf.train_verified_fusion(tmp_path)["status"] == "INSUFFICIENT_ACTIVE_FUSION_EVIDENCE"
+    for i in range(len(rows) - sf.EVAL_MARKETS, len(rows)):
+        rows[i] = replace(rows[i], applied_fusion_hash=active.sha256,
+                          issued_p_yes=1.0 - rows[i].actual_yes)
+    result = sf.train_verified_fusion(tmp_path)
+    assert result["base_accuracy"] == 0
+    assert result["comparison_fusion_hash"] == active.sha256
+    assert active.training_through_ts_ns == max(r.fetched_ts_ns for r in rows)
+    assert result["deployed"] is False
+    assert sf.load_active_fusion(tmp_path, model_hash) == active
