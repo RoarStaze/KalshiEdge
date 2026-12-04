@@ -243,9 +243,59 @@ def score(root, artifact):
     return report
 
 
+def _matched_correct(rows, count):
+    # Descriptive ranking benchmark: use the harness call count, never outcomes.
+    # Stable sorting breaks exact confidence ties in original checkpoint order.
+    allowed = [r for r in rows if decision(1., r.risk_z) != "SKIP"]
+    ranked = sorted(allowed, key=lambda r: abs(r.issued_p_yes - .5), reverse=True)
+    return sum((r.issued_p_yes >= .5) == r.actual_yes for r in ranked[:count])
+
+
+def _walk_folds(rows):
+    """Apply the same recipe in expanding, disjoint 100-market validation blocks."""
+    folds, scored, predictions = [], [], []
+    skipped = matched_correct = 0
+    first = MIN_FIT + len(rows) % EVAL_MARKETS
+    for start in range(first, len(rows), EVAL_MARKETS):
+        block = rows[start:start + EVAL_MARKETS]
+        boundary = block[0].checkpoint_ts_ns
+        training = [r for r in rows[:start] if r.fetched_ts_ns < boundary]
+        if len(training) < MIN_FIT or len({r.actual_yes for r in training}) < 2:
+            skipped += 1
+            continue
+        slopes = _calibration(training)
+        adjusted = _adjusted(block, slopes)
+        result = compare(block, adjusted)
+        matched = _matched_correct(block, result["harness"]["qualified"])
+        matched_correct += matched
+        folds.append(dict(first_checkpoint_ns=boundary, last_checkpoint_ns=block[-1].checkpoint_ts_ns,
+                          markets=len(block), fit_markets=len(training), slopes=slopes,
+                          incumbent=result["incumbent"], harness=result["harness"],
+                          matched_count_incumbent_correct=matched))
+        scored.extend(block)
+        predictions.extend(adjusted)
+    report = dict(status="HISTORICAL_DEVELOPMENT" if folds else "INSUFFICIENT_HISTORY",
+                  earlier_markets=len(rows), skipped_blocks=skipped, markets=len(scored), folds=folds)
+    if scored:
+        pooled = compare(scored, predictions)
+        count = pooled["harness"]["qualified"]
+        report.update(pooled=pooled, matched_count_incumbent=dict(
+            qualified=count, correct=matched_correct, wrong=count - matched_correct,
+            accuracy=matched_correct / count if count else None))
+    return report
+
+
+def walkforward(root, artifact):
+    frozen = _load(_artifact_path(root, artifact))
+    stop = frozen["development"]["first_validation_checkpoint_ns"]
+    finals = _eligible_finals(root, frozen["model_hash"], frozen["fusion_hash"])
+    rows = _settled(root, (f for f in finals if f.prediction_ts_ns < stop), stop - 1)
+    return dict(sha256=frozen["sha256"], exclusive_cutoff_ns=stop, **_walk_folds(rows))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("freeze", "score"))
+    parser.add_argument("command", choices=("freeze", "score", "walkforward"))
     parser.add_argument("--root", type=Path, default=BootstrapSettings().bootstrap_dir)
     parser.add_argument("--artifact", type=Path, required=True)
     parser.add_argument("--history-as-of", help="prior evaluation time in ISO 8601 with timezone")
@@ -258,6 +308,8 @@ def main():
             if cutoff.utcoffset() is None:
                 parser.error("history cutoff requires a timezone")
             report = freeze(args.root, args.artifact, int(cutoff.timestamp() * 1e9))
+        elif args.command == "walkforward":
+            report = walkforward(args.root, args.artifact)
         else:
             report = score(args.root, args.artifact)
     except (OSError, ValueError, KeyError, LiveModelError) as exc:
