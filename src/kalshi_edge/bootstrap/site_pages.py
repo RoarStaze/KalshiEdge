@@ -401,6 +401,32 @@ html body .venue-market-pickers .market-picker-menu a{gap:9px}
 html body .venue-market-pickers .market-picker-menu a[aria-current="true"]{background:#ffffff0c;color:#fff}
 html body .venue-market-pickers .market-picker-menu a[aria-current="true"]::after{color:#9eb1c7}
 @media(max-width:650px){html body .venue-market-pickers summary .market-picker-symbol{display:none}}
+/* Fit the complete desktop header in one row; preserve every original mark. */
+@media(min-width:1050px){
+ html body .site-header:has(>.venue-market-pickers){grid-template-columns:max-content minmax(0,1fr) max-content;align-items:center;gap:12px;row-gap:0;padding-block:12px}
+ html body .site-header>.venue-market-pickers{grid-column:1;grid-row:1;align-items:center;gap:8px;flex-wrap:nowrap}
+ html body .site-header>.site-nav{grid-column:2;grid-row:1;justify-self:center;width:max-content;max-width:100%;gap:3px;padding:4px;align-items:center}
+ html body .site-header>.site-nav .site-nav-link{min-width:0;padding:10px 14px;white-space:nowrap}
+ html body .site-header>.header-right{grid-column:3;grid-row:1;justify-self:end;gap:7px}
+ html body .venue-market-pickers [data-exchange-selected]{width:148px}
+ html body .venue-market-pickers [data-market-selected]{width:118px;align-self:center}
+ html body .venue-market-pickers .predictor-picker{width:128px;align-self:center}
+ html body .venue-market-pickers .market-picker summary{height:44px;padding:6px 8px;gap:6px}
+ html body .venue-market-pickers summary .market-picker-symbol{width:24px;height:24px}
+ html body .venue-market-pickers [data-market-selected] summary .market-picker-symbol{width:24px;height:24px}
+ html body .venue-market-pickers .predictor-picker summary .market-picker-symbol{width:24px;height:24px}
+}
+@media(min-width:1050px) and (max-width:1199px){
+ html body .site-header:has(>.venue-market-pickers){gap:8px}
+ html body .site-header>.site-nav .site-nav-link{padding-inline:9px;font-size:11px}
+ html body .site-header>.header-right{gap:5px;font-size:10px}
+ html body .site-header>.header-right .chip{font-size:9px;padding-inline:6px}
+ html body .venue-market-pickers{gap:5px}
+ html body .venue-market-pickers [data-exchange-selected]{width:133px}
+ html body .venue-market-pickers [data-market-selected]{width:105px}
+ html body .venue-market-pickers .predictor-picker{width:117px}
+}
+
 """
 
 
