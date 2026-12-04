@@ -52,7 +52,7 @@ def _quote_mid(item: dict[str, Any]) -> float | None:
     return (bid + ask) / 2
 
 
-def _valid(item: Any, ticker: str) -> bool:
+def _valid(item: Any, ticker: str, *, require_book: bool = True) -> bool:
     if not isinstance(item, dict) or item.get("market_ticker") != ticker:
         return False
     p = item.get("p_yes")
@@ -63,7 +63,7 @@ def _valid(item: Any, ticker: str) -> bool:
         and type(item.get("prediction_ts_ns")) is int
         and _finite(p)
         and 0 <= p <= 1
-        and _quote_mid(item) is not None
+        and (not require_book or _quote_mid(item) is not None)
     )
 
 
@@ -213,6 +213,7 @@ def _pre_flip_warning(
 
 def assess_reversal_risk(
     samples: Sequence[dict[str, Any]], *, now_ns: int, market_ticker: str,
+    display_only_without_book: bool = False,
 ) -> dict[str, Any]:
     """Composite heuristic risk and pre-flip warning from causal live evidence.
 
@@ -227,7 +228,7 @@ def assess_reversal_risk(
         return missing
     matching.sort(key=lambda s: s.get("prediction_ts_ns") if type(s.get("prediction_ts_ns")) is int else -1)
     latest = matching[-1]
-    if not _valid(latest, market_ticker):
+    if not _valid(latest, market_ticker, require_book=not display_only_without_book):
         return missing
     age_ns = now_ns - latest["prediction_ts_ns"]
     if not 0 <= age_ns <= MAX_AGE_NS:
@@ -237,7 +238,7 @@ def assess_reversal_risk(
     next_ts = None
     epoch = latest.get("market_stream_epoch")
     for item in reversed(matching):
-        if not _valid(item, market_ticker):
+        if not _valid(item, market_ticker, require_book=not display_only_without_book):
             break
         # A reconnect can occur within the predictor's 1Hz interval:
         # never join a new order-book stream to earlier observations.
@@ -261,7 +262,7 @@ def assess_reversal_risk(
     mid, old_mid = _quote_mid(latest), _quote_mid(baseline)
     sign = 1 if p >= .5 else -1
     adverse_p = max(0.0, -sign * (p - old_p))
-    adverse_book = max(0.0, -sign * (mid - old_mid))
+    adverse_book = None if mid is None or old_mid is None else max(0.0, -sign * (mid - old_mid))
     drivers: list[str] = []
     score = 0.0
 
@@ -271,19 +272,21 @@ def assess_reversal_risk(
             drivers.append(reason)
             score += points
 
-    changes: dict[str, dict[str, float]] = {}
+    changes: dict[str, dict[str, float | None]] = {}
     model_trend = quote_trend = 0.0
     for horizon in HORIZONS:
         older = _anchor(contiguous, horizon)
         if older is None:
             continue
         p_delta = p - older["p_yes"]
-        quote_delta = mid - _quote_mid(older)
+        older_mid = _quote_mid(older)
+        quote_delta = None if mid is None or older_mid is None else mid - older_mid
         changes[str(horizon)] = {
-            "model": round(p_delta, 6), "kalshi_quote": round(quote_delta, 6),
+            "model": round(p_delta, 6), "kalshi_quote": None if quote_delta is None else round(quote_delta, 6),
         }
         model_trend = max(model_trend, min(22.0, max(0., -sign*p_delta) / (.025 + .002*horizon) * 14.))
-        quote_trend = max(quote_trend, min(16.0, max(0., -sign*quote_delta) / (.018 + .001*horizon) * 11.))
+        if quote_delta is not None:
+            quote_trend = max(quote_trend, min(16.0, max(0., -sign*quote_delta) / (.018 + .001*horizon) * 11.))
     if model_trend >= 4:
         add("MODEL_ADVERSE_TREND", model_trend)
     if quote_trend >= 4:
@@ -292,13 +295,13 @@ def assess_reversal_risk(
     distance = abs(p - .5)
     if distance < .16:
         add("MODEL_NEAR_50", min(17.0, (0.16-distance)/.16*17.0))
-    spread = latest["kalshi_yes_ask"] - latest["kalshi_yes_bid"]
-    if spread >= .08:
+    spread = None if mid is None else latest["kalshi_yes_ask"] - latest["kalshi_yes_bid"]
+    if spread is not None and spread >= .08:
         add("WIDE_SPREAD", 30.)
-    elif spread >= .04:
+    elif spread is not None and spread >= .04:
         add("WIDENING_SPREAD", 8.)
 
-    sources = ["model", "kalshi_quote"]
+    sources = ["model"] + (["kalshi_quote"] if mid is not None else [])
     b = _brti(latest)
     strike = _strike(latest)
     if b is not None and strike is not None:
@@ -334,14 +337,17 @@ def assess_reversal_risk(
         add("EARLY_FLIP_PRESSURE", 10.)
     # 7s legacy circuit-breaker is deliberately retained; it catches abrupt
     # adverse moves even before 15/30s windows accumulate evidence.
-    if (alert is not None or spread >= .1 or adverse_p >= .05
-            or adverse_book >= .04 or score >= 44):
+    if (alert is not None or (spread is not None and spread >= .1) or adverse_p >= .05
+            or (adverse_book is not None and adverse_book >= .04) or score >= 44):
         level = "HIGH"
-    elif score >= 18 or adverse_p >= .025 or adverse_book >= .02:
+    elif score >= 18 or adverse_p >= .025 or (adverse_book is not None and adverse_book >= .02):
         level = "MEDIUM"
     else:
         level = "LOW"
 
+    # No executable book means unknown microstructure risk, not low risk.
+    if mid is None and level == "LOW":
+        level = "MEDIUM"
     full_sources = {"model","kalshi_quote","brti","binance","microstructure","model_components"}
     quality = "FULL" if full_sources.issubset(set(sources)) else "PARTIAL"
     return {
@@ -353,7 +359,7 @@ def assess_reversal_risk(
         "evidence_sources": sources,
         "risk_drivers": drivers,
         "window_deltas": changes,
-        "spread_dollars": round(spread, 6),
+        "spread_dollars": None if spread is None else round(spread, 6),
         "strike_distance_bps": None if bps is None else round(bps, 3),
         "quote_queue_imbalance": None if queue is None else round(queue, 4),
         "taker_imbalance": None if taker is None else round(taker, 4),
@@ -363,5 +369,5 @@ def assess_reversal_risk(
         "observed_ts_ns": latest["prediction_ts_ns"],
         "observation_count": len(contiguous),
         "adverse_probability_change": round(adverse_p, 6),
-        "adverse_book_change_dollars": round(adverse_book, 6),
+        "adverse_book_change_dollars": None if adverse_book is None else round(adverse_book, 6),
     }

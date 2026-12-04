@@ -13,6 +13,8 @@ import math
 import os
 from pathlib import Path
 import tempfile
+import threading
+import time
 
 from .final_forecast import (
     FINAL_CHECKPOINT_SECONDS, MINIMUM_FINAL_DIRECTIONAL_PROBABILITY,
@@ -66,7 +68,17 @@ def _identity(root: Path):
     return bundle, fusion
 
 
-def _score(root, finals, bundle, pipeline, fusion, *, progress=False):
+def _apply_probability(row, p, risk):
+    side = decision(p, risk)
+    actual = row["actual_side"]
+    verdict = ("SKIP" if side=="SKIP" else "PENDING" if actual is None
+               else "CORRECT" if side==actual else "INCORRECT")
+    row.update(forecast=side, verdict=verdict, p_yes=p, p_no=1-p,
+               confidence=2*abs(p-.5), directional_probability=max(p,1-p),
+               reason=None)
+
+
+def _score(root, finals, bundle, pipeline, fusion, *, progress=False, cached=None):
     from .forward_feature_evidence_480 import load_forward_snapshot
     from .signal_fusion_480 import build_signal_vector
     from .final_history import _close_ns, _close_iso, _load_saved_settlement, SettlementIntegrityError
@@ -113,6 +125,13 @@ def _score(root, finals, bundle, pipeline, fusion, *, progress=False):
         if use_fusion and not {"brti_distance_to_strike_bps", "brti_binance_gap_bps"}.issubset(snap.features):
             row["reason"] = "FUSION_INPUTS_UNAVAILABLE"
             continue
+        row["snapshot_sha256"] = snap.snapshot_sha256
+        previous = (cached or {}).get(final.market_ticker)
+        if previous and previous.get("snapshot_sha256") == snap.snapshot_sha256:
+            p = previous.get("p_yes")
+            if isinstance(p, (int, float)) and math.isfinite(p) and 0 <= p <= 1:
+                _apply_probability(row, p, risk)
+                continue
         features.append(FeatureRow(
             market_ticker=final.market_ticker, checkpoint_ts_ns=snap.prediction_ts_ns,
             label_yes=0, features={k:snap.features[k] for k in required},
@@ -135,19 +154,13 @@ def _score(root, finals, bundle, pipeline, fusion, *, progress=False):
                 vector = build_signal_vector(p, snap.features, risk_z=risk)
                 if vector is not None:
                     p = float(fusion.predict(vector))
-            side = decision(p, risk)
-            actual = row["actual_side"]
-            verdict = ("SKIP" if side=="SKIP" else "PENDING" if actual is None
-                       else "CORRECT" if side==actual else "INCORRECT")
-            row.update(forecast=side, verdict=verdict, p_yes=p, p_no=1-p,
-                       confidence=2*abs(p-.5), directional_probability=max(p,1-p),
-                       reason=None)
+            _apply_probability(row, p, risk)
         if progress:
             print(f"Replay {min(start+64,len(features))}/{len(features)} eligible checkpoints", flush=True)
     return rows
 
 
-def replay(root: Path) -> dict:
+def replay(root: Path, *, incremental=False) -> dict:
     from .final_history import _forecasts, _close_ns
     from .live import load_default_model
     from .signal_fusion_480 import load_active_fusion
@@ -157,9 +170,14 @@ def replay(root: Path) -> dict:
     windows = load_windows(root)
     finals = _forecasts(root)
     normal = [f for f in finals if not is_reserved(windows, _close_ns(f))]
-    rows = _score(root, normal, bundle, pipeline, fusion, progress=True)
+    cached = {}
+    if incremental:
+        previous = read_replay(root)
+        if previous.get("cache_schema") == 2:
+            cached = {row["market_ticker"]: row for row in previous["forecasts"]}
+    rows = _score(root, normal, bundle, pipeline, fusion, progress=True, cached=cached)
     # Never report a held-out score in descriptive history.
-    data = dict(summary=summarize(rows), forecasts=rows, mode="CURRENT_REPLAY",
+    data = dict(summary=summarize(rows), forecasts=rows, mode="CURRENT_REPLAY", cache_schema=2,
                 model_hash=bundle.bundle_sha256, model_version=bundle.model_version,
                 fusion_hash=None if fusion is None else fusion.sha256,
                 created_utc=datetime.now(timezone.utc).isoformat(),
@@ -173,14 +191,59 @@ def read_replay(root: Path) -> dict:
     root = Path(root)
     try:
         data = json.loads((root/CACHE).read_text(encoding="utf-8"))
-        bundle, fusion = _identity(root)
-        if (data.get("model_hash") != bundle.bundle_sha256 or
+        # The cached scores were produced by a verified bundle. Check its
+        # active pointer on every request without deserializing the model again.
+        from .signal_fusion_480 import load_active_fusion
+        pointer = json.loads((root/"models/default.json").read_text(encoding="utf-8"))
+        active_hash = pointer["bundle_sha256"]
+        fusion = load_active_fusion(root, active_hash)
+        if (data.get("model_hash") != active_hash or
                 data.get("fusion_hash") != (None if fusion is None else fusion.sha256)):
             raise ValueError("Current predictor changed; regenerate replay")
         return data
-    except (OSError, ValueError, RuntimeError) as exc:
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
         return dict(summary=summarize([]), forecasts=[], mode="CURRENT_REPLAY",
-                    note=f"Replay unavailable or stale: {exc}. Run current_history locally.")
+                    note=f"Replay unavailable or stale: {exc}.")
+
+
+class HistoryReplayController:
+    """One local worker per dashboard; never block the live polling endpoint."""
+
+    def __init__(self, root: Path, interval_seconds: float = 60):
+        self.root = Path(root)
+        self.interval = interval_seconds
+        self.lock = threading.Lock()
+        self.running = False
+        self.last_started = float("-inf")
+        self.error = None
+
+    def _refresh(self):
+        error = None
+        try:
+            replay(self.root, incremental=True)
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+        finally:
+            with self.lock:
+                self.running = False
+                self.error = error
+
+    def get(self):
+        data = read_replay(self.root)
+        now = time.monotonic()
+        with self.lock:
+            if not self.running and now - self.last_started >= self.interval:
+                self.running = True
+                self.last_started = now
+                self.error = None
+                threading.Thread(target=self._refresh, daemon=True,
+                                 name="current-history-replay").start()
+            running, error = self.running, self.error
+        if running:
+            data["note"] = "Refreshing current-model replay · " + data.get("note", "")
+        elif error:
+            data["note"] = "Replay refresh failed: " + error
+        return data
 
 
 def main():

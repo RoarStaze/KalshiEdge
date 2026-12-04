@@ -358,6 +358,8 @@ def read_final_history(root: Path) -> dict[str, Any]:
 def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_vault=None, manual_trader=None, auto_trader=None, paper_scalper=None, strat_trader=None) -> type[BaseHTTPRequestHandler]:
     from .training_cycle import TrainingController, CycleError
     from kalshi_edge.trading.paper import PaperTrader  # lazy: paper imports final_history
+    from .current_history import HistoryReplayController
+    history_replay = HistoryReplayController(root)
     event_chart = EventChart()
     training_controller = controller or TrainingController(root)
     trader = paper_trader if paper_trader is not None else PaperTrader(root)
@@ -860,8 +862,7 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
                     return
                 kind = "image/webp"
             elif self.path == "/api/history/current":
-                from .current_history import read_replay
-                content = json.dumps(read_replay(root), separators=(",", ":"), allow_nan=False).encode("utf-8")
+                content = json.dumps(history_replay.get(), separators=(",", ":"), allow_nan=False).encode("utf-8")
                 kind = "application/json; charset=utf-8"
             elif self.path == "/api/history":
                 content = json.dumps(read_final_history(root), separators=(",", ":"), allow_nan=False).encode("utf-8")

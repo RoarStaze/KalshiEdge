@@ -71,3 +71,19 @@ def test_flip_alert_expires_and_does_not_leak_across_rounds():
     result = assess_reversal_risk(series + extension, now_ns=extension[-1]["prediction_ts_ns"], market_ticker=TICKER)
     assert result["flip_alert"] is None
     assert assess_reversal_risk(series, now_ns=series[-1]["prediction_ts_ns"], market_ticker="KXBTC15M-OTHER")["flip_alert"] is None
+
+
+def test_bookless_display_risk_does_not_enable_execution_monitor():
+    series = [sample(i, p=.82-.009*i) for i in range(16)]
+    for item in series:
+        item["kalshi_yes_bid"] = None
+        item["kalshi_yes_ask"] = None
+    now = series[-1]["prediction_ts_ns"]
+    assert assess_reversal_risk(series, now_ns=now, market_ticker=TICKER)["level"] == "UNAVAILABLE"
+    partial = assess_reversal_risk(series, now_ns=now, market_ticker=TICKER,
+                                   display_only_without_book=True)
+    assert partial["level"] == "HIGH"
+    assert partial["signal_quality"] == "PARTIAL"
+    assert partial["spread_dollars"] is None
+    assert partial["flip_alert"] is None
+    assert partial["live_orders_enabled"] is False
