@@ -59,13 +59,13 @@ if(document.body.dataset.market!=="polymarket"){
   else if(["CONFLICT","CAUTION","FADING"].includes(state))value.classList.add("caution");
   set(value,side&&state!=="MONITORING"&&state!=="UNAVAILABLE"?side+" · "+state:state);
   if(!valid||state==="UNAVAILABLE"){
-   set(riskDetail,"Waiting for fresh, contiguous market evidence.");
+   set(riskDetail,r?.reason||"Waiting for fresh, contiguous market evidence.");
    set(detail,"Waiting for shared market evidence.");
    return;
   }
   const support=Array.isArray(r.support)?r.support.join(", "):"", opposition=Array.isArray(r.opposition)?r.opposition.join(", "):"";
   set(riskDetail,(side?side+" contract · ":"")+(r.reason||"Monitoring")+" · "+(opposition?"Opposing: "+opposition:support?"Supporting: "+support:"No strong confirmation")+" · heuristic");
-  set(detail,side?cents(r.price)+" · 5s "+(r.delta_5s>0?"+":"")+cents(r.delta_5s)+" · 15s "+(r.delta_15s>0?"+":"")+cents(r.delta_15s)+" mid · "+(level==="LOW"?"Aligned":level==="HIGH"?"Reversal warning":"Unconfirmed"):(r.reason||"Monitoring"));
+  set(detail,side?cents(r.price)+" · 5s "+(r.delta_5s>0?"+":"")+cents(r.delta_5s)+" · 15s "+(r.delta_15s>0?"+":"")+cents(r.delta_15s)+" mid · "+(Number.isFinite(r.pullback_dollars)&&r.pullback_dollars>=.015?"Pullback "+cents(r.pullback_dollars):level==="LOW"?"Aligned":level==="HIGH"?"Reversal warning":"Unconfirmed"):(r.reason||"Monitoring"));
  }
  document.addEventListener("kalshiedge:joint-momentum",e=>{joint=e.detail;drawJoint();});
  setInterval(drawJoint,250);drawJoint();
