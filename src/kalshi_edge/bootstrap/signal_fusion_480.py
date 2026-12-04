@@ -291,9 +291,13 @@ def _verified_examples(root: Path, model_hash: str) -> tuple[list[_Example], dic
         "same_model_finals": 0, "eligible": 0, "missing_or_invalid": 0,
         "exclusion_reasons": reasons,
     }
+    from .protected_holdout import load_windows, is_reserved
+    protected_windows = load_windows(root)
     rows: list[_Example] = []
     seen: set[str] = set()
     for final in _forecasts(root):
+        if is_reserved(protected_windows, _close_ns(final)):
+            continue
         if (final.model_hash != model_hash
                 or final.checkpoint_seconds != FINAL_CHECKPOINT_SECONDS):
             continue

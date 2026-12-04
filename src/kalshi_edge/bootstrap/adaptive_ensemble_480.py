@@ -87,8 +87,12 @@ def prior_training_pairs(root: Path, current: FinalForecastRecord) -> list[Train
     root = Path(root).resolve()
     if current.checkpoint_seconds != FINAL_CHECKPOINT_SECONDS:
         return []
+    from .protected_holdout import load_windows, is_reserved
+    protected_windows = load_windows(root)
     pairs: list[TrainingPair] = []
     for final in _forecasts(root):
+        if is_reserved(protected_windows, _close_ns(final)):
+            continue
         if (final.market_ticker == current.market_ticker
                 or final.checkpoint_seconds != FINAL_CHECKPOINT_SECONDS
                 or _close_ns(final) >= current.prediction_ts_ns

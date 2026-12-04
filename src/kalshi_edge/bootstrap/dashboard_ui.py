@@ -346,7 +346,7 @@ footer{font-size:11px;line-height:1.8;color:#849baf;margin-top:24px}
   <div class="card kpi"><div class="kpi-label">Pending settlement</div><div class="kpi-num" id="pending">0</div><div class="kpi-caption">Never counted as incorrect</div></div>
  </div>
  <div class="card history-section">
-  <div class="table-controls"><h3>Recorded final forecasts</h3><label class="subtitle">Show &nbsp;<select class="filter" id="filter"><option value="ALL">All forecasts</option><option value="CORRECT">Correct</option><option value="INCORRECT">Incorrect</option><option value="SKIP">SKIP</option><option value="PENDING">Pending</option></select></label></div>
+  <div class="table-controls"><h3 id="history-title">Current predictor replay</h3><label class="subtitle">History &nbsp;<select class="filter" id="history-mode"><option value="current">Current predictor replay</option><option value="original">Original live forecasts</option></select></label><label class="subtitle">Show &nbsp;<select class="filter" id="filter"><option value="ALL">All forecasts</option><option value="CORRECT">Correct</option><option value="INCORRECT">Incorrect</option><option value="SKIP">SKIP</option><option value="PENDING">Pending</option><option value="UNAVAILABLE">Unavailable</option></select></label></div>
   <div class="table-wrap"><table><thead><tr><th>Market closes (local)</th><th>Market</th><th>Forecast</th><th>Probability</th><th>Confidence</th><th>Settled outcome</th><th>Result</th></tr></thead><tbody id="history-rows"><tr><td colspan="7" class="empty">Awaiting history data…</td></tr></tbody></table></div>
  </div>
 </section>
@@ -537,7 +537,8 @@ function renderHistory(data){
  text("correctness",s.correct+" / "+s.incorrect);
  text("skips",s.skipped);
  text("pending",s.pending_settlement);
- text("history-status",s.total_final_forecasts+" records · Refreshed "+new Date().toLocaleTimeString());
+ text("history-title",data.mode==="CURRENT_REPLAY"?"Current predictor replay":"Recorded final forecasts");
+ text("history-status",data.mode==="CURRENT_REPLAY"?(s.total_final_forecasts+" records · "+(s.unavailable||0)+" unavailable · "+(data.reserved_records||0)+" protected · "+(data.created_utc?new Date(data.created_utc).toLocaleString()+" · ":"")+(data.note||"")):s.total_final_forecasts+" records · Refreshed "+new Date().toLocaleTimeString());
  const filter=el("filter").value,body=el("history-rows");body.replaceChildren();
  const rows=data.forecasts.filter(f=>filter==="ALL"||f.verdict===filter);
  if(!rows.length){const tr=document.createElement("tr");const td=document.createElement("td");td.colSpan=7;td.className="empty";td.textContent="No matching final forecasts yet.";tr.appendChild(td);body.appendChild(tr);return}
@@ -583,9 +584,10 @@ async function refreshLive(){
    liveRefreshPending=false;
  }
 }
-async function refreshHistory(){try{const response=await fetch("/api/history",{cache:"no-store"});if(!response.ok)throw Error("HTTP "+response.status);renderHistory(await response.json())}
+async function refreshHistory(){try{const response=await fetch(el("history-mode")?.value==="original"?"/api/history":"/api/history/current",{cache:"no-store"});if(!response.ok)throw Error("HTTP "+response.status);renderHistory(await response.json())}
 catch(err){text("history-status","Could not refresh: "+err.message)}}
 el("filter")?.addEventListener("change",()=>{if(history)renderHistory(history)});
+el("history-mode")?.addEventListener("change",refreshHistory);
 let trainingStatus=null;
 let trainingActionError="";
 const trainingStages=[

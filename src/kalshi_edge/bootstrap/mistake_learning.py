@@ -184,7 +184,11 @@ def enroll_settled_forecasts(root: Path) -> dict[str, int]:
         "awaiting_settlement": 0,
         "source_errors": 0,
     }
+    from .protected_holdout import load_windows, is_reserved
+    protected_windows = load_windows(root)
     for forecast in _forecasts(root):
+        if is_reserved(protected_windows, _close_ns(forecast)):
+            continue
         try:
             settlement = _load_saved_settlement(root, forecast)
             if settlement is None:

@@ -85,7 +85,11 @@ def read_verified_cases(root: Path) -> list[Case]:
     """No reconstructed snapshots and no dataset labels; official results only."""
     root=Path(root).resolve()
     cases:list[Case]=[]
+    from .protected_holdout import load_windows, is_reserved
+    protected_windows = load_windows(root)
     for final in _forecasts(root):
+        if is_reserved(protected_windows, _close_ns(final)):
+            continue
         if final.checkpoint_seconds!=FINAL_CHECKPOINT_SECONDS or not _valid(final.p_yes):
             continue
         if not 0<=final.p_yes<=1:

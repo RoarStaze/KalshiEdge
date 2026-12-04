@@ -325,6 +325,8 @@ def _verified_dataset_metadata(root: Path) -> tuple[Path, Path, Path, tuple[str,
     input_hashes["derived/features.provenance.json"] = _sha256_file(provenance_path)
     input_hashes["manifests/dataset/features.parquet.manifest.json"] = _sha256_file(manifest_path)
 
+    from .protected_holdout import assert_training_dataset_clean
+    assert_training_dataset_clean(root, dataset_path)
     return dataset_path, manifest_path, provenance_path, feature_names, input_hashes
 
 
