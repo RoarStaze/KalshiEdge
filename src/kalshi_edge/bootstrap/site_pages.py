@@ -7,6 +7,7 @@ No AutoTrader controls or credential inputs are injected into any route.
 from __future__ import annotations
 
 from .site_motion import MOTION_STYLE, MOTION_MARKUP, MOTION_SCRIPT
+from . import cheap_reversal_ui
 
 
 # Only /train receives these helpers. API credential pages must never
@@ -397,7 +398,6 @@ NAV = """<nav class="site-nav" aria-label="Primary navigation">
  <a class="site-nav-link" href="/trade">Trade</a>
  <a class="site-nav-link" href="/train">Train</a>
  <a class="site-nav-link" href="/history">History</a>
- <a class="site-nav-link" href="/strat">Strat</a>
  <a class="site-nav-link" href="/api">API</a>
 </nav>"""
 
@@ -434,13 +434,13 @@ def render_site_page(page: str, section: str) -> str:
         if page.count(base_helpers) != 1:
             raise ValueError("Train cache hook missing from dashboard")
         page = page.replace(base_helpers, TRAIN_STATUS_SESSION_HELPERS, 1)
-    page = page.replace('</style>', STYLE + MOTION_STYLE + MARKET_SELECTOR_STYLE + '\n</style>', 1)
+    page = page.replace('</style>', STYLE + MOTION_STYLE + MARKET_SELECTOR_STYLE + cheap_reversal_ui.STYLE + '\n</style>', 1)
     page = page.replace('<body>', f'<body data-page="{section}">\n' + MOTION_MARKUP, 1)
     page = page.replace('<header>', '<header class="site-header">', 1)
     old_brand = "<div class=\"identity\"><div class=\"mark\" aria-hidden=\"true\">K</div><div><div class=\"name\">KALSHIEDGE</div><div class=\"tag\">BTC · 15-MINUTE RESEARCH</div></div></div>"
     if page.count(old_brand) != 1:
         raise ValueError("Dashboard brand changed: cannot safely insert market selector")
-    page = page.replace(old_brand, render_market_selector("bitcoin"), 1)
+    page = page.replace(old_brand, '<div class="predictor-picker-group">' + render_market_selector("bitcoin") + cheap_reversal_ui.SELECTOR + "</div>", 1)
     # The AutoTrader UI is intentionally not installed on this page. Remove the
     # old launcher too, while preserving the signed order and train endpoints.
     old_link = '<a href="http://127.0.0.1:8898/" title="Open local paper-only AutoTrader (start it separately)">AutoTrader (paper)</a>'
@@ -525,5 +525,14 @@ def render_site_page(page: str, section: str) -> str:
         '<script>\n(function(){\n if(document.body.dataset.page !== "trade")return;\n const byId=id=>document.getElementById(id);',
         1,
     )
-    page = page.replace('</body>', MOTION_SCRIPT + '\n</body>', 1)
+    if section == "trade":
+        marker = '<div class="direction waiting" id="direction">'
+        if page.count(marker) != 1 or page.count("function renderLive(data){") != 1 or page.count("function invalidateLiveForecast(reason){") != 1:
+            raise ValueError("Cannot safely insert reversal view")
+        page = page.replace(marker, cheap_reversal_ui.PANEL + marker, 1)
+        page = page.replace("function renderLive(data){",
+                            cheap_reversal_ui.RENDER + "\nfunction renderLive(data){\n renderCheapReversal(data);", 1)
+        page = page.replace("function invalidateLiveForecast(reason){",
+                            "function invalidateLiveForecast(reason){\n renderCheapReversal({status:'DEGRADED'});", 1)
+    page = page.replace('</body>', (cheap_reversal_ui.SCRIPT if section == 'trade' else '') + MOTION_SCRIPT + '\n</body>', 1)
     return page

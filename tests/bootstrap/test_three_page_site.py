@@ -15,14 +15,17 @@ from kalshi_edge.bootstrap.site_pages import render_site_page
 from kalshi_edge.bootstrap.final_history import _make_handler
 
 
-def test_navigation_has_five_real_paths_and_active_link():
+def test_navigation_has_four_real_paths_and_active_link():
     template=integrate_manual_trade(integrate_round_price_hero(PAGE))
     for section in ("trade", "train", "history", "api"):
         page=render_site_page(template,section)
         assert f'data-page="{section}"' in page
         assert f'<title>KalshiEdge · {"API" if section == "api" else section.title()}</title>' in page
-        assert page.count('class="site-nav-link') == 5
-        assert 'href="/strat"' in page
+        assert page.count('class="site-nav-link') == 4
+        assert 'href="/strat"' not in page
+        assert 'id="predictor-picker"' in page
+        assert 'href="/trade?predictor=standard"' in page
+        assert 'href="/trade?predictor=reversal"' in page
         for other in ("trade","train","history","api"):
             assert f'href="/{other}"' in page
         assert f'aria-current="page">{"API" if section == "api" else section.title()}</a>' in page
@@ -129,3 +132,12 @@ def test_train_new_69_percent_gate_is_distinguished_from_legacy_strength():
     assert '.training-comparison-note{grid-column:1/-1}' in PAGE
     assert 'gatePercent+"% historical strength gate"' not in PAGE
     assert 'Math.round(gateConfidence*100):69' not in PAGE
+
+
+def test_reversal_panel_is_trade_only_and_read_only():
+    template=integrate_manual_trade(integrate_round_price_hero(PAGE))
+    trade=render_site_page(template,"trade")
+    assert 'id="cheap-reversal-panel"' in trade
+    assert 'renderCheapReversal(data);' in trade
+    assert "NOT TRAINED" in trade
+    assert 'id="cheap-reversal-panel"' not in render_site_page(template,"history")

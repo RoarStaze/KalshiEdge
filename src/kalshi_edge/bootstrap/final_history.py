@@ -28,7 +28,6 @@ from .arctic_theme import apply_arctic_theme
 from .pbr_theme import DASHBOARD_CSP, renderer_asset
 from .round_price_ui import integrate_round_price_hero
 from .site_pages import render_site_page
-from .strat_ui import render_value_strat_page
 from kalshi_edge.gold.research_ui import render_gold_page
 from kalshi_edge.gold.experiment import gold_experiment_status
 from kalshi_edge.weather.research_ui import render_weather_page
@@ -383,7 +382,6 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
     )
 
     strat = strat_trader
-    strat_page = apply_arctic_theme(render_value_strat_page()).encode("utf-8")
 
     # Build the three local routes once. Do not inject AutoTrader UI;
     # legacy signed API routes remain available to authorized localhost tools.
@@ -442,20 +440,8 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
                     raise ValueError("Invalid Strat action size")
                 payload = json.loads(self.rfile.read(length))
                 if self.path == "/api/strat/arm":
-                    if (not isinstance(payload, dict)
-                            or not {"amount"} <= set(payload)
-                            or not set(payload) <= {
-                                "amount", "exploratory_ignore_negative_evidence"
-                            }
-                            or not isinstance(payload["amount"], str)):
-                        raise ValueError("Strat arm accepts a dollar amount and optional paper research flag")
-                    explore = payload.get("exploratory_ignore_negative_evidence", False)
-                    if type(explore) is not bool:
-                        raise ValueError("Paper research flag must be a boolean")
-                    result = strat.arm(
-                        payload["amount"],
-                        exploratory_ignore_negative_evidence=explore,
-                    )
+                    self._json(410, {"error": "Legacy strategy retired; reversal research is read-only"})
+                    return
                 elif self.path == "/api/strat/pause":
                     if payload != {}:
                         raise ValueError("Strat pause accepts no overrides")
@@ -834,8 +820,8 @@ def _make_handler(root: Path, controller=None, *, paper_trader=None, credential_
                 self._local_redirect("/api")
                 return
             if path == "/strat":
-                content = strat_page
-                kind = "text/html; charset=utf-8"
+                self._local_redirect("/trade?predictor=reversal")
+                return
             elif path in ("/trade", "/train", "/history", "/api"):
                 content = routed_pages[path[1:]]
                 kind = "text/html; charset=utf-8"
