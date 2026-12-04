@@ -116,7 +116,7 @@ def _render_shared_page(section, trade_template=None):
         from .scalp_paper_ui import integrate_paper_scalp
         trade_template = integrate_paper_scalp(integrate_api_credentials(
             integrate_manual_trade(integrate_round_price_hero(PAGE))))
-    page = render_site_page(trade_template, section)
+    page = render_site_page(trade_template, section, include_predictor=False)
     # No Kalshi JS, network polling, inline event handlers, or order submission
     # survives on this route. Apply the shared Arctic theme after this function.
     page = re.sub(r"<script\b[^>]*>[\s\S]*?</script\s*>", "", page, flags=re.I)
