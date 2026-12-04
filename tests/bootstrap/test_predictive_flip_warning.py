@@ -106,6 +106,7 @@ def test_browser_renders_only_up_down_or_monitoring_when_live():
     end = PAGE.index("function renderLive(data){", start)
     body = PAGE[start:end]
     harness = r'''
+const document={body:{dataset:{page:"trade",market:"polymarket"}}};
 const nodes={};
 const el=id=>nodes[id]||(nodes[id]={textContent:"",className:""});
 const text=(id,value)=>{el(id).textContent=String(value)};

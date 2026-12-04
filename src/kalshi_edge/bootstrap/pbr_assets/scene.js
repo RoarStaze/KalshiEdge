@@ -338,11 +338,13 @@ export function startScene(T,Reflector,canvas,onFailure){
  function fail(e){if(failed)return;failed=true;try{dispose();}finally{onFailure(e);}}
  function draw(now){
   raf=0;if(stopped||failed||document.hidden)return;
+  // Reserve browser time for input and navigation without changing scene quality.
+  if(document.body.dataset.keWorkspace==="true"&&!reduced()&&frames>0&&now-last<1000/30-1){raf=requestAnimationFrame(draw);return;}
   try{
    const dt=clamp((now-last)/1000,0,.05);last=now;const k=1-Math.exp(-dt*3);mx+=(px-mx)*k;my+=(py-my)*k;
    if(reduced()){mx=0;my=0;}camera.position.set(mx*.14,-1.5+my*.06,20.5);camera.lookAt(camera.position.x,camera.position.y,0);
    updatePalette(now);ribbon.update(phase(now));capture(now);renderer.shadowMap.needsUpdate=true;renderCinematic();
-   if(frames===0){const error=renderer.getContext().getError();if(error!==0)throw Error("PBR draw error "+error);}
+   if(frames===0){const gl=renderer.getContext();if(document.body.dataset.keWorkspace==="true")gl.finish();const error=gl.getError();if(error!==0)throw Error("PBR draw error "+error);}
    canvas.classList.add("ke-ready");status.setAttribute("data-ke-renderer","three-pbr-r180");status.setAttribute("data-ke-architecture","pbr-hall-v28");
    status.setAttribute("data-ke-frame",String(++frames));status.setAttribute("data-ke-time",phase(now).toFixed(3));status.setAttribute("data-ke-motion",reduced()?"reduced":"live");status.setAttribute("data-ke-heartbeat",String(Math.round(now)));
    if(!reduced())raf=requestAnimationFrame(draw);
@@ -354,6 +356,6 @@ export function startScene(T,Reflector,canvas,onFailure){
  listen(document,"visibilitychange",()=>{if(document.hidden)stop();else start();});listen(mq,"change",()=>start());
  listen(window,"pagehide",()=>{save();stop();});listen(window,"pageshow",start);
  listen(canvas,"webglcontextlost",e=>{e.preventDefault();fail(Error("PBR context lost"));});
- try{resize();if(saved)status.setAttribute("data-ke-scene-restored","true");start();}catch(e){fail(e);}
+ try{resize();if(saved)status.setAttribute("data-ke-scene-restored","true");status.setAttribute("data-ke-stage","first-frame");start();}catch(e){fail(e);}
  return {dispose};
 }

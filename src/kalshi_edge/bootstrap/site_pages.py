@@ -326,6 +326,26 @@ body[data-page="api"] .section-intro{display:none!important}
 # No JavaScript timers, remote assets or trading/data paths are involved.
 # Shared native dropdown: one navigation surface, no JS state or browser storage.
 MARKET_SELECTOR_STYLE = r"""
+.venue-market-pickers{display:flex;align-items:center;gap:8px;position:relative;z-index:65;min-width:0;width:max-content;max-width:100%}
+.venue-market-pickers .market-picker{min-width:0;max-width:none;margin:0}
+.venue-market-pickers .market-picker summary{gap:7px;padding:8px 10px}
+.venue-market-pickers .market-picker-copy{min-width:0}
+.venue-market-pickers .market-picker-current{white-space:nowrap}
+.venue-market-pickers .market-picker-symbol{width:31px;height:31px}
+.venue-market-pickers .market-picker-menu{min-width:150px}
+.venue-market-pickers [data-exchange-selected]{width:166px;flex:none}
+.venue-market-pickers [data-market-selected]{width:122px;flex:none;align-self:flex-end}
+.venue-market-pickers [data-market-selected] summary{padding:6px 8px;gap:5px}
+.venue-market-pickers [data-market-selected] .market-picker-symbol{width:22px;height:22px;font-size:13px}
+.venue-market-pickers [data-market-selected] .market-picker-label{font-size:8px;letter-spacing:1px}
+.venue-market-pickers [data-market-selected] .market-picker-current{font-size:12px}
+@media(max-width:650px){.venue-market-pickers [data-exchange-selected]{width:124px}
+.venue-market-pickers [data-market-selected]{width:98px}}
+@media(max-width:1450px){.site-header{grid-template-columns:minmax(0,1fr) auto;row-gap:10px}
+.site-header>.site-nav{grid-column:1/-1;grid-row:2;justify-self:center}
+.site-header>.header-right{grid-column:2;grid-row:1}}
+@media(max-width:650px){.venue-market-pickers{gap:5px}.venue-market-pickers .market-picker summary{padding:6px;gap:5px}
+.venue-market-pickers .market-picker-symbol{display:none}.venue-market-pickers .market-picker-current{font-size:12px}}
 .market-picker{position:relative;z-index:60;width:max-content;max-width:100%;min-width:178px}
 .market-picker summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:12px;
  padding:9px 13px;border:1px solid rgba(51,212,166,.42);border-radius:13px;
@@ -363,35 +383,106 @@ body[data-market="gold"] .market-picker-menu a[aria-current="true"]{
  .market-picker-current{font-size:12px}.market-picker-label{font-size:8px}
  .market-picker-menu{min-width:170px}
 }
+
+/* Flat, crisp vector marks; no nested badges or Arctic outlines. */
+html body .venue-market-pickers .market-picker-symbol[class*="picker-icon-"]{
+ background:transparent!important;color:inherit!important;box-shadow:none!important;
+ border:0!important;outline:0!important;border-radius:0!important;padding:0!important;
+ overflow:visible;display:grid;place-items:center;flex:none}
+html body .venue-market-pickers .market-picker-symbol svg{
+ display:block;width:100%;height:100%;max-width:100%;max-height:100%;
+ border:0!important;outline:0!important;box-shadow:none!important;background:none!important}
+html body .venue-market-pickers summary .market-picker-symbol{width:30px;height:30px}
+html body .venue-market-pickers [data-market-selected] summary .market-picker-symbol{width:22px;height:22px}
+html body .venue-market-pickers .market-picker-menu .market-picker-symbol{width:21px;height:21px}
+html body .venue-market-pickers .picker-icon-bitcoin{aspect-ratio:1/1;flex-shrink:0;overflow:visible}
+html body .venue-market-pickers .picker-icon-bitcoin svg{aspect-ratio:1/1;overflow:visible;flex-shrink:0}
+html body .venue-market-pickers .market-picker-menu a{gap:9px}
+html body .venue-market-pickers .market-picker-menu a[aria-current="true"]{background:#ffffff0c;color:#fff}
+html body .venue-market-pickers .market-picker-menu a[aria-current="true"]::after{color:#9eb1c7}
+@media(max-width:650px){html body .venue-market-pickers summary .market-picker-symbol{display:none}}
+/* Fit the complete desktop header in one row; preserve every original mark. */
+@media(min-width:1050px){
+ html body .site-header:has(>.venue-market-pickers){grid-template-columns:max-content minmax(0,1fr) max-content;align-items:center;gap:12px;row-gap:0;padding-block:12px}
+ html body .site-header>.venue-market-pickers{grid-column:1;grid-row:1;align-items:center;gap:8px;flex-wrap:nowrap}
+ html body .site-header>.site-nav{grid-column:2;grid-row:1;justify-self:center;width:max-content;max-width:100%;gap:3px;padding:4px;align-items:center}
+ html body .site-header>.site-nav .site-nav-link{min-width:0;padding:10px 14px;white-space:nowrap}
+ html body .site-header>.header-right{grid-column:3;grid-row:1;justify-self:end;gap:7px}
+ html body .venue-market-pickers [data-exchange-selected]{width:148px}
+ html body .venue-market-pickers [data-market-selected]{width:118px;align-self:center}
+ html body .venue-market-pickers .predictor-picker{width:128px;align-self:center}
+ html body .venue-market-pickers .market-picker summary{height:44px;padding:6px 8px;gap:6px}
+ html body .venue-market-pickers summary .market-picker-symbol{width:24px;height:24px}
+ html body .venue-market-pickers [data-market-selected] summary .market-picker-symbol{width:24px;height:24px}
+ html body .venue-market-pickers .predictor-picker summary .market-picker-symbol{width:24px;height:24px}
+}
+@media(min-width:1050px) and (max-width:1199px){
+ html body .site-header:has(>.venue-market-pickers){gap:8px}
+ html body .site-header>.site-nav .site-nav-link{padding-inline:9px;font-size:11px}
+ html body .site-header>.header-right{gap:5px;font-size:10px}
+ html body .site-header>.header-right .chip{font-size:9px;padding-inline:6px}
+ html body .venue-market-pickers{gap:5px}
+ html body .venue-market-pickers [data-exchange-selected]{width:133px}
+ html body .venue-market-pickers [data-market-selected]{width:105px}
+ html body .venue-market-pickers .predictor-picker{width:117px}
+}
+
 """
 
 
+# Local vector assets: no third-party requests, fonts, or browser downloads.
+# Exchange marks reference https://kalshi.com/brandkit and https://polymarket.com/brand.
+# Kalshi selector uses a custom non-official exchange emblem; no wordmark is cropped.
+_PICKER_ICONS = {
+    "kalshi": '<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M5 24V8h4v16Z" fill="#00DD94"/><path d="M11 16 22 5h6L17 16l11 11h-6Z" fill="#00DD94"/><path d="M19 16l7-7v14Z" fill="#00DD94" opacity=".35"/></svg>',
+    "polymarket": '<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M7.8 11 24 6.2v19.6L7.8 21ZM7.8 11 24 16 7.8 21" fill="none" stroke="#6B8BFF" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    "bitcoin": '<svg viewBox="-2 -2 36 36" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false"><circle cx="16" cy="16" r="16" fill="#F7931A"/><g transform="rotate(14 16 16)" stroke="#fff" stroke-width="2.1" fill="none" stroke-linecap="square" stroke-linejoin="round"><path d="M10.2 9.7h8.3a3.2 3.2 0 0 1 0 6.4h-5.4m0-6.4v12.7m0-6.3h6.4a3.2 3.2 0 0 1 0 6.4h-9.3M14 6.5v3m4.4-3v3M14 22.5v3m4.4-3v3"/></g></svg>',
+    "gold": '<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="m10 6 12 0 3 8H7Z" fill="#F8D57D"/><path d="m4 17 11 0 3 9H1Z" fill="#D5A64A"/><path d="m19 17 9 0 3 9H16Z" fill="#F6C761"/><path d="M10 6 7 14h18M4 17l-3 9h17M19 17l-3 9h15" fill="none" stroke="#FFE7A8" stroke-width=".8" stroke-linejoin="round"/></svg>',
+    "weather": '<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><g stroke="#F9C65F" stroke-width="1.7" stroke-linecap="round"><path d="M12 2v3M3 6l2 2M1 13h3M21 6l-2 2"/><circle cx="12" cy="13" r="6.2" fill="#F9C65F" stroke="none"/></g><path d="M10 27a5.8 5.8 0 1 1 .3-11.5 8.2 8.2 0 0 1 15.3 2.1A4.8 4.8 0 0 1 26 27Z" fill="#D9EEFC" stroke="#87BFE7" stroke-width="1"/></svg>',
+}
+
+
+def _picker_icon(key: str) -> str:
+    return f'<span class="market-picker-symbol picker-icon-{key}" aria-hidden="true">{_PICKER_ICONS[key]}</span>'
+
+
 def render_market_selector(market: str) -> str:
-    """Native keyboard-accessible switcher; routes, never mutates trading state."""
-    market_labels = {
-        "bitcoin": ("Bitcoin", "₿"),
-        "gold": ("Gold", "Au"),
-        "weather": ("Weather", "☁"),
+    """Independent exchange and market controls, scoped to implemented routes."""
+    venues = {
+        "kalshi": ("Kalshi", "K", "/trade"),
+        "polymarket": ("Polymarket", "P", "/polymarket"),
     }
-    if market not in market_labels:
+    kalshi_markets = {
+        "bitcoin": ("Bitcoin", "₿", "/trade"),
+        "gold": ("Gold", "Au", "/gold"),
+        "weather": ("Weather", "☁", "/weather"),
+    }
+    exchange = "polymarket" if market == "polymarket" else "kalshi"
+    selected = "bitcoin" if exchange == "polymarket" else market
+    markets = {"bitcoin": ("Bitcoin", "₿", "/polymarket")} if exchange == "polymarket" else kalshi_markets
+    if selected not in markets:
         raise ValueError("Unrecognized KalshiEdge market")
-    title, mark = market_labels[market]
-    bitcoin_active = ' aria-current="true"' if market == "bitcoin" else ""
-    gold_active = ' aria-current="true"' if market == "gold" else ""
-    weather_active = ' aria-current="true"' if market == "weather" else ""
-    return (
-        f'<details class="market-picker" data-market-selected="{market}">'
-        f'<summary aria-label="Market selector, currently {title}">'
-        f'<span class="market-picker-symbol" aria-hidden="true">{mark}</span>'
-        '<span class="market-picker-copy"><span class="market-picker-label">MARKET</span>'
-        f'<span class="market-picker-current">{title}</span></span>'
-        '<span class="market-picker-chevron" aria-hidden="true">⌄</span></summary>'
-        '<div class="market-picker-menu" role="group" aria-label="Available markets">'
-        f'<a href="/trade"{bitcoin_active}>Bitcoin</a>'
-        f'<a href="/gold"{gold_active}>Gold</a>'
-        f'<a href="/weather"{weather_active}>Weather</a>'
-        '</div></details>'
-    )
+
+    def picker(label, key, options):
+        title, mark, _ = options[key]
+        attr = "data-exchange-selected" if label == "EXCHANGE" else "data-market-selected"
+        links = "".join(
+            f'<a href="{url}"' + (' aria-current="true"' if k == key else '') + f'>{_picker_icon(k)}<span>{name}</span></a>'
+            for k, (name, _, url) in options.items()
+        )
+        return (
+            f'<details class="market-picker" {attr}="{key}">'
+            f'<summary aria-label="{label.title()} selector, currently {title}">'
+            + _picker_icon(key)
+            + f'<span class="market-picker-copy"><span class="market-picker-label">{label}</span>'
+            f'<span class="market-picker-current">{title}</span></span>'
+            '<span class="market-picker-chevron" aria-hidden="true">⌄</span></summary>'
+            f'<div class="market-picker-menu" role="group" aria-label="Available {label.lower()} options">'
+            + links + '</div></details>'
+        )
+
+    return ('<div class="venue-market-pickers">' + picker("EXCHANGE", exchange, venues)
+            + picker("MARKET", selected, markets) + '</div>')
 
 
 NAV = """<nav class="site-nav" aria-label="Primary navigation">
@@ -413,7 +504,7 @@ PAGE_META = {
 }
 
 
-def render_site_page(page: str, section: str) -> str:
+def render_site_page(page: str, section: str, *, include_predictor: bool = True) -> str:
     """Present Trade / Train / History as real local routes, preserving API IDs."""
     if section not in PAGE_META:
         raise ValueError("Unknown page route")
@@ -440,7 +531,10 @@ def render_site_page(page: str, section: str) -> str:
     old_brand = "<div class=\"identity\"><div class=\"mark\" aria-hidden=\"true\">K</div><div><div class=\"name\">KALSHIEDGE</div><div class=\"tag\">BTC · 15-MINUTE RESEARCH</div></div></div>"
     if page.count(old_brand) != 1:
         raise ValueError("Dashboard brand changed: cannot safely insert market selector")
-    page = page.replace(old_brand, '<div class="predictor-picker-group">' + render_market_selector("bitcoin") + cheap_reversal_ui.SELECTOR + "</div>", 1)
+    picker = render_market_selector("bitcoin")
+    if include_predictor:
+        picker = picker[:-6] + cheap_reversal_ui.SELECTOR + "</div>"
+    page = page.replace(old_brand, picker, 1)
     # The AutoTrader UI is intentionally not installed on this page. Remove the
     # old launcher too, while preserving the signed order and train endpoints.
     old_link = '<a href="http://127.0.0.1:8898/" title="Open local paper-only AutoTrader (start it separately)">AutoTrader (paper)</a>'
@@ -525,7 +619,7 @@ def render_site_page(page: str, section: str) -> str:
         '<script>\n(function(){\n if(document.body.dataset.page !== "trade")return;\n const byId=id=>document.getElementById(id);',
         1,
     )
-    if section == "trade":
+    if section == "trade" and include_predictor:
         marker = '<div class="direction waiting" id="direction">'
         if page.count(marker) != 1 or page.count("function renderLive(data){") != 1 or page.count("function invalidateLiveForecast(reason){") != 1:
             raise ValueError("Cannot safely insert reversal view")
@@ -534,5 +628,5 @@ def render_site_page(page: str, section: str) -> str:
                             cheap_reversal_ui.RENDER + "\nfunction renderLive(data){\n renderCheapReversal(data);", 1)
         page = page.replace("function invalidateLiveForecast(reason){",
                             "function invalidateLiveForecast(reason){\n renderCheapReversal({status:'DEGRADED'});", 1)
-    page = page.replace('</body>', (cheap_reversal_ui.SCRIPT if section == 'trade' else '') + MOTION_SCRIPT + '\n</body>', 1)
+    page = page.replace('</body>', (cheap_reversal_ui.SCRIPT if section == 'trade' and include_predictor else '') + MOTION_SCRIPT + '\n</body>', 1)
     return page

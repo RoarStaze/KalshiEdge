@@ -193,6 +193,7 @@ function startSoftware3D(reason){
  if(!ctx){document.documentElement.setAttribute("data-ke-renderer","unavailable");console.error("KalshiEdge 3D: no rendering context",reason);return;}
  canvas.replaceWith(surface);
  const status=document.documentElement;
+ status.removeAttribute("data-ke-frame");status.setAttribute("data-ke-stage","software-building");
  status.setAttribute("data-ke-renderer","software-3d");status.setAttribute("data-ke-renderer-reason",reason);
  console.warn("KalshiEdge: using live software 3D renderer",reason);
  const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
@@ -1045,6 +1046,7 @@ function draw(now){
   status.setAttribute("data-ke-architecture","gallery-v26");
   if(atmosphere)atmosphere.finish();
   if(frames===0){
+   if(document.body.dataset.keWorkspace==="true")gl.finish();
    const error=gl.getError();
    if(error!==gl.NO_ERROR){lost=true;stop();startSoftware3D("WebGL draw error "+error);return;}
    status.setAttribute("data-ke-renderer","webgl-3d");status.removeAttribute("data-ke-renderer-reason");

@@ -1,12 +1,12 @@
 """BTC-only predictor selection. The reversal panel is read-only."""
 STYLE = """
-.predictor-picker-group{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
-.predictor-picker-group .market-picker{min-width:0;flex:0 0 auto}
-.predictor-picker-group .market-picker summary{gap:8px;padding:7px 10px}
-.predictor-picker-group .market-picker-symbol{width:24px;height:24px;font-size:14px}
-.predictor-picker .market-picker-copy{min-width:78px}
-.predictor-picker .market-picker-current{white-space:nowrap}
-.predictor-picker .market-picker-menu{min-width:178px}
+.venue-market-pickers .predictor-picker{width:140px;flex:none;align-self:flex-end}
+.venue-market-pickers .predictor-picker summary{padding:6px 8px;gap:5px}
+html body .venue-market-pickers .predictor-picker summary .market-picker-symbol{width:22px;height:22px}
+.venue-market-pickers .predictor-picker .market-picker-label{font-size:8px;letter-spacing:1px}
+.venue-market-pickers .predictor-picker .market-picker-current{font-size:12px}
+.venue-market-pickers .predictor-picker .market-picker-menu{min-width:150px}
+@media(max-width:650px){.venue-market-pickers:has(.predictor-picker){flex-wrap:wrap;width:100%}.venue-market-pickers .predictor-picker{width:108px}}
 .cheap-reversal-panel{display:none}
 body[data-page="trade"][data-predictor="reversal"] .cheap-reversal-panel{display:block;margin-top:12px}
 body[data-page="trade"][data-predictor="reversal"] .forecast :is(#direction,#direction-caption,.confidence-row,.progress,#confidence-note,#record-details){display:none!important}
@@ -18,14 +18,10 @@ body[data-page="trade"][data-predictor="reversal"] .forecast :is(#direction,#dir
 .cr-grid span{display:block;font-size:10px;color:#a9bdca}
 .cr-grid strong{display:block;font-size:clamp(15px,3cqw,25px);margin-top:5px;color:#eff2f7}
 .cr-note{font-size:11px;line-height:1.45;color:#bacbd8;margin:8px 0}
-@media(max-width:1300px){body[data-page] .site-header:has(.predictor-picker-group){grid-template-columns:minmax(0,1fr) auto;row-gap:10px}
-body[data-page] .site-header:has(.predictor-picker-group) .site-nav{grid-column:1/-1;grid-row:2;justify-self:center}
-body[data-page] .site-header:has(.predictor-picker-group) .header-right{grid-column:2;grid-row:1}}
-@media(max-width:700px){.predictor-picker-group{gap:5px}.predictor-picker-group .market-picker summary{padding:5px 7px}.predictor-picker-group .market-picker-symbol{display:none}}
 """
 SELECTOR = """
 <details class="market-picker predictor-picker" id="predictor-picker">
- <summary aria-label="Predictor selector"><span class="market-picker-symbol" aria-hidden="true">P</span>
+ <summary aria-label="Predictor selector"><span class="market-picker-symbol picker-icon-predictor" aria-hidden="true"><svg viewBox="0 0 32 32" focusable="false"><path d="M4 25V7m0 18h24" fill="none" stroke="#a6bdce" stroke-width="1.7" stroke-linecap="round"/><path d="m7 20 6-8 6 5 8-11m-6 0h6v6" fill="none" stroke="#73dfc0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
  <span class="market-picker-copy"><span class="market-picker-label">PREDICTOR</span><span class="market-picker-current" id="predictor-current">Standard</span></span><span class="market-picker-chevron" aria-hidden="true">⌄</span></summary>
  <div class="market-picker-menu" role="group" aria-label="Available predictors">
  <a href="/trade?predictor=standard" data-predictor-choice="standard" aria-current="true">Standard</a>

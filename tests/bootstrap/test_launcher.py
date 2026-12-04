@@ -100,7 +100,7 @@ def test_one_terminal_launcher_starts_both_services_and_stops_children(tmp_path,
     assert spawned == [
         ["final-history", "--port", "8899"], ["predict-live"], ["weather-watch"],
     ]
-    assert opened == ["http://127.0.0.1:8899/"]
+    assert opened == ["http://127.0.0.1:8899/workspace"]
     assert fake_history.stopped
     assert fake_predictor.stopped
     assert fake_weather.stopped

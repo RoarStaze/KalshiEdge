@@ -73,7 +73,12 @@ def test_dashboard_shows_subcent_prices_and_precise_odds_not_rounded_whole_cents
     page = integrate_manual_trade(PAGE)
     assert "priceCents(value.up_ask)" in page
     assert "priceCents(value.down_ask)" in page
-    assert "probabilityPercent(value.unit_price)" in page
+    # Quote price retains sub-cent precision; odds report fee-inclusive
+    # break-even rather than implying a quoted price is a forecast.
+    assert "priceCents(value.unit_price)" in page
+    assert 'shown("manual-odds",feeInclusiveOdds(value));' in page
+    assert '(100*debit/payout).toLocaleString("en-US",{maximumFractionDigits:2})' in page
+    assert 'shown("manual-payout","+"+money(value.maximum_payout))' in page
     assert "Math.round(Number(value.down_ask)*100)" not in page
     assert "Math.round(Number(value.unit_price)*100)" not in page
     assert 'money(value.maximum_payout)' in page

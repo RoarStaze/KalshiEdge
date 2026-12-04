@@ -57,7 +57,7 @@ def test_position_banner_renders_verified_up_down_and_stale_states_in_node():
     js = PAGE[start:end]
     harness = r'''
 const nodes={
-  "lock-banner":{className:""},
+  "lock-banner":{className:"",dataset:{}},
   "lock-heading":{textContent:""},
   "lock-description":{className:"",textContent:""}
 };
@@ -105,7 +105,7 @@ def test_position_banner_shows_verified_sold_and_signed_realized_pnl():
     end = PAGE.index("function renderScalpMonitor(data){", start)
     js = PAGE[start:end]
     harness = r'''
-const nodes={"lock-banner":{className:""},"lock-heading":{textContent:""},
+const nodes={"lock-banner":{className:"",dataset:{}},"lock-heading":{textContent:""},
              "lock-description":{className:"",textContent:""}};
 const el=id=>nodes[id];
 const text=(id,value)=>{nodes[id].textContent=String(value)};

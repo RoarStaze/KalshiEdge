@@ -24,7 +24,13 @@ def test_market_picker_includes_weather_and_preserves_selected_market(market):
     assert 'href="/weather"' in markup
     assert "Weather" in markup
     assert f'data-market-selected="{market}"' in markup
-    assert markup.count('aria-current="true"') == 1
+    # Each independent selector has exactly one selected option.
+    import re
+    groups = re.findall(r'<details class="market-picker"[^>]*>[\s\S]*?</details>', markup)
+    assert len(groups) == 2
+    assert all(group.count('aria-current="true"') == 1 for group in groups)
+    assert 'data-exchange-selected="kalshi"' in groups[0]
+    assert f'data-market-selected="{market}"' in groups[1]
 
 
 @pytest.mark.parametrize("section", ["forecast", "train", "history", "data"])
