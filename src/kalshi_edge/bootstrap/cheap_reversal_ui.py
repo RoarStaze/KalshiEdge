@@ -42,11 +42,11 @@ PANEL = """
   <div><span>Gross payout multiple</span><strong id="cr-multiple">—</strong></div>
   <div><span>Standard-model side probability</span><strong id="cr-prob">—</strong></div>
   <div><span>Gross model edge (before costs)</span><strong id="cr-edge">—</strong></div>
-  <div><span>Fitted reversal probability</span><strong id="cr-fitted">NOT TRAINED</strong></div>
+  <div><span>Development settlement estimate</span><strong id="cr-fitted">NOT TRAINED</strong></div>
   <div><span>Quoted depth (not fill)</span><strong id="cr-depth">—</strong></div>
  </div>
  <p class="cr-note" id="cr-note">Waiting for healthy live evidence. Scans both sides from 1–20¢.</p>
- <p class="cr-note">Research only. No validated reversal model or automatic orders. Existing Standard AutoTrade is independent of this selector; manage it with the existing Auto controls.</p>
+ <p class="cr-note">Research only. Fitted estimates are not validated for trading. No automatic reversal orders. Existing Standard AutoTrade is independent of this selector; manage it with the existing Auto controls.</p>
 </section>
 """
 SCRIPT = """
@@ -89,8 +89,8 @@ function renderCheapReversal(data){
  text("cr-prob",candidate?p(r.standard_probability):"—");
  text("cr-edge",candidate&&num(r.gross_edge)?(r.gross_edge>0?"+":"")+cents(r.gross_edge):"—");
  text("cr-depth",candidate&&num(r.quote_depth)?String(r.quote_depth):"—");
- text("cr-fitted","NOT TRAINED");
- let note=candidate?"Raw Standard model estimate, not a calibrated reversal probability. Fees and fills are not modeled.":r?.status==="NO_CHEAP_SIDE"?"Neither side is quoted at 1–20¢.":r?.status==="NO_QUOTE"?"No usable two-sided book.":"Waiting for fresh healthy data.";
+ text("cr-fitted",candidate&&r.model_status==="DEVELOPMENT_ONLY"&&num(r.reversal_probability)?p(r.reversal_probability):"NOT AVAILABLE");
+ let note=candidate?"Standard and development estimates are separate. Fees and fills are not modeled.":r?.status==="NO_CHEAP_SIDE"?"Neither side is quoted at 1–20¢.":r?.status==="NO_QUOTE"?"No usable two-sided book.":"Waiting for fresh healthy data.";
  if(num(r?.standard_p_yes))note+=" Standard UP "+p(r.standard_p_yes)+" / DOWN "+p(1-r.standard_p_yes)+".";
  if(candidate&&(!num(r.quote_depth)||r.quote_depth<=0))note+=" Liquidity unavailable.";
  text("cr-note",note);

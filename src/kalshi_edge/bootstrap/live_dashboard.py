@@ -18,6 +18,7 @@ from .final_forecast import FINAL_CHECKPOINT_SECONDS, MINIMUM_FINAL_CONFIDENCE, 
 from .live import LivePredictionRecord
 from .reversal_monitor import assess_reversal_risk
 from .cheap_reversal import inspect_cheap_side
+from .cheap_reversal_model import add_development_score
 
 LOG = logging.getLogger(__name__)
 NS = 1_000_000_000
@@ -170,8 +171,10 @@ def read_live_dashboard(root: Path, *, now_ns: int | None = None) -> dict[str, A
             "seconds_remaining": (close_ns - now_ns) / NS,
             "strike": prediction.strike,
             "latest_prediction": prediction.model_dump(mode="json"),
-            "cheap_reversal": inspect_cheap_side(prediction.model_dump(mode="json"),
-                                                 now_ns=now_ns, market_ticker=prediction.market_ticker),
+            "cheap_reversal": add_development_score(
+                root, inspect_cheap_side(prediction.model_dump(mode="json"),
+                                        now_ns=now_ns, market_ticker=prediction.market_ticker),
+                prediction.model_dump(mode="json")),
             "final_forecast": None if final is None else final.model_dump(mode="json"),
             "reversal_risk": assess_reversal_risk(
                 monitor_records,

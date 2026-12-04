@@ -534,5 +534,5 @@ def render_site_page(page: str, section: str) -> str:
                             cheap_reversal_ui.RENDER + "\nfunction renderLive(data){\n renderCheapReversal(data);", 1)
         page = page.replace("function invalidateLiveForecast(reason){",
                             "function invalidateLiveForecast(reason){\n renderCheapReversal({status:'DEGRADED'});", 1)
-    page = page.replace('</body>', cheap_reversal_ui.SCRIPT + MOTION_SCRIPT + '\n</body>', 1)
+    page = page.replace('</body>', (cheap_reversal_ui.SCRIPT if section == 'trade' else '') + MOTION_SCRIPT + '\n</body>', 1)
     return page

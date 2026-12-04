@@ -31,6 +31,7 @@ _DASHBOARD_FILES = (
     "bootstrap/pbr_assets/LICENSE",
     "bootstrap/site_pages.py",
     "bootstrap/cheap_reversal.py",
+    "bootstrap/cheap_reversal_model.py",
     "bootstrap/cheap_reversal_ui.py",
     "bootstrap/live_dashboard.py",
     "bootstrap/strat_ui.py",
