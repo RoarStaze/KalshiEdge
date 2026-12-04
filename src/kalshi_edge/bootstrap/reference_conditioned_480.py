@@ -101,7 +101,11 @@ def analyze_reference_disagreement(root: Path, *, model_hash: str) -> dict[str, 
     rows: list[_Row] = []
     replay_skips = replay_veto = replay_gate = 0
     seen: set[str] = set()
+    from .protected_holdout import load_windows, is_reserved
+    protected_windows = load_windows(root)
     for final in _forecasts(root):
+        if is_reserved(protected_windows, _close_ns(final)):
+            continue
         if final.checkpoint_seconds != FINAL_CHECKPOINT_SECONDS:
             excluded["non_480_checkpoint"] += 1
             continue
