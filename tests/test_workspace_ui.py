@@ -14,7 +14,16 @@ def test_panel_reuses_theme_without_recreating_renderer():
 
 def test_workspace_owns_single_scene_and_local_frame():
     page = render_workspace("/trade")
-    assert page.count('id="ke-ice-canvas"') == 1
+    # Count actual DOM elements, not selector strings embedded in JavaScript.
+    from html.parser import HTMLParser
+    class CanvasCounter(HTMLParser):
+        count = 0
+        def handle_starttag(self, tag, attrs):
+            if tag == "canvas" and dict(attrs).get("id") == "ke-ice-canvas":
+                self.count += 1
+    parser = CanvasCounter()
+    parser.feed(page)
+    assert parser.count == 1
     assert '<iframe id="ke-panel"' in page
     assert 'src="/trade"' in page
     assert 'data-ke-workspace="true"' in page

@@ -205,7 +205,7 @@ SCRIPT = r"""
  const feeInclusiveOdds=q=>{
   const debit=Number(q.amount_estimate),payout=Number(q.maximum_payout);
   return q.amount_estimate!=null&&q.maximum_payout!=null&&Number.isFinite(debit)&&Number.isFinite(payout)&&payout>0&&debit>=0
-   ?Math.round(100*debit/payout)+"% incl. fee":"—";
+   ?(100*debit/payout).toLocaleString("en-US",{maximumFractionDigits:2})+"% incl. fee":"—";
  };
  let action="BUY",outcome="DOWN",snapshot=null,quote=null,placing=false,previewGeneration=0;
  let buyUnits="DOLLARS",marketGeneration=0,autoSelected=false,autoBusy=false;
@@ -247,7 +247,7 @@ SCRIPT = r"""
   if(action!=="BUY"||!autoSelected)return;
   const current=autoHistoryRows.find(entry=>snapshot&&entry.ticker===snapshot.ticker&&entry.max_payout_dollars!=null);
   shown("manual-payout-label","Max payout");
-  shown("manual-payout",current?money(current.max_payout_dollars):"—");
+  shown("manual-payout",current&&money(current.max_payout_dollars)!=="—"?"+"+money(current.max_payout_dollars):"—");
  }
  const setLiquidity=visible=>byId("manual-liquidity").classList.toggle("show",visible);
  function renderAccountSummary(value){
@@ -693,7 +693,7 @@ SCRIPT = r"""
    shown("manual-payout-label","Max payout");
    shown("manual-odds",feeInclusiveOdds(value));
    shown("manual-estimated",money(value.amount_estimate)+" est.");
-   shown("manual-payout",money(value.maximum_payout));
+   if(money(value.maximum_payout)!=="—")shown("manual-payout","+"+money(value.maximum_payout));
    byId("manual-submit").disabled=false;
    shown("manual-status","Live quote · "+Number(value.count).toFixed(2)+" shares · est. fee "+money(value.fee_estimate));
   }catch(e){

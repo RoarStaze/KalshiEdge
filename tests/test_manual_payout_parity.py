@@ -17,7 +17,8 @@ def test_two_dollar_payout_matches_same_side_quote():
 def test_manual_preview_resets_auto_label_and_uses_fee_inclusive_odds():
     assert 'if(!autoSelected)shown("manual-payout-label","Max payout");' in SCRIPT
     assert 'shown("manual-odds",feeInclusiveOdds(value));' in SCRIPT
-    assert 'shown("manual-payout",money(value.maximum_payout));' in SCRIPT
+    assert 'shown("manual-payout","+"+money(value.maximum_payout));' in SCRIPT
+    assert '(100*debit/payout).toLocaleString("en-US",{maximumFractionDigits:2})' in SCRIPT
     assert '||autoSelected||value.action!==action' in SCRIPT
 
 
