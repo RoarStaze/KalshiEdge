@@ -870,3 +870,38 @@ def test_published_average_is_display_diagnostic_not_model_input():
     assert result.brti_trailing_average == 59_950.0
     assert result.p_yes == original.p_yes
     assert result.predicted_side == original.predicted_side
+
+
+def test_fresh_one_sided_book_does_not_disable_forecast():
+    now = CLOSE - 120 * NS
+    state = _healthy_state(now)
+    state.update_kalshi(LiveQuote(market_ticker="KXBTC15M-TEST",
+                                source_ts_ns=now, yes_bid=.999, yes_ask=None))
+    result = _predictor(state).predict(now)
+    assert result.status == "OK"
+    assert result.feed_quality.healthy
+    assert result.kalshi_yes_bid == .999
+    assert result.kalshi_yes_ask is None
+    assert result.brti_source_ts_ns == now - NS
+
+
+def test_no_book_still_preserves_fresh_brti_diagnostic():
+    now = CLOSE - 120 * NS
+    state = _healthy_state(now)
+    state.quotes.clear()
+    state.latest_quote_ts_ns = None
+    result = _predictor(state).predict(now)
+    assert result.status == "OK"
+    assert result.kalshi_yes_bid is None
+    assert result.kalshi_yes_ask is None
+    assert result.brti_source_ts_ns == now - NS
+
+
+def test_failed_prediction_does_not_erase_independent_brti_timestamp():
+    now = CLOSE - 120 * NS
+    state = _healthy_state(now)
+    state.latest_binance_ts_ns = now - 10 * NS
+    result = _predictor(state).predict(now)
+    assert result.status == "NO_PREDICTION"
+    assert result.brti_source_ts_ns == now - NS
+    assert result.brti_value == 60001.
